@@ -1,0 +1,169 @@
+"""Harmonized values, review groups and the seen set, as indexing writes them.
+
+The builder's output is tested in ``test_feature_index.py`` against documents
+it is handed. These test what lands in the database and whether the drift
+check can see it go wrong: the two prongs ``feature_index`` relies on.
+"""
+import pytest
+from bson.objectid import ObjectId
+
+from caper.feature_index import (
+    feature_index_drift,
+    feature_index_handle,
+    index_project,
+    manifest_handle,
+    sample_index_handle,
+    unindex_project,
+)
+from caper.harmonize.store import groups_handle, seen_handle
+
+pytestmark = pytest.mark.integration
+
+
+def _project(name, samples, private='public', chain=None):
+    """A project whose samples state a cancer type and a sex in their sheet."""
+    return {
+        '_id': ObjectId(),
+        'project_name': name,
+        'private': private,
+        'version_chain_id': chain or f'pytest-chain-{ObjectId()}',
+        'project_members': ['someone@example.org'],
+        'runs': {
+            sample: [{
+                'Sample_name': sample,
+                'Feature_ID': f'{sample}_amplicon1',
+                'Classification': 'ecDNA',
+                'All_genes': ["'MYC'"],
+                'Oncogenes': ["'MYC'"],
+                'Location': ["'chr8:127000000-128000000'"],
+                'Reference_version': 'GRCh38',
+                'Reconstruction_tool': 'AmpliconArchitect',
+                'Cancer_type': cancer,
+                'extra_metadata_from_csv': {'sex': 'Female'},
+            }] for sample, cancer in samples.items()
+        },
+    }
+
+
+@pytest.fixture
+def indexed():
+    """Index throwaway projects; remove their rows, groups and seen entries afterwards."""
+    created = []
+
+    def index(project):
+        created.append(project)
+        index_project(project)
+        return project
+
+    try:
+        yield index
+    finally:
+        for project in created:
+            unindex_project(project['_id'])
+            # The seen set is append-only for the site; a test removes what it minted.
+            seen_handle.delete_many({'version_chain_id': project['version_chain_id']})
+
+
+def _rows(project):
+    return list(feature_index_handle.find({'project_id': project['_id']}))
+
+
+def test_indexing_writes_values_groups_and_seen_entries(indexed):
+    project = indexed(_project('pytest harmonize A', {
+        'pytest_h_a1': 'Lung Adenocarcinoma', 'pytest_h_a2': 'Lung Adenocarcinoma',
+        'pytest_h_a3': 'Pancreatic Adenocarcinoma'}))
+
+    by_sample = {row['sample_name']: row['harmonized'] for row in _rows(project)}
+    assert by_sample['pytest_h_a1']['cancer_type'] == 'LUAD'
+    assert by_sample['pytest_h_a3']['cancer_type'] == 'PAAD'
+    assert by_sample['pytest_h_a1']['sex'] == 'female'
+    assert by_sample['pytest_h_a1']['assay_read_type'] == 'short_read'
+    document = sample_index_handle.find_one({'project_id': project['_id'], 'sample_name': 'pytest_h_a1'})
+    assert document['harmonized']['records']['cancer_type']['value']['code'] == 'LUAD'
+
+    groups = list(groups_handle.find({'project_id': project['_id'], 'field': 'cancer_type'}))
+    assert sorted(g['sample_count'] for g in groups) == [1, 2]
+    luad = next(g for g in groups if g['sample_count'] == 2)
+    assert luad['outcomes'][0]['value']['code'] == 'LUAD'
+    assert luad['version_chain_id'] == project['version_chain_id']
+
+    seen = {(d['kind'], d['key']) for d in seen_handle.find({'version_chain_id': project['version_chain_id']})}
+    assert {('sample', name) for name in project['runs']} <= seen
+    assert ('group', luad['group_id']) in seen
+
+    manifest = manifest_handle.find_one({'project_id': project['_id']})
+    assert manifest['harmonization']['status'] == 'ok'
+    assert manifest['harmonization']['coverage']['cancer_type'] == {'synonym/high': 3}
+
+    drift = feature_index_drift()
+    for key in ('stale', 'harmonization_failed', 'groups_changed', 'seen_missing'):
+        assert project['_id'] not in drift[key], key
+
+
+def test_going_private_removes_values_and_groups_and_keeps_the_seen_set(indexed):
+    """Acceptance 8, first half: in the same reindex that moves the rows' visibility."""
+    project = indexed(_project('pytest harmonize B', {'pytest_h_b1': 'Lung'}))
+    seen_before = seen_handle.count_documents({'version_chain_id': project['version_chain_id']})
+    assert seen_before
+
+    index_project(dict(project, private='private'))
+
+    rows = _rows(project)
+    assert rows and all(row['visibility'] == 'private' and row['harmonized'] is None for row in rows)
+    assert sample_index_handle.find_one({'project_id': project['_id']})['harmonized'] is None
+    assert groups_handle.count_documents({'project_id': project['_id']}) == 0
+    assert seen_handle.count_documents({'version_chain_id': project['version_chain_id']}) == seen_before
+    assert manifest_handle.find_one({'project_id': project['_id']})['harmonization'] == {
+        'status': 'not_harmonizable'}
+
+    index_project(project)
+    assert all(row['harmonized']['cancer_type'] == 'LUNG' for row in _rows(project))
+
+
+def test_a_new_version_records_only_what_is_new_to_the_lineage(indexed):
+    chain = f'pytest-chain-{ObjectId()}'
+    first = indexed(_project('pytest harmonize C', {'pytest_h_c1': 'Lung'}, chain=chain))
+    count = seen_handle.count_documents({'version_chain_id': chain})
+
+    unindex_project(first['_id'])
+    second = indexed(_project('pytest harmonize C', {'pytest_h_c1': 'Lung', 'pytest_h_c2': 'Lung'},
+                              chain=chain))
+
+    # One new sample; its cancer-type evidence matches c1's, so that group is not new,
+    # and neither is any other group: c2's evidence is c1's in every field.
+    assert seen_handle.count_documents({'version_chain_id': chain}) == count + 1
+    manifest = manifest_handle.find_one({'project_id': second['_id']})
+    assert manifest['harmonization']['seen_added'] == 1
+
+
+def test_drift_reports_groups_that_differ_from_the_manifest(indexed):
+    project = indexed(_project('pytest harmonize D', {'pytest_h_d1': 'Lung'}))
+    groups_handle.delete_one({'project_id': project['_id'], 'field': 'sex'})
+    assert project['_id'] in feature_index_drift()['groups_changed']
+
+
+def test_drift_reports_a_gap_in_the_seen_set(indexed):
+    project = indexed(_project('pytest harmonize E', {'pytest_h_e1': 'Lung'}))
+    seen_handle.delete_one({'version_chain_id': project['version_chain_id'], 'kind': 'sample'})
+    assert project['_id'] in feature_index_drift()['seen_missing']
+
+
+def test_a_failed_harmonization_is_named_by_the_drift_check(indexed, monkeypatch):
+    import caper.feature_index as fi
+
+    def broken():
+        raise RuntimeError('rules unreadable')
+
+    monkeypatch.setattr(fi, 'harmonization_resolver', broken)
+    project = indexed(_project('pytest harmonize F', {'pytest_h_f1': 'Lung'}))
+
+    rows = _rows(project)
+    assert rows and all(row['harmonized'] is None for row in rows)
+    assert project['_id'] in feature_index_drift()['harmonization_failed']
+
+
+def test_unindexing_removes_the_groups(indexed):
+    project = indexed(_project('pytest harmonize G', {'pytest_h_g1': 'Lung'}))
+    assert groups_handle.count_documents({'project_id': project['_id']})
+    unindex_project(project['_id'])
+    assert groups_handle.count_documents({'project_id': project['_id']}) == 0

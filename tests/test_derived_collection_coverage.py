@@ -24,14 +24,13 @@ from caper import feature_index
 from caper.feature_index import (
     DERIVED_COLLECTIONS,
     feature_index_drift,
-    feature_index_handle,
     gene_catalog_drift,
     gene_catalog_handle,
     index_project,
-    manifest_handle,
     search_names_handle,
     unchecked_derived_collections,
 )
+from caper.harmonize.store import seen_handle
 
 # One symbol no corpus contains, so these tests read their own effect and not
 # whatever drift a developer database already carries.
@@ -98,8 +97,9 @@ class TestGeneCatalogueDrift:
         try:
             yield project
         finally:
-            feature_index_handle.delete_many({'project_id': project['_id']})
-            manifest_handle.delete_one({'project_id': project['_id']})
+            # Rows, sample pages, review groups and the manifest entry.
+            feature_index.unindex_project(project['_id'])
+            seen_handle.delete_many({'version_chain_id': str(project['_id'])})
             search_names_handle.delete_many({'name': project['project_name']})
             search_names_handle.delete_many({'name': 'pytest_sample_catalogue'})
             gene_catalog_handle.delete_many({'symbol': PYTEST_GENE})

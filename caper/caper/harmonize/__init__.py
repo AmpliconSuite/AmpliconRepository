@@ -17,7 +17,12 @@ Modules:
                group key built from them
 ``resolve``    pure: evidence + vocabulary + rules -> one provenance record
                per field
+``indexing``   pure: one project document -> its samples' harmonized values,
+               its review groups and per-field coverage, for the feature index
+``store``      the group registry (derived) and the seen set (append-only)
+``coverage``   the admin coverage report, read from what indexing recorded
 
-Nothing here touches a database, the clock or the network, so it runs the same
-in a request, in the indexer, in a test and offline against a snapshot.
+Only ``store`` and ``coverage`` touch a database. The rest touch no database,
+clock or network, so they run the same in a request, in the indexer, in a test
+and offline against a snapshot.
 """

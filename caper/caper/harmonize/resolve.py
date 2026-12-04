@@ -30,6 +30,12 @@ from . import vocab
 from .evidence import extract
 from .normalize import as_number, fold, parts
 
+# Bump when the resolver's output for the same columns and rules changes. The
+# indexer folds it into each harmonized project's digest, as it folds in the
+# rule-set version, so the drift check reports every such project stale until
+# it is reindexed under the new code.
+RESOLVER_VERSION = 1
+
 SOURCE_RANK = {'id_lookup': 0, 'column': 1, 'synonym': 2}
 CONFIDENCE_RANK = {'high': 0, 'medium': 1, 'low': 2}
 

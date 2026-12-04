@@ -68,6 +68,7 @@ from .views_admin import (
     admin_backups,
     admin_backup_download,
     admin_cnv_coverage,
+    admin_harmonization,
 )
 
 # Import API views from separate module

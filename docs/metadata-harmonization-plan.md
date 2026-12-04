@@ -1,7 +1,8 @@
 # Sample Metadata Harmonization — Implementation Plan
 
 **Status:** agreed in outline, 2026-12-03 (phase order accepted; dev is the
-test venue). Written against
+test venue). Phase 0 built 2026-12-03; phase 1 built 2026-12-03, not yet on
+dev. Written against
 [metadata-harmonization-spec.md](metadata-harmonization-spec.md) as merged in
 #709 (2026-10-31). Tracking issue: #708.
 
@@ -141,10 +142,12 @@ Four consequences, each of which the plan has to carry:
 2. **`SCHEMA_VERSION` 7 → 8**, so deploying phase 1 is a two-step deploy:
    restart, then `manage.py rebuild_feature_index` (on prod a separate ask).
    `/api/v1/features/` returns 503 in between, by design.
-3. **`INDEX_SOURCE_PROJECTION` gains** `version_chain_id` and `description`,
-   which the resolver needs and the indexer does not read today. The
-   reference build (for `species`, §6.7) is already there, per run, as
-   `Reference_version` in `runs`.
+3. **`INDEX_SOURCE_PROJECTION` gains** `version_chain_id`, and the
+   project-level build (`Genome_build`, `reference_genome`) for a sample whose
+   rows name none (a sample with no features). The per-run build is already
+   there as `Reference_version` in `runs`. `description` joins them in phase
+   4: only project inference reads it, and adding it earlier would make every
+   description edit a reindex for nothing.
 4. **Failure isolation (I5).** `harmonize_for_index` catches everything,
    logs, and returns no harmonized values; the manifest records
    `harmonization: failed` so the drift check names the project. A
@@ -166,15 +169,27 @@ display. So each row's `harmonized` holds both:
 
 ```
 harmonized: {
+  cancer_type: 'GB',
   cancer_type_path: ['BRAIN', 'DIFG', 'ADIFG', 'GB'],  # ancestors + self; one equality match = subtree filter
   groupings: ['GBM'],                                    # search groupings the value falls in (§5.3)
+  tissue: 'BRAIN',                                       # set even when the cancer type is not
   specimen_kind: 'tumor_tissue', disease_state: 'primary', species: 9606, sex: 'female',
   age_years: 54.0, pediatric: false, has_os: true,
   assay_strategy: 'wgs', assay_analyte: null, assay_resolution: null, assay_read_type: 'short_read',
-  min_confidence_rank: 2,                                # lowest confidence across fields, for the confidence filter
-  records: { cancer_type: {…§7 record…}, … }             # the display copy; not indexed
+  min_confidence_rank: 2,                                # lowest confidence across fields: low 1, medium 2, high 3, human 4
+  absent: ['age:missing', 'model:not_applicable', …],    # field:reason, so absence is filterable (§7.3)
 }
 ```
+
+`harmonized` is `null` on every row of a project that is not harmonizable, or
+whose harmonization failed.
+
+The full §7 records are on the **sample document** (`sample_index`) only, as
+`harmonized.records` beside the same flat fields: a feature row would carry
+one copy per feature (Hartwig: 9,090 rows, 4,170 samples), and the records are
+about 4–5 KB per sample (local corpus, 2026-12-03). A consumer that shows
+provenance for search results reads them for one page of samples, by
+`sample_key`.
 
 `cancer_type_path` is what makes the descendant match of §15.1 a single
 indexed equality on a multikey array (`{'harmonized.cancer_type_path': 'LUNG'}`).
@@ -240,6 +255,25 @@ synonym table is worth an admin editing UI (phase 3) or is small enough that a
 reviewed file is sufficient for a while.
 
 ### Phase 1 — Stored, indexed, measured
+
+**Built 2026-12-03:** `harmonize/indexing.py` (pure: which samples, their
+flat values, their groups, per-field coverage), `harmonize/store.py` (the
+group registry and the seen set), `harmonize/coverage.py` and
+`/admin-harmonization/` (corpus and per-project pages). The manifest records,
+per project, `harmonization.status` (`ok`, `failed` with the stage that failed,
+or `not_harmonizable`), the rule-set version, per-field counts by outcome,
+and a digest of its groups. `rebuild_feature_index --check` reports three
+new findings: `harmonization_failed`, `groups_changed` and `seen_missing`;
+stray groups are counted with the other stray rows. The digest gains the
+rule-set version, the vocabulary version, `RESOLVER_VERSION`, the lineage and
+the project build, for harmonizable projects only: a private project's rows do
+not read them. Decision and curator-answer stamps join it when those stores
+exist (phases 3 and 4).
+
+A group can hold samples that came out differently: a field that reads
+another field's value (survival reads the specimen kind) can split one
+evidence tuple. Each group therefore stores its outcomes with a count each,
+rather than one value.
 
 **Build:**
 

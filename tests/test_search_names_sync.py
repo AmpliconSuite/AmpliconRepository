@@ -29,9 +29,9 @@ from caper.feature_index import (
     feature_index_drift,
     feature_index_handle,
     index_project,
-    manifest_handle,
     search_names_handle,
 )
+from caper.harmonize.store import seen_handle
 from caper.search_index import _resolve_names
 
 pytestmark = pytest.mark.integration
@@ -73,8 +73,10 @@ def indexed_projects():
         yield index
     finally:
         for project in created:
-            feature_index_handle.delete_many({'project_id': project['_id']})
-            manifest_handle.delete_one({'project_id': project['_id']})
+            # Rows, sample pages, review groups and the manifest entry; names
+            # are removed below, only where this test minted them.
+            feature_index.unindex_project(project['_id'])
+            seen_handle.delete_many({'version_chain_id': str(project['_id'])})
             search_names_handle.delete_many({'name': project['project_name']})
             for sample in project['runs']:
                 # Only names this test minted; a shared name is left alone.

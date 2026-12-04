@@ -35,6 +35,7 @@ from caper.project_version_cleanup import (
     delete_gridfs_file_in_batches,
 )
 from caper.feature_index import DERIVED_COLLECTIONS
+from caper.harmonize.store import SEEN_COLLECTION
 from caper.project_status import (
     HEAD_VERSION_QUERY,
     LIVE,
@@ -410,7 +411,9 @@ def purge_project_data(db_handle, execute=False):
     # DERIVED_COLLECTIONS is imported, not listed here, for the same reason
     # APP_GRIDFS_KEYS is: a copy of it would go stale, and a stale copy would
     # leave the feature index describing projects this just deleted.
-    collections = ['projects', *GRIDFS_COLLECTIONS, *DERIVED_COLLECTIONS]
+    # The harmonization seen set is authoritative, not derived, but every entry
+    # in it names a lineage of the projects dropped here, so it goes with them.
+    collections = ['projects', *GRIDFS_COLLECTIONS, *DERIVED_COLLECTIONS, SEEN_COLLECTION]
     if not execute:
         print("DRY RUN: would drop collections: " + ', '.join(collections))
         return

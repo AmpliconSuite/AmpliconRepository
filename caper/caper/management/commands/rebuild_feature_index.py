@@ -115,6 +115,23 @@ class Command(BaseCommand):
         if len(missing_ids) > 10:
             self.stdout.write(f"             ... and {len(missing_ids) - 10} more")
 
+        # Harmonized sample metadata. A failed project's rows have no
+        # harmonized values, so a harmonized search under-reports it; changed
+        # groups misreport it to a reviewer. A gap in the seen set is graded
+        # with them although nothing reads the set yet: it is authoritative,
+        # and an entry missed now cannot be recovered once the sample is gone.
+        for label, key, meaning in (
+            ('harmonization failed', 'harmonization_failed', 'rows carry no harmonized values'),
+            ('groups changed      ', 'groups_changed', 'review groups differ from the manifest'),
+            ('seen set missing    ', 'seen_missing', 'harmonized samples or groups not recorded as seen'),
+        ):
+            ids = drift[key]
+            self.stdout.write(f"{label} {len(ids):>5}   {meaning}")
+            for project_id in ids[:10]:
+                self.stdout.write(f"             {project_id}")
+            if len(ids) > 10:
+                self.stdout.write(f"             ... and {len(ids) - 10} more")
+
         # Should always be empty. It is printed rather than assumed because the
         # failure it guards against is a collection added to DERIVED_COLLECTIONS
         # and measured by nothing -- which is precisely how ``search_names``
@@ -133,7 +150,8 @@ class Command(BaseCommand):
         # reported as the hazard it is rather than upgraded to an incident.
         # Stray rows can too: a search serves them as results.
         if (drift['missing'] or drift['stale'] or drift['orphaned'] or drift['names_missing']
-                or drift['sample_pages_changed'] or any(drift.get('stray', {}).values())):
+                or drift['sample_pages_changed'] or any(drift.get('stray', {}).values())
+                or drift['harmonization_failed'] or drift['groups_changed'] or drift['seen_missing']):
             self.stdout.write(self.style.WARNING(
                 'index is not current; rebuild with: manage.py rebuild_feature_index'))
         elif genes:

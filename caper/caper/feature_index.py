@@ -79,6 +79,7 @@ cannot resolve is still found by its spelling.
 """
 
 import datetime
+import functools
 import hashlib
 import json
 import logging
@@ -90,6 +91,8 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from .classifications import is_no_amplicon
+from .harmonize import indexing as harmonize_indexing
+from .harmonize import store as harmonize_store
 from .gene_ids import gene_id_of, gene_ids_of, gene_map_version, resolve_gene_term, universe_of
 from .project_status import LIVE, status_query
 from .utils import (
@@ -110,7 +113,8 @@ from .visibility import (
 # what it emits.  The version is folded into every digest, so a builder change
 # invalidates every stored row and the drift check reports the whole corpus as
 # stale -- which is correct: it is stale, against the new builder.
-SCHEMA_VERSION = 7   # 7: gene_ids on every row (NCBI Gene IDs from caper/gene_map)
+SCHEMA_VERSION = 8   # 7: gene_ids on every row (NCBI Gene IDs from caper/gene_map)
+                     # 8: harmonized sample metadata on every row and sample document
 
 FEATURE_INDEX_COLLECTION = 'feature_index'
 SAMPLE_INDEX_COLLECTION = 'sample_index'
@@ -342,8 +346,11 @@ def _sample_metadata_lookup(project):
     return lookup
 
 
-def feature_rows_for_project(project):
+def feature_rows_for_project(project, harmonized=None):
     """Every indexable row for one project document.  Pure; no database access.
+
+    *harmonized* is ``harmonize_for_index``'s ``samples``; a sample it does not
+    name, and every sample when it is None, gets ``harmonized: None``.
 
     One row per feature, plus one row per zero-feature sample.  The zero-feature
     rows are not padding: a sample that was analysed and found to carry no focal
@@ -378,6 +385,12 @@ def feature_rows_for_project(project):
     # index exists to avoid.
     project_sample_count = len(runs)
     metadata_keys = _metadata_key_map(runs)
+    harmonized = harmonized or {}
+
+    def flat(sample_name):
+        found = harmonized.get(sample_name)
+        return found['flat'] if found else None
+
     rows = []
 
     for run_key, features in runs.items():
@@ -408,6 +421,7 @@ def feature_rows_for_project(project):
                           for field in _SAMPLE_METADATA_FIELDS},
                 extra_metadata=cached.get('extra_metadata_from_csv') or {},
                 has_amplicon=False,
+                harmonized=flat(run_key),
             ))
             continue
 
@@ -428,6 +442,7 @@ def feature_rows_for_project(project):
                 classification = 'NA'
             reference_build = normalize_reference(get('Reference_version', 'Reference version'))
             genes = _gene_list(feature)
+            sample_name = sample_name_of(feature, run_key)
             rows.append(_row(
                 project_id=project_id,
                 project_name=project_name,
@@ -435,7 +450,7 @@ def feature_rows_for_project(project):
                 visibility=visibility,
                 members=members,
                 run_key=run_key,
-                sample_name=sample_name_of(feature, run_key),
+                sample_name=sample_name,
                 feature_id=str(get('Feature_ID', 'Feature ID') or ''),
                 classification=classification,
                 genes=genes,
@@ -460,6 +475,7 @@ def feature_rows_for_project(project):
                 extra_metadata=feature.get('extra_metadata_from_csv') or {},
                 has_amplicon=not is_no_amplicon(classification)
                 and bool(str(get('Feature_ID', 'Feature ID') or '')),
+                harmonized=flat(sample_name),
             ))
 
     return rows
@@ -481,8 +497,12 @@ def sample_name_of(feature, run_key=''):
     return str(run_key)
 
 
-def sample_documents_for_project(project):
+def sample_documents_for_project(project, harmonized=None):
     """One document per run, holding that run's feature rows verbatim.  Pure.
+
+    ``harmonized`` on each is the sample's indexable values plus ``records``,
+    the full provenance record per field, which only this copy carries: the
+    feature rows hold one copy per feature, and Hartwig has 9,090 of them.
 
     This is the sample page's copy of the project, and it exists because the
     page's cost was the shape of the document it read.  ``get_one_sample``
@@ -520,6 +540,7 @@ def sample_documents_for_project(project):
                       if isinstance(f, dict) and f.get('Sample_name') not in (None, '')),
                      {})
         sample_name = sample_name_of(named, run_key)
+        found = (harmonized or {}).get(sample_name)
         documents.append({
             'project_id': project_id,
             'run_key': run_key,
@@ -527,6 +548,7 @@ def sample_documents_for_project(project):
             'sample_key': f'{project_id}:{sample_name}',
             'feature_count': len(features),
             'features': features,
+            'harmonized': dict(found['flat'], records=found['records']) if found else None,
             'schema_version': SCHEMA_VERSION,
         })
     return documents
@@ -572,7 +594,7 @@ def sample_slice_from_index(project_id, sample_name, neighbours=True):
 def _row(*, project_id, project_name, project_sample_count, visibility, members, run_key, sample_name,
          feature_id, classification, genes, gene_ids, genes_display, oncogenes,
          oncogenes_display, locations, reference_build, numbers, metadata,
-         extra_metadata, has_amplicon):
+         extra_metadata, has_amplicon, harmonized=None):
     """Assemble one index document.
 
     ``sample_name_lower`` and ``project_name_lower`` are stored rather than
@@ -627,6 +649,10 @@ def _row(*, project_id, project_name, project_sample_count, visibility, members,
         **numbers,
         'metadata': metadata,
         'extra_metadata': extra_metadata,
+        # The sample's harmonized values, flat enough to filter on; None when
+        # the project is not harmonizable or its harmonization failed. The
+        # provenance records are on the sample document only.
+        'harmonized': harmonized,
         'schema_version': SCHEMA_VERSION,
     }
 
@@ -726,6 +752,105 @@ def coamp_summaries(project_ids):
     return found
 
 
+# ── Harmonized sample metadata ─────────────────────────────────────────────
+#
+# Harmonized values are derived from the same project document as the rows,
+# plus the pinned vocabulary and the published rule set, so they are written
+# with the rows and their inputs are folded into the project's digest. Only a
+# harmonizable project (public or hidden_public) is harmonized; any other
+# project's rows carry ``harmonized: None``, which is what makes a project that
+# goes private lose its values in the same reindex that moves its rows.
+#
+# Failure is isolated: a harmonization error leaves the rows without harmonized
+# values and records ``harmonization.status: failed`` on the manifest, where the
+# drift check names the project. It never takes a project out of gene search.
+
+@functools.lru_cache(maxsize=1)
+def harmonization_resolver():
+    """The resolver for the pinned release and the committed rule set, built once per process."""
+    from .harmonize.resolve import Resolver
+    from .harmonize.rules import seed_rules
+    from .harmonize.vocab import oncotree
+
+    return Resolver(oncotree(), seed_rules())
+
+
+def harmonization_inputs(project):
+    """What a project's harmonized values depend on besides its rows; None if it is not harmonized.
+
+    Part of the digest. A changed rule set, vocabulary or resolver makes every
+    harmonized project stale, because it is; a private project does not read
+    them, so it is not.
+    """
+    if not harmonize_indexing.harmonizable(project):
+        return None
+    from .harmonize.resolve import RESOLVER_VERSION
+    from .harmonize.rules import seed_rules
+    from .harmonize.vocab import RELEASE, vocab_version
+
+    try:
+        rules = seed_rules().version
+    except Exception:
+        # Unreadable rules make harmonization fail, which the manifest records;
+        # the digest must still be computable or the drift check fails too.
+        rules = 'unreadable'
+    return {
+        'release': RELEASE,
+        'vocab': vocab_version(),
+        'rules': rules,
+        'resolver': RESOLVER_VERSION,
+        'chain': harmonize_indexing.chain_of(project),
+        'build': harmonize_indexing.project_build(project),
+    }
+
+
+def harmonize_for_index(project):
+    """``(Harmonized or None, manifest record)`` for one project. Never raises."""
+    if not harmonize_indexing.harmonizable(project):
+        return None, {'status': 'not_harmonizable'}
+    try:
+        resolver = harmonization_resolver()
+        harmonized = harmonize_indexing.harmonize_project(project, resolver)
+    except Exception as error:
+        logging.exception('harmonization failed for %s', project.get('_id'))
+        return None, {'status': 'failed', 'stage': 'resolve', 'error': repr(error)[:500]}
+    return harmonized, {
+        'status': 'ok',
+        'rules_version': resolver.rules.version,
+        'release': resolver.tree.release,
+        'samples': len(harmonized.samples),
+        'groups': len(harmonized.groups),
+        'groups_digest': harmonize_indexing.groups_digest(harmonized.groups),
+        'coverage': harmonized.coverage,
+    }
+
+
+def _store_harmonization(project, harmonized, record):
+    """Write the project's groups and extend its seen set. Returns the manifest record.
+
+    The groups are replaced even when there are none, so a project that stops
+    being harmonizable leaves none behind.
+    """
+    project_id = project.get('_id')
+    now = datetime.datetime.utcnow()
+    groups = harmonized.groups if harmonized else []
+    try:
+        harmonize_store.replace_groups(project_id, groups, now)
+    except Exception as error:
+        logging.exception('harmonization groups not written for %s', project_id)
+        return dict(record, status='failed', stage='groups', error=repr(error)[:500])
+    if harmonized is None:
+        return record
+    try:
+        added = harmonize_store.record_seen(
+            harmonize_indexing.chain_of(project), project_id, list(harmonized.samples),
+            [group['group_id'] for group in groups], now)
+    except Exception as error:
+        logging.exception('harmonization seen set not written for %s', project_id)
+        return dict(record, status='failed', stage='seen', error=repr(error)[:500])
+    return dict(record, seen_added=added)
+
+
 def project_digest(project):
     """A hash of exactly what feature_rows_for_project reads.
 
@@ -752,6 +877,7 @@ def project_digest(project):
         'project_members': sorted(str(member) for member in (project.get('project_members') or [])),
         'runs': project.get('runs') or {},
         'sample_data': project.get('sample_data') or [],
+        'harmonization': harmonization_inputs(project),
     }
     encoded = json.dumps(source, sort_keys=True, default=str).encode('utf-8')
     return hashlib.sha1(encoded).hexdigest()
@@ -766,6 +892,11 @@ INDEX_SOURCE_PROJECTION = {
     'project_members': 1,
     'runs': 1,
     'sample_data': 1,
+    # Read by harmonization only: the lineage its groups are keyed by, and the
+    # project's build for a sample whose rows do not name one.
+    'version_chain_id': 1,
+    'Genome_build': 1,
+    'reference_genome': 1,
 }
 
 
@@ -802,6 +933,7 @@ DERIVED_COLLECTIONS = (
     FEATURE_INDEX_MANIFEST_COLLECTION,
     GENE_CATALOG_COLLECTION,
     SEARCH_NAMES_COLLECTION,
+    harmonize_store.GROUPS_COLLECTION,
 )
 
 
@@ -819,6 +951,7 @@ DERIVED_DRIFT_CHECKS = {
     FEATURE_INDEX_MANIFEST_COLLECTION: 'missing / stale / orphaned',
     GENE_CATALOG_COLLECTION: 'genes_missing / genes_extra / genes_changed',
     SEARCH_NAMES_COLLECTION: 'names_missing / names_extra',
+    harmonize_store.GROUPS_COLLECTION: 'groups_changed / stray',
 }
 
 
@@ -873,6 +1006,7 @@ def ensure_feature_index_indexes():
     manifest_handle.create_index([('project_id', 1)], name='ix_manifest_project', unique=True)
     gene_catalog_handle.create_index([('symbol', 1)], name='ix_symbol', unique=True)
     search_names_handle.create_index([('kind', 1), ('lower', 1)], name='ix_kind_lower')
+    harmonize_store.ensure_indexes()
 
 
 def index_project(project):
@@ -884,8 +1018,10 @@ def index_project(project):
     form of this that cannot leave a stale row behind.
     """
     project_id = project.get('_id')
-    rows = feature_rows_for_project(project)
-    samples = sample_documents_for_project(project)
+    harmonized, harmonization = harmonize_for_index(project)
+    samples_harmonized = harmonized.samples if harmonized else None
+    rows = feature_rows_for_project(project, samples_harmonized)
+    samples = sample_documents_for_project(project, samples_harmonized)
     # Until the last write below, the rows are not the ones the digest describes.
     # Without this a failure part way leaves the old digest matching the
     # document, and the drift check calls the missing rows current.
@@ -899,6 +1035,7 @@ def index_project(project):
         add_search_names(rows)
     if samples:
         sample_index_handle.insert_many(samples)
+    harmonization = _store_harmonization(project, harmonized, harmonization)
     manifest_handle.update_one(
         {'project_id': project_id},
         {'$set': {
@@ -907,6 +1044,7 @@ def index_project(project):
             'digest': project_digest(project),
             'row_count': len(rows),
             'coamp': coamp_summary_for_project(project),
+            'harmonization': harmonization,
             'schema_version': SCHEMA_VERSION,
             'indexed_at': datetime.datetime.utcnow(),
         }},
@@ -1008,12 +1146,14 @@ def unindex_project(project_id):
     removed = feature_index_handle.delete_many({'project_id': project_id}).deleted_count
     sample_index_handle.delete_many({'project_id': project_id})
     search_names_handle.delete_many({'project_id': project_id})
+    harmonize_store.remove_groups(project_id)
     manifest_handle.delete_one({'project_id': project_id})
     return removed
 
 
 def _PROJECT_KEYED_COLLECTIONS():
-    return (feature_index_handle, sample_index_handle, search_names_handle)
+    return (feature_index_handle, sample_index_handle, search_names_handle,
+            harmonize_store.groups_handle)
 
 
 def stray_rows():
@@ -1115,6 +1255,9 @@ def feature_index_drift():
     ``genes_changed``     in both, describing it differently  (likewise)
     ``genes_without_id``  human names the gene map cannot resolve  (found by name only)
 
+    three lists of project ids from ``harmonization_drift``:
+    ``harmonization_failed``, ``groups_changed`` and ``seen_missing``;
+
     and ``unchecked``, the derived collections no measurement above covers,
     which should always be empty.
 
@@ -1144,7 +1287,8 @@ def feature_index_drift():
                     for row in sample_name_groups(sample_index_handle, SCHEMA_VERSION, {})}
     changed_pages = sorted((pid for pid in expected_names.keys() | stored_names.keys()
                             if expected_names.get(pid, set()) != stored_names.get(pid, set())), key=str)
-    indexed = {entry['project_id']: entry.get('digest') for entry in manifest_handle.find({})}
+    manifests = list(manifest_handle.find({}, {'project_id': 1, 'digest': 1, 'harmonization': 1}))
+    indexed = {entry['project_id']: entry.get('digest') for entry in manifests}
 
     missing = sorted((pid for pid in live_digests if pid not in indexed), key=str)
     orphaned = sorted((pid for pid in indexed if pid not in live_digests), key=str)
@@ -1162,8 +1306,68 @@ def feature_index_drift():
         'indexed': len(indexed),
         **search_name_drift(),
         **gene_catalog_drift(),
+        **harmonization_drift(manifests),
         'stray': stray_rows(),
         'unchecked': unchecked_derived_collections(),
+    }
+
+
+def harmonization_drift(manifests):
+    """What disagrees between the manifests and the harmonization stores.  Reads only.
+
+    The digest already says whether a project's harmonized values match its
+    document, rule set and vocabulary. These say whether what indexing wrote
+    beside the rows is what the manifest recorded:
+
+    ``harmonization_failed``  projects whose harmonization raised; their rows
+                              carry no harmonized values
+    ``groups_changed``        projects whose stored review groups are not the
+                              ones their manifest describes
+    ``seen_missing``          projects with a harmonized sample or group the
+                              seen set lacks; it decides what is new to an
+                              owner, so a gap would announce old samples as new
+
+    Groups of a project with no manifest entry are counted by ``stray_rows``.
+    """
+    stored = harmonize_store.stored_groups_by_project()
+    failed, changed, harmonized = [], [], []
+    for manifest in manifests:
+        pid = manifest['project_id']
+        record = manifest.get('harmonization') or {}
+        status = record.get('status')
+        if status == 'failed':
+            failed.append(pid)
+        expected = record.get('groups_digest') if status == 'ok' else None
+        groups = stored.get(pid, [])
+        if expected is None:
+            if groups and status != 'failed':
+                changed.append(pid)
+        elif harmonize_indexing.groups_digest(groups) != expected:
+            changed.append(pid)
+        if status == 'ok':
+            harmonized.append(pid)
+
+    seen_missing = []
+    if harmonized:
+        wanted = {}
+        for group in harmonize_store.groups_handle.find(
+                {'project_id': {'$in': harmonized}},
+                {'project_id': 1, 'version_chain_id': 1, 'group_id': 1, 'sample_names': 1}):
+            keys = wanted.setdefault(group['project_id'], (group['version_chain_id'], set()))[1]
+            keys.add(('group', group['group_id']))
+            keys.update(('sample', name) for name in group.get('sample_names') or [])
+        chains = {chain for chain, _ in wanted.values()}
+        known = {}
+        for doc in harmonize_store.seen_handle.find({'version_chain_id': {'$in': list(chains)}},
+                                                    {'version_chain_id': 1, 'kind': 1, 'key': 1}):
+            known.setdefault(doc['version_chain_id'], set()).add((doc['kind'], doc['key']))
+        seen_missing = [pid for pid, (chain, keys) in wanted.items()
+                        if keys - known.get(chain, set())]
+
+    return {
+        'harmonization_failed': sorted(failed, key=str),
+        'groups_changed': sorted(changed, key=str),
+        'seen_missing': sorted(seen_missing, key=str),
     }
 
 

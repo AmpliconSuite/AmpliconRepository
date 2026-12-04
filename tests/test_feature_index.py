@@ -467,8 +467,8 @@ def test_rewriting_a_boolean_visibility_to_its_string_is_not_drift():
     Reporting that as drift would make a visibility backfill look like the
     whole corpus needing a rebuild.
     """
-    assert project_digest(_project(private=False)) == project_digest(
-        {**_project(private='public'), '_id': None})
+    boolean = _project(private=False)
+    assert project_digest(boolean) == project_digest({**boolean, 'private': 'public'})
 
 
 def test_changing_visibility_for_real_is_still_drift():
@@ -630,3 +630,133 @@ def test_oncogenes_come_back_without_quote_characters_on_either_path():
     for row in _search_rows(project):
         if str(row.get('Feature_ID', '')) == 'sample_365_amplicon1':
             assert list(row['Oncogenes']) == ['ARID2', 'MYC']
+
+
+# ---------------------------------------------------------------------------
+# Harmonized sample metadata on the rows
+# ---------------------------------------------------------------------------
+
+def _harmonized_rows(project):
+    from caper.feature_index import harmonize_for_index, sample_documents_for_project
+
+    harmonized, record = harmonize_for_index(project)
+    samples = harmonized.samples if harmonized else None
+    return (feature_rows_for_project(project, samples),
+            sample_documents_for_project(project, samples), record)
+
+
+def test_rows_of_a_public_project_carry_their_samples_harmonized_values():
+    rows, documents, record = _harmonized_rows(_project())
+    assert record['status'] == 'ok'
+    by_sample = {row['sample_name']: row['harmonized'] for row in rows}
+    # 'Glioblastoma' with no IDH status stated stops above GB (no IDH claim),
+    # and keeps the pre-2021 label, so the GBM grouping still finds it.
+    assert by_sample['sample_365']['cancer_type'] == 'ADIFG'
+    assert by_sample['sample_365']['cancer_type_path'] == ['BRAIN', 'DIFG', 'ADIFG']
+    assert by_sample['sample_365']['groupings'] == ['GBM']
+    assert by_sample['sample_365']['specimen_kind'] == 'cell_line'
+    assert by_sample['sample_365']['species'] == 9606
+    # A zero-feature sample is harmonized from sample_data, as its row's
+    # metadata is.
+    assert by_sample['sample_366']['tissue'] == 'BONE'
+    assert 'cancer_type:unmappable' in by_sample['sample_366']['absent']
+
+
+def test_provenance_records_are_on_the_sample_document_only():
+    """One copy per sample, not one per feature row."""
+    rows, documents, _ = _harmonized_rows(_project())
+    assert all('records' not in row['harmonized'] for row in rows)
+    document = next(d for d in documents if d['sample_name'] == 'sample_365')
+    record = document['harmonized']['records']['cancer_type']
+    assert record['source'] == 'synonym'
+    assert record['evidence'] == [{'column': 'cancer_type', 'raw_value': 'Glioblastoma'}]
+    assert document['harmonized']['cancer_type'] == 'ADIFG'
+
+
+@pytest.mark.parametrize('private', ['private', True])
+def test_a_private_project_is_not_harmonized(private):
+    """I2: nothing from a private project reaches a harmonized search."""
+    rows, documents, record = _harmonized_rows(_project(private=private))
+    assert record == {'status': 'not_harmonizable'}
+    assert rows and all(row['harmonized'] is None for row in rows)
+    assert documents and all(doc['harmonized'] is None for doc in documents)
+
+
+def test_hidden_public_is_harmonized():
+    rows, _, record = _harmonized_rows(_project(private='hidden_public'))
+    assert record['status'] == 'ok'
+    assert all(row['harmonized'] is not None for row in rows)
+
+
+def test_a_harmonization_failure_leaves_the_rows_without_values(monkeypatch):
+    """I5: a resolver bug takes values out of harmonized search, never rows out of search."""
+    import caper.feature_index as fi
+
+    class Broken:
+        rules = tree = None
+
+        def resolve(self, columns):
+            raise RuntimeError('resolver bug')
+
+    monkeypatch.setattr(fi, 'harmonization_resolver', lambda: Broken())
+    rows, _, record = _harmonized_rows(_project())
+    assert record['status'] == 'failed' and 'resolver bug' in record['error']
+    assert len(rows) == 3 and all(row['harmonized'] is None for row in rows)
+
+
+def test_digest_changes_with_the_rule_set_for_a_harmonized_project_only(monkeypatch):
+    """A rule change makes every harmonized project stale, because it is; a private one is not."""
+    import caper.harmonize.rules as rules_module
+
+    public, private = _project(), _project(private='private')
+    before = project_digest(public), project_digest(private)
+
+    class Edited:
+        version = 'edited-rules'
+
+    monkeypatch.setattr(rules_module, 'seed_rules', lambda: Edited())
+    assert project_digest(public) != before[0]
+    assert project_digest(private) == before[1]
+
+
+def test_digest_changes_with_the_resolver_version(monkeypatch):
+    import caper.harmonize.resolve as resolve_module
+
+    project = _project()
+    before = project_digest(project)
+    monkeypatch.setattr(resolve_module, 'RESOLVER_VERSION', resolve_module.RESOLVER_VERSION + 1)
+    assert project_digest(project) != before
+
+
+def test_digest_changes_with_the_lineage():
+    """Review groups are keyed by lineage, so a project moved to another one is re-grouped."""
+    project = _project()
+    before = project_digest(project)
+    project['version_chain_id'] = 'another-chain'
+    assert project_digest(project) != before
+
+
+def test_every_sample_is_in_one_group_per_evidence_field():
+    from caper.feature_index import harmonize_for_index
+    from caper.harmonize.evidence import FIELDS
+
+    harmonized, record = harmonize_for_index(_project())
+    for field in FIELDS:
+        groups = [g for g in harmonized.groups if g['field'] == field]
+        names = sorted(name for g in groups for name in g['sample_names'])
+        assert names == ['sample_365', 'sample_366'], field
+        assert all(sum(o['samples'] for o in g['outcomes']) == g['sample_count'] for g in groups)
+    assert record['groups'] == len(harmonized.groups)
+    assert record['coverage']['cancer_type'] == {'synonym/medium': 1, 'unmappable': 1}
+
+
+def test_a_group_id_is_stable_across_versions_of_a_lineage():
+    """Decisions are keyed by group, and survive re-aggregation through the lineage (spec 9.2)."""
+    from caper.feature_index import harmonize_for_index
+
+    first = _project(version_chain_id='chain-1')
+    second = _project(version_chain_id='chain-1')        # a new version: new _id
+    other = _project(version_chain_id='chain-2')
+    ids = [{g['group_id'] for g in harmonize_for_index(p)[0].groups} for p in (first, second, other)]
+    assert ids[0] == ids[1]
+    assert not ids[0] & ids[2]
