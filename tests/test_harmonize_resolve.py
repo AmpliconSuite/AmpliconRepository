@@ -157,7 +157,7 @@ def test_folding_ignores_case_and_punctuation_but_not_letters():
 
 
 @pytest.mark.parametrize('value', [None, '', '  ', 'NA', 'n/a', 'None', 'Unknown', 'Not Reported',
-                                   'Data Not Available', float('nan')])
+                                   'Data Not Available', 'Not Provided', float('nan')])
 def test_blank_equivalents(value):
     assert normalize.is_blank(value)
 
@@ -474,3 +474,39 @@ def test_baseline_keeps_the_reconstruction_tool():
     sample = samples_from_rows(rows)['S1']
     assert sample['Reconstruction_tool'] == 'CoRAL'
     assert sample_columns(sample)['reconstruction_tool'] == 'CoRAL'
+
+
+# ── values that name no organ ───────────────────────────────────────────────
+
+@pytest.mark.parametrize('columns', [
+    {'cancer_type': 'Squamous cell carcinoma'},
+    {'cancer_type': 'Neuroendocrine tumor'},
+    {'cancer_type': 'Sarcoma'},
+    {'tumor_type': 'Undifferentiated sarcoma'},
+])
+def test_a_histology_that_names_no_organ_is_not_filed_under_one(resolver, columns):
+    """OncoTree's NOS histologies sit under Cancer of Unknown Primary, and Sarcoma, NOS
+    under Soft Tissue: a label that says neither is unmappable, not a guess."""
+    assert cancer(resolver, **columns)['absence_reason'] == 'unmappable'
+
+
+def test_an_oncotree_code_column_settles_an_organless_label(resolver):
+    """The way such samples get a value: their sheet gains an oncotree_code column."""
+    record = cancer(resolver, cancer_type='Squamous cell carcinoma', oncotree_code='LUSC')
+    assert code_of(record) == 'LUSC' and record['source'] == 'id_lookup'
+
+
+def test_a_pleomorphic_subtype_makes_an_undifferentiated_sarcoma_ups(resolver):
+    record = cancer(resolver, cancer_type='Bone/Soft tissue', cancer_subtype='Sarcoma various',
+                    tumor_type='Undifferentiated sarcoma', tumor_subtype='Pleomorphic sarcoma')
+    assert code_of(record) == 'MFH'
+
+
+@pytest.mark.parametrize('sample_type', ['Primary', 'Recurrent', 'Metastatic tumor biopsy'])
+def test_tumour_sample_types(resolver, sample_type):
+    assert resolver.resolve({'sample_type': sample_type})['specimen_kind']['value'] == 'tumor_tissue'
+
+
+def test_plain_tissue_is_not_assumed_to_be_tumour(resolver):
+    assert resolver.resolve({'sample_type': 'Tissue'})['specimen_kind']['absence_reason'] == 'unmappable'
+    assert resolver.resolve({'sample_type': 'Tumor tissue'})['specimen_kind']['value'] == 'tumor_tissue'
