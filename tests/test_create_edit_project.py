@@ -380,58 +380,90 @@ def test_leading_zero_sample_names_preserved_via_dtype_str():
 # Issue #510 — adding metadata must not create a new project version
 # ---------------------------------------------------------------------------
 
-@pytest.mark.integration
-def test_metadata_upload_does_not_create_new_version(request_factory, test_user, mongo_collection):
-    """
-    Issue #510: calling process_metadata must update 'runs' only —
-    'previous_versions' must remain unchanged.
-    """
+def _post_metadata_sheet(request_factory, user, collection, project_id, csv_bytes):
+    """Submit only a metadata sheet through the project edit page, as its form does."""
+    from unittest.mock import patch
     from bson.objectid import ObjectId
     from django.core.files.uploadedfile import SimpleUploadedFile
-    from caper.extra_metadata import process_metadata
+    from caper.views import edit_project_page
 
+    project = collection.find_one({'_id': ObjectId(project_id)})
+    req = request_factory.post(f'/project/{project_id}/edit', data={
+        'project_name': project['project_name'], 'description': project.get('description', ''),
+        'private': project['private'], 'publication_link': project.get('publication_link', ''),
+        'project_members': ', '.join(project.get('project_members', [])), 'alias': '',
+        'accept_license': 'on',
+        'metadataFile': SimpleUploadedFile('metadata.csv', csv_bytes, content_type='text/csv')})
+    req.user = user
+    with patch('caper.views.get_one_project', return_value=project):
+        return edit_project_page(req, project_name=project_id)
+
+
+def _metadata_test_project(collection, user, name, runs):
     doc = {
-        'project_name': 'Issue510_MetaVersionTest',
-        'creator': test_user.username,
+        'project_name': name,
+        'creator': user.username,
+        'project_members': [user.username],
+        'description': 'metadata test',
+        'publication_link': '',
         'private': 'private',
         'delete': False,
         'current': True,
         'FINISHED?': True,
         'previous_versions': [],
-        'runs': {'run1': [{'Sample_name': 'TestSample', 'Features': []}]},
+        'runs': runs,
     }
-    result = mongo_collection.insert_one(doc)
-    project_id = str(result.inserted_id)
+    # The edit page derives the project's oncogenes and classes from its rows.
+    for rows in runs.values():
+        for i, row in enumerate(rows):
+            row.setdefault('Feature_ID', f"{row['Sample_name']}_amplicon{i + 1}_ecDNA_1")
+            row.setdefault('Oncogenes', ['MYC'])
+            row.setdefault('Classification', 'ecDNA')
+    oid = collection.insert_one(doc).inserted_id
+    collection.update_one({'_id': oid}, {'$set': {'linkid': str(oid)}})
+    return str(oid)
 
+
+@pytest.mark.integration
+def test_metadata_upload_does_not_create_new_version(request_factory, test_user, mongo_collection):
+    """
+    Issue #510: a metadata sheet uploaded on the edit page updates 'runs' in
+    place -- 'previous_versions' must remain unchanged.
+    """
+    from bson.objectid import ObjectId
+
+    project_id = _metadata_test_project(
+        mongo_collection, test_user, 'Issue510_MetaVersionTest',
+        {'run1': [{'Sample_name': 'TestSample', 'Features': []}]})
     try:
-        csv_bytes = b"sample_name,Cancer_type\nTestSample,GBM\n"
-        csv_file = SimpleUploadedFile("metadata.csv", csv_bytes, content_type="text/csv")
-
-        req = request_factory.post(
-            f'/project/{project_id}/process_metadata',
-            data={'metadataFile': csv_file},
-            format='multipart',
-        )
-        req.user = test_user
-
-        status = process_metadata(req, project_id)
-        assert status == 'complete', f"process_metadata returned unexpected value: {status!r}"
+        response = _post_metadata_sheet(request_factory, test_user, mongo_collection, project_id,
+                                        b"sample_name,Cancer_type\nTestSample,GBM\n")
+        assert response.status_code == 302, response.status_code
 
         updated = mongo_collection.find_one({'_id': ObjectId(project_id)})
         assert updated is not None
-
         assert updated.get('previous_versions', []) == [], \
-            "process_metadata must not add entries to previous_versions (Issue #510)"
+            "a metadata upload must not add entries to previous_versions (Issue #510)"
+        assert mongo_collection.count_documents({'project_name': 'Issue510_MetaVersionTest'}) == 1, \
+            "a metadata upload must not create another project document (Issue #510)"
 
         sample = updated['runs']['run1'][0]
         assert sample.get('Cancer_type') == 'GBM', \
             "Cancer_type from metadata sheet must be applied to the matching sample"
     finally:
-        # Not a bare delete_one: process_metadata reindexes the project, and a
+        # Not a bare delete_one: the edit reindexes the project, and a
         # document deleted around the lifecycle hooks leaves its index rows
         # behind -- six orphans per full run, and /features/ answering 503
         # on dev after the 2026-09-16 deploy until someone rebuilt the index.
         _cleanup_project(mongo_collection, project_id)
+
+
+@pytest.mark.parametrize('route', ['add_metadata', 'process_metadata'])
+def test_legacy_metadata_routes_are_gone(route):
+    """Metadata is uploaded on the project edit page only; the old standalone page is removed."""
+    from django.urls import Resolver404, resolve
+    with pytest.raises(Resolver404):
+        resolve(f'/project/0123456789abcdef01234567/{route}')
 
 
 # ---------------------------------------------------------------------------
@@ -819,52 +851,26 @@ def test_unlisted_sample_keeps_existing_metadata():
 
 
 @pytest.mark.integration
-def test_process_metadata_preserves_unlisted_samples_via_mongodb(
+def test_metadata_upload_preserves_unlisted_samples_via_mongodb(
         request_factory, test_user, mongo_collection):
     """
-    Issue #508 integration: after a process_metadata POST that only lists one
-    of two samples, the other sample's metadata must survive in MongoDB.
+    Issue #508 integration: after an edit-page metadata upload that only lists
+    one of two samples, the other sample's metadata must survive in MongoDB.
     """
     from bson.objectid import ObjectId
-    from django.core.files.uploadedfile import SimpleUploadedFile
-    from caper.extra_metadata import process_metadata
 
-    doc = {
-        'project_name': 'Issue508_UnlistedSampleTest',
-        'creator': test_user.username,
-        'private': 'private',
-        'delete': False,
-        'current': True,
-        'FINISHED?': True,
-        'previous_versions': [],
-        'runs': {
-            'run1': [
-                {
-                    'Sample_name': 'Sample_A',
-                    'Features': [],
-                    'extra_metadata_from_csv': {'Cancer_type': 'Lung'},
-                    'Cancer_type': 'Lung',
-                },
-                {'Sample_name': 'Sample_B', 'Features': []},
-            ]
-        },
-    }
-    result = mongo_collection.insert_one(doc)
-    project_id = str(result.inserted_id)
-
+    project_id = _metadata_test_project(
+        mongo_collection, test_user, 'Issue508_UnlistedSampleTest',
+        {'run1': [
+            {'Sample_name': 'Sample_A', 'Features': [],
+             'extra_metadata_from_csv': {'Cancer_type': 'Lung'}, 'Cancer_type': 'Lung'},
+            {'Sample_name': 'Sample_B', 'Features': []},
+        ]})
     try:
         # Sheet only lists Sample_B
-        csv_bytes = b"sample_name,Cancer_type\nSample_B,GBM\n"
-        csv_file = SimpleUploadedFile("metadata.csv", csv_bytes, content_type="text/csv")
-
-        req = request_factory.post(
-            f'/project/{project_id}/process_metadata',
-            data={'metadataFile': csv_file},
-            format='multipart',
-        )
-        req.user = test_user
-        status = process_metadata(req, project_id)
-        assert status == 'complete', f"process_metadata returned: {status!r}"
+        response = _post_metadata_sheet(request_factory, test_user, mongo_collection, project_id,
+                                        b"sample_name,Cancer_type\nSample_B,GBM\n")
+        assert response.status_code == 302, response.status_code
 
         updated = mongo_collection.find_one({'_id': ObjectId(project_id)})
         samples = updated['runs']['run1']
@@ -875,10 +881,7 @@ def test_process_metadata_preserves_unlisted_samples_via_mongodb(
         assert sample_a.get('extra_metadata_from_csv', {}).get('Cancer_type') == 'Lung', \
             "Sample_A Cancer_type must survive a partial metadata upload (Issue #508)"
     finally:
-        # Not a bare delete_one: process_metadata reindexes the project, and a
-        # document deleted around the lifecycle hooks leaves its index rows
-        # behind -- six orphans per full run, and /features/ answering 503
-        # on dev after the 2026-09-16 deploy until someone rebuilt the index.
+        # Not a bare delete_one: the edit reindexes the project; see above.
         _cleanup_project(mongo_collection, project_id)
 
 
