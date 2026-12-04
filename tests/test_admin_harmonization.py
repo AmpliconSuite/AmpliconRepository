@@ -61,3 +61,13 @@ def test_the_admin_menu_links_the_page():
     header = (Path(__file__).parents[1] / 'caper' / 'templates' / 'includes' /
               'header.html').read_text()
     assert 'href="/admin-harmonization/"' in header
+
+
+def test_the_grouped_headings_cover_every_field_in_order():
+    """The by-project table's two header rows must name each field once, in FIELDS order,
+    or a heading would sit over another field's column."""
+    from caper.harmonize.coverage import FIELDS, FIELD_GROUPS, _field_headers
+    assert tuple(field for _, members in FIELD_GROUPS for field, _ in members) == FIELDS
+    top, sub = _field_headers()
+    assert sum(head.get('colspan', 0) for head in top) == len(sub)
+    assert len([h for h in top if 'field' in h]) + len(sub) == len(FIELDS)

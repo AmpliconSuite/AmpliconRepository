@@ -6,6 +6,7 @@
     $(document).ready(function () {
         $('#harmonizationProjectsTable').DataTable({
             pageLength: 50,
+            autoWidth: false,
             order: [[1, 'desc']],
             language: {searchPlaceholder: "Search projects"}
         });
@@ -15,12 +16,24 @@
 
 {% block meta_title %}Metadata Harmonization{% endblock %}
 
+{% block main_container_style %}max-width:none; width:100%; margin:0; padding:0 24px;{% endblock %}
+
 {% block extra_css %}
 <style>
     .harmonization td, .harmonization th { text-align: right; white-space: nowrap; font-size: 0.85rem; }
     .harmonization td:first-child, .harmonization th:first-child { text-align: left; }
     .harmonization .absence { border-left: 2px solid #dee2e6; }
     .harmonization .none { color: #adb5bd; }
+    /* By-project table: field headings wrap at spaces; the exact field name is the tooltip. */
+    #harmonizationProjectsTable thead th { white-space: normal; vertical-align: bottom; }
+    #harmonizationProjectsTable thead th.group { text-align: center; border-bottom: 1px solid #adb5bd; }
+    #harmonizationProjectsTable td:first-child { white-space: normal; min-width: 14em; }
+    /* DataTables pads every cell 10px a side and sortable headings 26px more on the right. */
+    #harmonizationProjectsTable.dataTable thead > tr > th { padding: 4px 16px 4px 4px; }
+    #harmonizationProjectsTable.dataTable thead > tr > th.group { padding-right: 4px; }
+    #harmonizationProjectsTable.dataTable thead > tr > th:before,
+    #harmonizationProjectsTable.dataTable thead > tr > th:after { right: 4px; }
+    #harmonizationProjectsTable.dataTable tbody td { padding: 6px 6px; }
 </style>
 {% endblock %}
 
@@ -79,11 +92,16 @@
         </p>
 
         <h3>By project: share of samples resolved</h3>
+        <p class="text-muted small">Percent of each project's samples with a value. OS and PFS are
+            overall and progression-free survival; hover a heading for the field's name.</p>
         <table id="harmonizationProjectsTable" class="table table-sm harmonization">
             <thead>
                 <tr>
-                    <th>Project</th><th>Samples</th><th>Groups</th>
-                    {% for field in fields %}<th><code>{{ field }}</code></th>{% endfor %}
+                    <th rowspan="2" style="text-align:left">Project</th><th rowspan="2">Samples</th><th rowspan="2">Groups</th>
+                    {% for head in header_top %}{% if head.field %}<th rowspan="2" title="{{ head.field }}">{{ head.label }}</th>{% else %}<th colspan="{{ head.colspan }}" class="group">{{ head.label }}</th>{% endif %}{% endfor %}
+                </tr>
+                <tr>
+                    {% for head in header_sub %}<th title="{{ head.field }}">{{ head.label }}</th>{% endfor %}
                 </tr>
             </thead>
             <tbody>

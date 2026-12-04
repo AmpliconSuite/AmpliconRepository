@@ -20,6 +20,31 @@ VALUE_OUTCOMES = ('id_lookup', 'column', 'synonym/high', 'synonym/medium', 'huma
 ABSENCE_OUTCOMES = ('conflicting', 'unmappable', 'missing', 'not_applicable')
 OUTCOMES = VALUE_OUTCOMES + ABSENCE_OUTCOMES
 
+# Column headings for the by-project table, which has a column per field: the
+# specimen, survival and assay fields sit under a shared heading with short
+# labels, so sixteen columns fit a screen. Same order as FIELDS.
+FIELD_GROUPS = (
+    (None, (('cancer_type', 'cancer type'), ('tissue', 'tissue'))),
+    ('specimen', (('specimen_site', 'site'), ('specimen_kind', 'kind'))),
+    (None, (('model', 'model'), ('disease_state', 'disease state'), ('species', 'species'),
+            ('sex', 'sex'), ('age', 'age'), ('pediatric', 'pediatric'))),
+    ('survival', (('overall_survival', 'OS'), ('progression_free_survival', 'PFS'))),
+    ('assay', (('assay_strategy', 'strategy'), ('assay_analyte', 'analyte'),
+               ('assay_resolution', 'resolution'), ('assay_read_type', 'read type'))),
+)
+
+
+def _field_headers():
+    """The two header rows: ungrouped fields span both, a group's name spans its fields."""
+    top, sub = [], []
+    for group, members in FIELD_GROUPS:
+        if group is None:
+            top.extend({'field': field, 'label': label, 'rowspan': 2} for field, label in members)
+        else:
+            top.append({'label': group, 'colspan': len(members)})
+            sub.extend({'field': field, 'label': label} for field, label in members)
+    return top, sub
+
 
 def _share(count, total):
     return round(100.0 * count / total, 1) if total else None
@@ -63,8 +88,11 @@ def corpus_report():
         'counts': [totals[field].get(outcome, 0) for outcome in OUTCOMES],
         'share': _share(_resolved(totals[field]), samples),
     } for field in FIELDS]
+    header_top, header_sub = _field_headers()
     return {
         'fields': FIELDS,
+        'header_top': header_top,
+        'header_sub': header_sub,
         'outcomes': OUTCOMES,
         'projects': sorted(projects, key=lambda p: (-p['samples'], str(p['project_name']))),
         'failed': failed,

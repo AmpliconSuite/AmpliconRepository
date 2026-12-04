@@ -95,7 +95,7 @@
     {% page_menu "includes/header.html" %}
     
     {% block index %}
-        <div class="container main-container" style="max-width:1400px; width:90%; margin:auto;">
+        <div class="container main-container" style="{% block main_container_style %}max-width:1400px; width:90%; margin:auto;{% endblock %}">
 
             <!-- Display the leading content -->
             <!-- {% block lead %}
