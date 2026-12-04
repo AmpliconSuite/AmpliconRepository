@@ -1,0 +1,476 @@
+"""The deterministic harmonization stages: vocabulary, rules, evidence, resolver.
+
+Hermetic: the committed OncoTree release and seed rule set, small fixtures
+shaped like the public corpus's real columns, no database. What these pin is
+what the site will rely on once values are stored: that a value is never more
+specific than its evidence, that disagreeing evidence is reported rather than
+settled, and that absence says why.
+"""
+
+import gzip
+import hashlib
+import json
+import os
+
+import pytest
+
+from caper.harmonize import normalize
+from caper.harmonize.evidence import extract, group_key, sample_columns
+from caper.harmonize.resolve import Resolver
+from caper.harmonize.rules import RuleSet, RuleSetError, seed_rules
+from caper.harmonize.vocab import RELEASE, VOCAB_DIR, OncoTree, oncotree
+
+
+@pytest.fixture(scope='module')
+def resolver():
+    return Resolver(oncotree(), seed_rules())
+
+
+def cancer(resolver, **columns):
+    return resolver.resolve(columns)['cancer_type']
+
+
+def code_of(record):
+    return record['value']['code'] if record['value'] else None
+
+
+# ── vocabulary files ────────────────────────────────────────────────────────
+
+def test_vocabulary_files_are_the_ones_the_generator_wrote():
+    with open(os.path.join(VOCAB_DIR, 'SOURCES.json')) as handle:
+        sources = json.load(handle)
+    assert sources['oncotree']['release'] == RELEASE
+    with gzip.open(os.path.join(VOCAB_DIR, f'{RELEASE}.json.gz'), 'rb') as handle:
+        assert hashlib.sha256(handle.read()).hexdigest() == sources['oncotree']['sha256']
+    with gzip.open(os.path.join(VOCAB_DIR, 'ncit_definitions.tsv.gz'), 'rb') as handle:
+        assert hashlib.sha256(handle.read()).hexdigest() == sources['ncit']['sha256']
+
+
+def test_tree_paths_and_common_nodes():
+    tree = oncotree()
+    assert tree.path('GB') == ('BRAIN', 'DIFG', 'ADIFG', 'GB')
+    assert tree.tissue_of('LUAD') == 'LUNG'
+    assert tree.lowest_common_node(['BLCA', 'UTUC']) == 'BLADDER'
+    # A name used in several tissues supports only what they share.
+    assert tree.by_name['choriocarcinoma'] is None
+    # An NCIt code on several nodes supports only what they share: the release
+    # attaches plain "Glioblastoma" to GB (IDH-wildtype) and GIDH (IDH-mutant).
+    assert tree.by_ncit['C3058'] == 'ADIFG'
+    # The trap the rule set's IDH requirement exists for: plain "Astrocytoma" on ASTR.
+    assert tree.by_ncit['C60781'] == 'ASTR'
+
+
+# ── rules ───────────────────────────────────────────────────────────────────
+
+def test_seed_rules_name_only_nodes_of_the_release():
+    assert seed_rules().check_against(oncotree()) == []
+    # A resolver's tree already holds the extension nodes; they are not duplicates of themselves.
+    assert seed_rules().check_against(Resolver(oncotree(), seed_rules()).tree) == []
+
+
+def test_extension_nodes_are_checked_against_the_release():
+    def problems(*nodes):
+        return RuleSet({'extension_nodes': list(nodes)}).check_against(oncotree())
+    assert problems({'code': 'AR:X', 'name': 'X Lesion', 'parent': 'BONE'}) == []
+    assert 'prefix' in problems({'code': 'XL', 'name': 'X Lesion', 'parent': 'BONE'})[0]
+    # A parent must exist before its child is listed.
+    assert problems({'code': 'AR:Y', 'name': 'Y', 'parent': 'AR:X'},
+                    {'code': 'AR:X', 'name': 'X', 'parent': 'BONE'})
+    # A lesion the release already has a node for uses that node.
+    assert 'use that node' in problems({'code': 'AR:D', 'name': 'D', 'parent': 'BREAST',
+                                        'ncit': 'C2924'})[0]
+    assert problems({'code': 'AR:D', 'name': 'Breast Ductal Carcinoma In Situ', 'parent': 'BREAST'})
+
+
+# ── extension nodes: lesions the release lacks ──────────────────────────────
+
+@pytest.mark.parametrize('columns, code', [
+    ({'cancer_type': "Barrett's esophagus"}, 'AR:BE'),
+    ({'cancer_type': 'Barrett Esophagus with High Grade Dysplasia'}, 'AR:BEHGD'),
+    ({'cancer_type': 'NDBE'}, 'AR:NDBE'),
+    ({'cancer_type': 'Enchondroma'}, 'AR:ENCH'),
+    ({'cancer_type': 'Cartilaginous neoplasm, benign, bone'}, 'AR:BCHN'),
+    ({'cellosaurus_ncit_id': 'C2891'}, 'AR:BE'),
+    ({'cancer_type': 'Tubulovillous Adenoma', 'primary_site': 'small intestine'}, 'AR:TVA'),
+    ({'cancer_type': 'STIC'}, 'AR:STIC'),
+    ({'cancer_type': 'CIN 3'}, 'AR:CINHG'),
+    ({'cancer_type': 'PanIN-1'}, 'AR:PANINLG'),
+    ({'cancer_type': 'Oral Leukoplakia'}, 'AR:OLK'),
+    ({'cancer_type': 'Smoldering Myeloma'}, 'AR:SMM'),
+    ({'cancer_type': 'Villous Adenoma'}, 'AR:VA'),
+])
+def test_extension_nodes_resolve_under_their_tissue(resolver, columns, code):
+    record = cancer(resolver, **columns)
+    assert record['value']['code'] == code
+    assert record['value']['extension'] is True
+    assert record['rule'].endswith('@' + seed_rules().version)
+
+
+def test_extension_nodes_sit_in_the_tree():
+    tree = Resolver(oncotree(), seed_rules()).tree
+    assert tree.path('AR:BELGD') == ('STOMACH', 'AR:BE', 'AR:BED', 'AR:BELGD')
+    assert tree.tissue_of('AR:ENCH') == 'BONE'
+    assert tree.describe('ESCA')['extension'] is False
+    # Smoldering myeloma is myeloma, as NCIt has it: a PCM code beside it agrees.
+    assert tree.is_ancestor_or_self('PCM', 'AR:SMM')
+    # The release object itself is untouched.
+    assert 'AR:BE' not in oncotree().nodes
+
+
+def test_bare_cin_is_not_a_lesion(resolver):
+    """CIN also means chromosomal instability, so only graded forms are synonyms."""
+    assert cancer(resolver, cancer_type='CIN')['absence_reason'] == 'unmappable'
+
+
+def test_barrett_text_beside_an_adenocarcinoma_code_is_conflicting(resolver):
+    """An adenocarcinoma arising in Barrett esophagus is ESCA; the two labels are not one lesion."""
+    assert cancer(resolver, cancer_type='Barrett esophagus',
+                  cellosaurus_ncit_id='C4025')['absence_reason'] == 'conflicting'
+
+
+def test_tcga_studies_whose_codes_are_also_oncotree_codes_are_crosswalked():
+    """TCGA TGCT is testicular germ cell tumour; OncoTree TGCT is tenosynovial giant cell tumour."""
+    rules = seed_rules()
+    for study in ('CESC', 'ESCA', 'TGCT'):
+        assert study in rules.crosswalk['tcga_study']
+    assert rules.crosswalk_entry('tcga_study', 'TGCT')['code'] == 'TESTIS'
+
+
+def test_rule_keys_that_fold_together_are_refused():
+    with pytest.raises(RuleSetError):
+        RuleSet({'synonyms': {'cancer_type': {'Lung Cancer': 'LUNG', 'lung-cancer': 'LUNG'}}})
+
+
+def test_rule_set_version_changes_with_content():
+    a = RuleSet({'synonyms': {'cancer_type': {'Lung Cancer': 'LUNG'}}})
+    b = RuleSet({'synonyms': {'cancer_type': {'Lung Cancer': 'NSCLC'}}})
+    assert a.version != b.version
+
+
+# ── normalization ───────────────────────────────────────────────────────────
+
+def test_folding_ignores_case_and_punctuation_but_not_letters():
+    assert normalize.fold('Non-Small Cell Lung Cancer (NSCLC), Adenocarcinoma') == \
+        'non small cell lung cancer nsclc adenocarcinoma'
+    assert normalize.fold('colorectal_adenocarcinoma') == 'colorectal adenocarcinoma'
+    assert normalize.fold('Treatment Naïve') != normalize.fold('Treatment Naive')
+
+
+@pytest.mark.parametrize('value', [None, '', '  ', 'NA', 'n/a', 'None', 'Unknown', 'Not Reported',
+                                   'Data Not Available', float('nan')])
+def test_blank_equivalents(value):
+    assert normalize.is_blank(value)
+
+
+def test_a_cell_holding_several_values_is_split():
+    assert normalize.parts('Metastatic | Primary') == ['metastatic', 'primary']
+
+
+# ── evidence ────────────────────────────────────────────────────────────────
+
+def test_sheet_column_wins_over_the_per_row_copy():
+    columns = sample_columns({'metadata': {'Cancer_Type': 'Lung'}, 'Cancer_type': 'Breast',
+                              'Sample_type': 'Tumor', 'Reference_version': 'GRCh38'})
+    assert columns == {'cancer_type': 'Lung', 'sample_type': 'Tumor', 'reference_build': 'GRCh38'}
+
+
+def test_a_cell_line_group_is_keyed_on_having_an_rrid_not_on_which():
+    a = extract({'rrid': 'CVCL_0001', 'sample_type': 'cell line'})['specimen_kind']
+    b = extract({'rrid': 'CVCL_0002', 'sample_type': 'cell line'})['specimen_kind']
+    assert group_key('chain', a) == group_key('chain', b)
+    assert extract({'rrid': 'CVCL_0001'})['model'].key != extract({'rrid': 'CVCL_0002'})['model'].key
+
+
+def test_context_columns_split_groups():
+    """Same histology, different organ: two groups."""
+    lung = extract({'cancer_type': 'Squamous cell carcinoma', 'primary_site': 'Lung'})['cancer_type']
+    head = extract({'cancer_type': 'Squamous cell carcinoma', 'primary_site': 'Head and neck'})['cancer_type']
+    assert lung.key != head.key
+
+
+# ── cancer type ─────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize('columns', [
+    {'cancer_type': 'Pancreas Adenocarcinoma'},
+    {'cancer_type': 'Pancreatic Adenocarcinoma'},
+    {'diagnosis_tcga_code': 'PAAD'},
+])
+def test_spellings_of_one_type_resolve_alike(resolver, columns):
+    assert code_of(resolver.resolve(columns)['cancer_type']) == 'PAAD'
+
+
+def test_value_is_the_most_specific_node_the_evidence_supports(resolver):
+    record = cancer(resolver, cancer_type='Lung', cancer_subtype='Lung adenocarcinoma')
+    assert code_of(record) == 'LUAD'
+    assert record['value']['path'] == ['LUNG', 'NSCLC', 'LUAD']
+    assert code_of(cancer(resolver, cancer_type='Lung')) == 'LUNG'
+
+
+def test_disagreeing_columns_are_conflicting_not_settled(resolver):
+    record = cancer(resolver, cancer_type='Lung', cancer_subtype='Breast carcinoma')
+    assert record['value'] is None
+    assert record['absence_reason'] == 'conflicting'
+    assert {e['column'] for e in record['evidence']} == {'cancer_type', 'cancer_subtype'}
+
+
+def test_former_codes_match_only_in_a_code_column():
+    # oncotree_2025_10_03 listed BLOOD as a former code of MYELOID; "blood" in a
+    # lineage column is a word, not that code.
+    nodes = [dict(node) for node in oncotree().nodes.values()]
+    for node in nodes:
+        if node['code'] == 'MYELOID':
+            node['history'] = ['BLOOD']
+    with_history = Resolver(OncoTree('with_history', nodes), seed_rules())
+    assert with_history.resolve({'lineage': 'blood'})['tissue']['value'] is None
+    assert code_of(with_history.resolve({'oncotree_code': 'BLOOD'})['cancer_type']) == 'MYELOID'
+
+
+def test_identifier_and_text_on_one_path_agree(resolver):
+    record = cancer(resolver, cellosaurus_ncit_id='C3512', cancer_type='Lung')
+    assert code_of(record) == 'LUAD'
+    assert record['source'] == 'id_lookup' and record['confidence'] == 'high'
+
+
+def test_glioblastoma_without_idh_status_stays_on_the_legacy_parent(resolver):
+    for columns in ({'cellosaurus_ncit_id': 'C3058'}, {'cancer_type': 'Glioblastoma'},
+                    {'cancer_type': 'Glioblastoma Multiforme'}, {'diagnosis_tcga_code': 'GBM'}):
+        record = resolver.resolve(columns)['cancer_type']
+        assert code_of(record) == 'ADIFG', columns
+        assert record['value']['legacy_label'] == 'GBM', columns
+
+
+def test_stated_idh_status_upgrades_a_legacy_glioblastoma(resolver):
+    wildtype = cancer(resolver, cancer_type='Glioblastoma', idh_status='IDH-wildtype')
+    mutant = cancer(resolver, cancer_type='GBM', idh_status='IDH mutant')
+    assert code_of(wildtype) == 'GB' and wildtype['value']['legacy_label'] == 'GBM'
+    assert code_of(mutant) == 'ASTR' and mutant['value']['legacy_label'] == 'GBM'
+    assert code_of(cancer(resolver, cancer_type='Glioblastoma, IDH-wildtype')) == 'GB'
+
+
+def test_plain_astrocytoma_is_not_idh_mutant(resolver):
+    assert code_of(cancer(resolver, cellosaurus_ncit_id='C60781')) == 'DIFG'
+
+
+def test_tcga_codes_are_read_through_the_crosswalk(resolver):
+    assert code_of(cancer(resolver, diagnosis_tcga_code='TGCT')) == 'TESTIS'
+    assert code_of(cancer(resolver, diagnosis_tcga_code='LIHC')) == 'HCC'
+    misc = cancer(resolver, diagnosis_tcga_code='MISC')
+    assert misc['value'] is None and misc['absence_reason'] == 'unmappable'
+
+
+def test_a_main_type_label_is_not_a_node(resolver):
+    """OncoTree's main type "Leukemia" is on myeloid nodes only; the word is not."""
+    assert cancer(resolver, primary_disease='Leukemia')['absence_reason'] == 'unmappable'
+
+
+def test_histology_without_an_organ_is_unmappable(resolver):
+    assert cancer(resolver, cancer_type='Adenocarcinoma')['absence_reason'] == 'unmappable'
+
+
+def test_context_alone_is_missing_not_unmappable(resolver):
+    assert cancer(resolver, primary_site='Lung')['absence_reason'] == 'missing'
+    assert cancer(resolver)['absence_reason'] == 'missing'
+
+
+def test_records_carry_their_provenance(resolver):
+    record = cancer(resolver, cancer_type='Pancreas Adenocarcinoma')
+    assert record['source'] == 'synonym' and record['confidence'] == 'medium'
+    assert record['rule'].startswith('synonyms.cancer_type:pancreas adenocarcinoma@')
+    assert record['vocab_version'] == RELEASE
+    assert record['criteria_version'] == seed_rules().criteria_version
+    assert record['review_status'] == 'unreviewed'
+    assert record['evidence'] == [{'column': 'cancer_type', 'raw_value': 'Pancreas Adenocarcinoma'}]
+    exact = cancer(resolver, cancer_type='Lung Adenocarcinoma')
+    assert exact['source'] == 'synonym' and exact['confidence'] == 'high'
+
+
+def test_tissue_follows_the_cancer_type(resolver):
+    assert resolver.resolve({'cancer_type': 'Lung Adenocarcinoma'})['tissue']['value'] == 'LUNG'
+    assert resolver.resolve({'primary_tumor_site': 'Esophagus'})['tissue']['value'] == 'STOMACH'
+
+
+# ── specimen ────────────────────────────────────────────────────────────────
+
+def test_a_model_identity_makes_a_cell_line_and_keeps_its_name(resolver):
+    out = resolver.resolve({'rrid': 'CVCL_1045', 'depmap_id': 'ACH-000956',
+                            'cell_line_name': '22Rv1', 'sample_type': 'cell line'})
+    assert out['specimen_kind']['value'] == 'cell_line'
+    assert out['model']['value'] == {'name': '22Rv1', 'cellosaurus_id': 'CVCL_1045',
+                                     'depmap_id': 'ACH-000956', 'other_ids': {}}
+    assert out['overall_survival']['absence_reason'] == 'not_applicable'
+
+
+def test_a_stated_form_refines_a_model_but_never_makes_tissue_a_model(resolver):
+    def kind(**columns):
+        return resolver.resolve(columns)['specimen_kind']
+    assert kind(sample_type='Patient-derived model', growth_pattern='3D Organoid')['value'] == 'organoid'
+    assert kind(sample_type='Patient-derived model', growth_pattern='3D Spheroid')['value'] == \
+        'patient_derived_other'
+    # HCMI writes the case's model growth pattern on its tumour samples too.
+    assert kind(sample_type='Tumor', growth_pattern='3D Organoid')['value'] == 'tumor_tissue'
+    assert kind(sample_type='Patient-derived model',
+                growth_pattern='2D Cell Line | 3D Spheroid')['absence_reason'] == 'conflicting'
+
+
+def test_patient_tissue_has_no_model(resolver):
+    assert resolver.resolve({'sample_type': 'Tumor'})['model']['absence_reason'] == 'not_applicable'
+
+
+# ── disease state ───────────────────────────────────────────────────────────
+
+def test_disease_state(resolver):
+    def state(**columns):
+        return resolver.resolve(columns)['disease_state']
+    assert state(sample_type='Metastasis')['value'] == 'metastatic'
+    assert state(tm_sample_type_original='R1')['value'] == 'recurrent'
+    assert state(tumor_status='Metastatic | Primary')['absence_reason'] == 'conflicting'
+    assert state(primary_or_metastasis='Primary', sample_type='Metastasis')['absence_reason'] == 'conflicting'
+    # "Tumor" says nothing about disease state: missing, not unmappable.
+    assert state(sample_type='Tumor')['absence_reason'] == 'missing'
+    assert state(tumor_status='Additional Primary')['absence_reason'] == 'unmappable'
+
+
+# ── species, sex, age, survival ─────────────────────────────────────────────
+
+def test_species_from_the_build_unless_the_sheet_says_otherwise(resolver):
+    assert resolver.resolve({'reference_build': 'mm10'})['species']['value'] == \
+        {'taxon_id': 10090, 'name': 'Mus musculus'}
+    stated = resolver.resolve({'reference_build': 'mm10', 'species': 'Homo sapiens'})['species']
+    assert stated['value']['taxon_id'] == 9606
+
+
+def test_sex(resolver):
+    assert resolver.resolve({'patient_sex': 'female'})['sex']['value'] == 'female'
+    # "Male" is mapped to a term, so it is a synonym, not a column read.
+    assert resolver.resolve({'sex': 'Male'})['sex']['source'] == 'synonym'
+    assert resolver.resolve({'sex': 'Male', 'patient_sex': 'female'})['sex']['absence_reason'] == \
+        'conflicting'
+
+
+def test_age_and_the_pediatric_flag(resolver):
+    teen = resolver.resolve({'age': '16'})
+    assert teen['age']['value'] == {'years': 16.0, 'source_group': None}
+    assert teen['pediatric']['value'] is True
+    adult = resolver.resolve({'age': 'Adult'})
+    assert adult['age']['value'] == {'years': None, 'source_group': 'Adult'}
+    assert adult['pediatric']['value'] is False
+    assert resolver.resolve({'age_group': 'Pediatrics'})['pediatric']['value'] is True
+    assert resolver.resolve({'age_group': 'AYA'})['pediatric']['value'] is None
+    # A stated age decides, whatever the group label says.
+    assert resolver.resolve({'age': '36', 'age_group': 'AYA'})['pediatric']['value'] is False
+
+
+def test_age_is_a_column_read_and_a_mapped_group_label_is_a_synonym(resolver):
+    out = resolver.resolve({'age': '81', 'age_group': 'Adults'})
+    assert (out['age']['source'], out['age']['confidence']) == ('column', 'high')
+    assert out['age']['rule'] == ['column:age', 'column:age_group']
+    # The flag from a stated age is a threshold on the column; from a label it is a synonym.
+    assert out['pediatric']['source'] == 'column'
+    labelled = resolver.resolve({'age_group': 'Pediatrics'})
+    assert labelled['age']['source'] == 'column'
+    assert (labelled['pediatric']['source'], labelled['pediatric']['confidence']) == ('synonym', 'medium')
+    assert labelled['pediatric']['rule'].startswith('synonyms.pediatric:pediatrics@')
+
+
+def test_overall_survival(resolver):
+    def os_(**columns):
+        return resolver.resolve(columns)['overall_survival']
+    assert os_(days_to_death='480', days_to_last_follow_up='12')['value'] == {'days': 480.0, 'event': True}
+    assert os_(days_to_last_follow_up='31')['value'] == {'days': 31.0, 'event': False}
+    assert os_(vital_status='Dead')['absence_reason'] == 'unmappable'
+    assert os_(vital_status='Alive', days_to_death='100')['absence_reason'] == 'conflicting'
+    assert os_()['absence_reason'] == 'missing'
+    record = os_(days_to_last_followup='1189', vital_status='Alive')
+    assert (record['source'], record['confidence']) == ('column', 'high')
+    assert record['rule'][0] == 'column:days_to_last_followup'
+    assert record['rule'][1].startswith('synonyms.vital_status:alive@')
+
+
+# ── sequencing assay ────────────────────────────────────────────────────────
+
+ASSAY = ('assay_strategy', 'assay_analyte', 'assay_resolution', 'assay_read_type')
+
+
+def assay(resolver, sample):
+    out = resolver.resolve(sample_columns(sample))
+    return {part: out[part]['value'] or out[part]['absence_reason'] for part in ASSAY}
+
+
+def test_assay_parts_come_only_from_what_is_stated(resolver):
+    # Rodriguez-Fos 2023's columns: one cell states a strategy and a read type.
+    stated = assay(resolver, {'metadata': {'library_strategy': 'WGS',
+                                           'technology': 'Short-read WGS (tumor/normal)'}})
+    assert stated == {'assay_strategy': 'wgs', 'assay_analyte': 'missing',
+                      'assay_resolution': 'missing', 'assay_read_type': 'short_read'}
+    # Nothing stated is nothing assumed: no part defaults to bulk WGS.
+    assert set(assay(resolver, {'metadata': {}, 'Cancer_type': 'Lung'}).values()) == {'missing'}
+    assert assay(resolver, {'metadata': {'assay': 'scWGS'}})['assay_resolution'] == 'single_cell'
+    assert assay(resolver, {'metadata': {'library_strategy': 'WXS'}})['assay_strategy'] == 'wes'
+
+
+def test_cfdna_is_read_from_a_sample_type_that_names_it(resolver):
+    assert assay(resolver, {'metadata': {}, 'Sample_type': 'cfDNA'})['assay_analyte'] == 'cell_free_dna'
+    # A sample type that names no assay is no evidence for one: missing, not unmappable.
+    assert assay(resolver, {'metadata': {}, 'Sample_type': 'Primary Tumor'})['assay_analyte'] == 'missing'
+
+
+def test_a_value_naming_another_part_is_no_evidence_for_this_one(resolver):
+    parts = assay(resolver, {'metadata': {'library_strategy': 'WGS'}})
+    assert parts['assay_analyte'] == 'missing'
+    # SRA's AMPLICON strategy names nothing here, so every part reports it for review.
+    assert set(assay(resolver, {'metadata': {'library_strategy': 'AMPLICON'}}).values()) == {'unmappable'}
+
+
+def test_the_reconstruction_tool_states_the_read_type(resolver):
+    coral = resolver.resolve(sample_columns({'metadata': {}, 'Reconstruction tool': 'CoRAL'}))
+    record = coral['assay_read_type']
+    assert (record['value'], record['source'], record['rule']) == ('long_read', 'id_lookup',
+                                                                    'reconstruction_tool')
+    assert coral['assay_strategy']['absence_reason'] == 'missing'
+    assert assay(resolver, {'metadata': {}, 'Reconstruction tool': 'AmpliconArchitect'})[
+        'assay_read_type'] == 'short_read'
+    # What the aggregator writes when it has no record is no evidence.
+    assert assay(resolver, {'metadata': {}, 'Reconstruction tool': 'Not Provided'})[
+        'assay_read_type'] == 'missing'
+    # A sheet that disagrees with the tool is a conflict, not a tie-break.
+    assert assay(resolver, {'metadata': {'platform': 'ILLUMINA'}, 'Reconstruction tool': 'CoRAL'})[
+        'assay_read_type'] == 'conflicting'
+
+
+def test_enumerated_synonyms_must_name_a_value_of_their_enumeration():
+    problems = RuleSet({'synonyms': {'assay_strategy': {'RNA-Seq': 'rna_seq'},
+                                     'specimen_kind': {'Tumor': 'tumor_tissue'}}}
+                       ).check_against(oncotree())
+    assert len(problems) == 1 and 'rna_seq' in problems[0]
+
+
+# ── purity ──────────────────────────────────────────────────────────────────
+
+def test_resolving_is_pure(resolver):
+    columns = {'cancer_type': 'Glioblastoma', 'cellosaurus_ncit_id': 'C3058', 'sample_type': 'cell line'}
+    before = dict(columns)
+    assert resolver.resolve(columns) == resolver.resolve(columns)
+    assert columns == before
+
+
+# ── the baseline script's reading of the API ────────────────────────────────
+
+def test_baseline_reads_metadata_whether_on_the_first_row_or_on_every_row():
+    from harmonization_baseline import samples_from_rows
+    first_only = [
+        {'Sample_name': 'S1', 'run': 'r', 'Cancer_type': 'Lung', 'extra_metadata_from_csv': {'sex': 'male'}},
+        {'Sample_name': 'S1', 'run': 'r', 'Cancer_type': 'Lung'},
+    ]
+    every = [dict(row, extra_metadata_from_csv={'sex': 'male'}) for row in first_only]
+    expected = {'S1': {'run': 'r', 'Cancer_type': 'Lung', 'metadata': {'sex': 'male'}}}
+    assert samples_from_rows(first_only) == expected
+    assert samples_from_rows(every) == expected
+
+
+def test_baseline_keeps_the_reconstruction_tool():
+    from harmonization_baseline import samples_from_rows
+    # The site stores the aggregator's "Reconstruction tool" as Reconstruction_tool.
+    rows = [{'Sample_name': 'S1', 'run': 'r', 'Reconstruction_tool': 'CoRAL'}]
+    sample = samples_from_rows(rows)['S1']
+    assert sample['Reconstruction_tool'] == 'CoRAL'
+    assert sample_columns(sample)['reconstruction_tool'] == 'CoRAL'

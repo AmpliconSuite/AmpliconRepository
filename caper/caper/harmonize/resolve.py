@@ -1,0 +1,491 @@
+"""Evidence -> one provenance record per harmonized field. Pure.
+
+This module runs the deterministic stages of the resolution order: identifier
+lookup, then exact name / synonym / crosswalk. Human decisions and curator
+answers come later in the order and are applied by the caller from their own
+stores; nothing here reads a database, the clock or the network.
+
+Rules that decide what a value may be, beyond the vocabulary itself:
+
+* **Most specific, no more.** Every candidate a sample's evidence yields must lie
+  on one root-to-leaf path of the tree; the value is the deepest of them. "Lung"
+  beside "Lung Adenocarcinoma" is ``LUAD``. Candidates on different paths are
+  ``conflicting``, and neither is preferred.
+* **Stated evidence for IDH-defined nodes.** ``GB`` and ``ASTR`` mean
+  IDH-wildtype and IDH-mutant. A route that reaches them without that status
+  stated -- the NCIt code for "Glioblastoma", say, which OncoTree attaches to
+  ``GB`` -- stops at the node the rule set names instead, keeping the legacy
+  label. Stated status upgrades a legacy GBM label the other way.
+* **Absence is a value.** ``missing`` (no evidence), ``unmappable`` (evidence
+  that names nothing), ``not_applicable``, ``conflicting``.
+
+Values read as they stand -- a number from an age or survival-days column, an
+age-group label kept verbatim -- are source ``column``, with the column as their
+rule. A sex column's "Male" is a ``synonym``: it is mapped to a term.
+"""
+
+import re
+
+from . import vocab
+from .evidence import extract
+from .normalize import as_number, fold, parts
+
+SOURCE_RANK = {'id_lookup': 0, 'column': 1, 'synonym': 2}
+CONFIDENCE_RANK = {'high': 0, 'medium': 1, 'low': 2}
+
+CELLOSAURUS_ID = re.compile(r'^CVCL_[A-Z0-9]{4}$')
+DEPMAP_ID = re.compile(r'^ACH-\d{6}$')
+
+MAX_AGE_YEARS = 130
+PATIENT_TISSUE_KINDS = ('tumor_tissue', 'normal_tissue')
+IDH_TEXT = {'idh wildtype': 'idh_wildtype', 'idh wild type': 'idh_wildtype',
+            'idh mutant': 'idh_mutant', 'idh mutated': 'idh_mutant'}
+
+
+class Candidate:
+    __slots__ = ('value', 'source', 'confidence', 'column', 'raw', 'rule', 'legacy_label')
+
+    def __init__(self, value, source, confidence, column, raw, rule, legacy_label=None):
+        self.value = value
+        self.source = source
+        self.confidence = confidence
+        self.column = column
+        self.raw = raw
+        self.rule = rule
+        self.legacy_label = legacy_label
+
+    def rank(self):
+        return (SOURCE_RANK[self.source], CONFIDENCE_RANK[self.confidence])
+
+
+def _evidence_list(items):
+    return [{'column': column, 'raw_value': raw} for column, raw, *_ in items]
+
+
+class Resolver:
+    """One OncoTree release and one rule set, applied to any number of samples."""
+
+    def __init__(self, tree, rules):
+        self.tree = tree.extended(rules.extension_nodes)
+        self.rules = rules
+
+    # ── records ─────────────────────────────────────────────────────────────
+
+    def _record(self, value=None, absence=None, candidates=(), items=(), vocab_version=None):
+        record = {
+            'value': value,
+            'absence_reason': absence,
+            'source': None,
+            'confidence': None,
+            'evidence': _evidence_list(items),
+            'rule': None,
+            'vocab_version': vocab_version,
+            'criteria_version': self.rules.criteria_version,
+            'review_status': 'unreviewed',
+        }
+        if value is not None and candidates:
+            best = min(candidates, key=Candidate.rank)
+            record['source'] = best.source
+            record['confidence'] = best.confidence
+            record['evidence'] = [{'column': c.column, 'raw_value': c.raw} for c in candidates]
+            rules = sorted({c.rule for c in candidates if c.rule})
+            record['rule'] = rules[0] if len(rules) == 1 else rules
+        return record
+
+    def _absent(self, items, resolvable, reason_if_present='unmappable', vocab_version=None):
+        reason = reason_if_present if resolvable else 'missing'
+        return self._record(absence=reason, items=items, vocab_version=vocab_version)
+
+    # ── cancer type ─────────────────────────────────────────────────────────
+
+    def _tree_match(self, folded, former_codes=False):
+        """An exact OncoTree name, code or (for an identifier column) former code, or None.
+
+        Main types are not matched: they are grouping labels, and the nodes
+        carrying one can be narrower than the label's ordinary meaning. OncoTree
+        gives the main type "Leukemia" to myeloid nodes only, so matching it
+        made every lymphoblastic leukaemia line myeloid. Main types that are
+        safe as text are synonyms in the rule set instead.
+
+        Former codes are matched only in a column that holds OncoTree codes.
+        In text they are ordinary words: under ``oncotree_2025_10_03``, whose
+        ``history`` lists BLOOD for MYELOID, a lineage of "blood" made two
+        lymphoid-or-myeloid cell lines myeloid (public corpus, 2026-12-03).
+        """
+        tree = self.tree
+        tables = [(tree.by_name, 'oncotree:name'), (tree.by_code, 'oncotree:code')]
+        if former_codes:
+            tables.append((tree.by_former_code, 'oncotree:history'))
+        for table, rule in tables:
+            if folded in table:
+                return table[folded], self._tree_rule(rule, table[folded])
+        return None, None
+
+    def _tree_rule(self, rule, code):
+        """The rule a tree match records: an extension node is rule-set data, versioned with it."""
+        if code in self.tree.extension_codes:
+            return self.rules.rule_id('extension_nodes', code)
+        return f'{rule}@{self.tree.release}'
+
+    def _cancer_text(self, column, raw):
+        for folded in parts(raw):
+            target = self.rules.crosswalk_entry('label', folded)
+            if target is not None:
+                yield Candidate(target['code'], 'synonym', 'medium', column, raw,
+                                self.rules.rule_id('crosswalk.label', folded), target['legacy_label'])
+                continue
+            entry = self.rules.synonym('cancer_type', folded)
+            if entry is not None:
+                code = entry['code'] if isinstance(entry, dict) else entry
+                legacy = entry.get('legacy_label') if isinstance(entry, dict) else None
+                yield Candidate(code, 'synonym', 'medium', column, raw,
+                                self.rules.rule_id('synonyms.cancer_type', folded), legacy)
+                continue
+            code, rule = self._tree_match(folded)
+            if code is not None:
+                yield Candidate(code, 'synonym', 'high', column, raw, rule)
+
+    def _cancer_identifier(self, column, raw, kind):
+        key = raw.strip().upper()
+        if kind == 'oncotree_code':
+            code, rule = self._tree_match(fold(raw), former_codes=True)
+            if code is not None:
+                return Candidate(code, 'id_lookup', 'high', column, raw, rule)
+            return None
+        namespace = kind
+        target = self.rules.crosswalk_entry(namespace, key)
+        if target is not None:
+            return Candidate(target['code'], 'id_lookup', 'high', column, raw,
+                             self.rules.rule_id(f'crosswalk.{namespace}', key), target['legacy_label'])
+        if kind == 'ncit' and self.tree.by_ncit.get(key):
+            code = self.tree.by_ncit[key]
+            return Candidate(code, 'id_lookup', 'high', column, raw,
+                             self._tree_rule('oncotree:ncit', code))
+        return None
+
+    @staticmethod
+    def _stated_idh(evidence):
+        """``idh_wildtype``, ``idh_mutant`` or None, from IDH columns or text that states it."""
+        stated = set()
+        for column, raw, kind in evidence.items:
+            folded = fold(raw)
+            if kind == 'idh':
+                if 'wild' in folded or folded in ('wt', 'negative'):
+                    stated.add('idh_wildtype')
+                elif 'mut' in folded or folded == 'positive':
+                    stated.add('idh_mutant')
+            elif kind == 'text':
+                stated.update(status for phrase, status in IDH_TEXT.items() if phrase in folded)
+        return stated.pop() if len(stated) == 1 else None
+
+    def cancer_type(self, evidence):
+        items = evidence.items
+        resolvable = [i for i in items if i[2] not in ('context', 'idh')]
+        idh = self._stated_idh(evidence)
+        candidates, named_nothing = [], False
+        for column, raw, kind in resolvable:
+            if kind == 'text':
+                found = list(self._cancer_text(column, raw))
+            else:
+                found = [c for c in [self._cancer_identifier(column, raw, kind)] if c]
+            for candidate in found:
+                if candidate.value is None:
+                    named_nothing = True
+                    continue
+                candidates.append(self._requires(candidate, idh))
+        release = self.tree.release
+        if not candidates:
+            reason = 'unmappable' if (resolvable or named_nothing) else 'missing'
+            return self._record(absence=reason, items=items, vocab_version=release)
+
+        deepest = max(candidates, key=lambda c: len(self.tree.path(c.value)))
+        if any(not self.tree.is_ancestor_or_self(c.value, deepest.value) for c in candidates):
+            return self._record(absence='conflicting', items=items, vocab_version=release)
+
+        code = deepest.value
+        legacy = sorted({c.legacy_label for c in candidates if c.legacy_label})
+        supporting = [c for c in candidates if c.value == code]
+        upgrade = self.rules.legacy_upgrades.get(legacy[0]) if legacy else None
+        if upgrade and idh in upgrade and code == upgrade.get('from'):
+            code = upgrade[idh]
+            for c in supporting:
+                c.rule = self.rules.rule_id('legacy_upgrades', legacy[0])
+        value = self.tree.describe(code)
+        value['path'] = list(self.tree.path(code))
+        if legacy:
+            value['legacy_label'] = legacy[0]
+        return self._record(value=value, candidates=supporting, vocab_version=release)
+
+    def _requires(self, candidate, idh):
+        rule = self.rules.requires.get(candidate.value)
+        if rule is None or rule.get('evidence') == idh:
+            return candidate
+        return Candidate(rule.get('otherwise'), candidate.source, candidate.confidence,
+                         candidate.column, candidate.raw,
+                         self.rules.rule_id('requires', candidate.value),
+                         rule.get('legacy_label') or candidate.legacy_label)
+
+    # ── tissue and site ─────────────────────────────────────────────────────
+
+    def _tissue_candidates(self, field, column, raw, tree_match=True):
+        for folded in parts(raw):
+            entry = self.rules.synonym(field, folded)
+            if entry is not None:
+                yield Candidate(entry, 'synonym', 'medium', column, raw,
+                                self.rules.rule_id(f'synonyms.{field}', folded))
+                continue
+            if not tree_match:
+                continue
+            code, rule = self._tree_match(folded)
+            if code is not None:
+                yield Candidate(self.tree.tissue_of(code), 'synonym', 'high', column, raw, rule)
+
+    def tissue(self, evidence, cancer_type):
+        release = self.tree.release
+        if cancer_type['value'] is not None:
+            record = dict(cancer_type)
+            record['value'] = self.tree.tissue_of(cancer_type['value']['code'])
+            record['rule'] = f'cancer_type@{release}'
+            return record
+        candidates = [c for column, raw, _ in evidence.items
+                      for c in self._tissue_candidates('tissue', column, raw)]
+        return self._single_valued(evidence, candidates, vocab_version=release)
+
+    def specimen_site(self, evidence):
+        candidates = [c for column, raw, kind in evidence.items
+                      for c in self._tissue_candidates('specimen_site', column, raw,
+                                                       tree_match=kind != 'hint')]
+        return self._single_valued(evidence, candidates, vocab_version=self.tree.release)
+
+    # ── enumerations ────────────────────────────────────────────────────────
+
+    def _enum_candidates(self, field, column, raw, allowed):
+        for folded in parts(raw):
+            entry = self.rules.synonym(field, folded)
+            if entry is not None:
+                yield Candidate(entry, 'synonym', 'medium', column, raw,
+                                self.rules.rule_id(f'synonyms.{field}', folded))
+            elif folded.replace(' ', '_') in allowed:
+                yield Candidate(folded.replace(' ', '_'), 'synonym', 'high', column, raw,
+                                f'enumeration:{field}')
+
+    def _single_valued(self, evidence, candidates, vocab_version=None, refines=None):
+        """One value from candidates that must agree; ``refines`` lets a detail beat its summary."""
+        items = evidence.items
+        if not candidates:
+            return self._absent(items, evidence.resolvable, vocab_version=vocab_version)
+        # One cell naming two different values ("2D Cell Line | 3D Spheroid") is
+        # ambiguous however the two relate, as "Metastatic | Primary" is.
+        per_cell = {}
+        for c in candidates:
+            per_cell.setdefault((c.column, c.raw), set()).add(c.value)
+        if any(len(values) > 1 for values in per_cell.values()):
+            return self._record(absence='conflicting', items=items, vocab_version=vocab_version)
+        refines = refines or {}
+        values = {c.value for c in candidates}
+        specific = values - {refines.get(v) for v in values}
+        if len(specific) != 1:
+            return self._record(absence='conflicting', items=items, vocab_version=vocab_version)
+        value = next(iter(specific))
+        if values - {value, refines.get(value)}:
+            return self._record(absence='conflicting', items=items, vocab_version=vocab_version)
+        supporting = [c for c in candidates if c.value == value]
+        return self._record(value=value, candidates=supporting, vocab_version=vocab_version)
+
+    def specimen_kind(self, evidence):
+        candidates, forms = [], []
+        for column, raw, kind in evidence.items:
+            if kind == 'model_present':
+                candidates.append(Candidate('cell_line', 'id_lookup', 'high', column, raw,
+                                            'model_identity'))
+            else:
+                found = self._enum_candidates('specimen_kind', column, raw, vocab.SPECIMEN_KINDS)
+                (forms if kind == 'model_form' else candidates).extend(found)
+        # A stated form counts only once something else says the sample is a model.
+        models = set(vocab.SPECIMEN_KIND_REFINES) | set(vocab.SPECIMEN_KIND_REFINES.values())
+        if any(c.value in models for c in candidates):
+            candidates.extend(forms)
+        return self._single_valued(evidence, candidates, refines=vocab.SPECIMEN_KIND_REFINES)
+
+    def disease_state(self, evidence):
+        candidates = [c for column, raw, _ in evidence.items
+                      for c in self._enum_candidates('disease_state', column, raw,
+                                                     vocab.DISEASE_STATES)]
+        return self._single_valued(evidence, candidates)
+
+    def sex(self, evidence):
+        candidates = [c for column, raw, _ in evidence.items
+                      for c in self._enum_candidates('sex', column, raw, vocab.SEXES)]
+        return self._single_valued(evidence, candidates)
+
+    def assay_part(self, part, evidence):
+        """One part of the sequencing assay (``vocab.ASSAY_PARTS``).
+
+        Only what a column states. Most samples on the site are bulk short-read
+        WGS, but nothing here assumes it: an unstated part is ``missing``, so a
+        cfDNA or exome project uploaded without saying so is never labelled
+        bulk WGS. A whole project usually shares one assay, so its unstated
+        samples form one review group per part.
+        """
+        candidates, names_nothing = [], False
+        for column, raw, kind in evidence.items:
+            if kind == 'tool':
+                read_type = vocab.READ_TYPE_OF_TOOL.get(fold(raw))
+                if read_type is None:
+                    names_nothing = True
+                elif part == 'assay_read_type':
+                    candidates.append(Candidate(read_type, 'id_lookup', 'high', column, raw,
+                                                'reconstruction_tool'))
+                continue
+            found = list(self._enum_candidates(part, column, raw, vocab.ASSAY_PARTS[part]))
+            candidates.extend(found)
+            if not found and kind == 'text' and not self._names_an_assay_part(column, raw):
+                names_nothing = True
+        if not candidates:
+            # The columns are shared by the four parts: "WGS" says nothing about
+            # the analyte, so for the analyte it is no evidence, not unmappable.
+            reason = 'unmappable' if names_nothing else 'missing'
+            return self._record(absence=reason, items=evidence.items)
+        return self._single_valued(evidence, candidates)
+
+    def _names_an_assay_part(self, column, raw):
+        return any(next(self._enum_candidates(part, column, raw, allowed), None)
+                   for part, allowed in vocab.ASSAY_PARTS.items())
+
+    # ── identity, species ───────────────────────────────────────────────────
+
+    def model(self, evidence, specimen_kind):
+        ids = dict(evidence.of_kind('model_id'))
+        names = evidence.of_kind('model_name')
+        value = {'name': names[0][1] if names else None, 'cellosaurus_id': None,
+                 'depmap_id': None, 'other_ids': {}}
+        used = []
+        rrid = ids.get('rrid', '').strip().upper()
+        if CELLOSAURUS_ID.match(rrid):
+            value['cellosaurus_id'] = rrid
+            used.append(('rrid', ids['rrid']))
+        depmap = ids.get('depmap_id', '').strip().upper()
+        if DEPMAP_ID.match(depmap):
+            value['depmap_id'] = depmap
+            used.append(('depmap_id', ids['depmap_id']))
+        if ids.get('sanger_model_id'):
+            value['other_ids']['sanger_model_id'] = ids['sanger_model_id']
+            used.append(('sanger_model_id', ids['sanger_model_id']))
+        if used:
+            candidates = [Candidate('model', 'id_lookup', 'high', column, raw, 'model_identity')
+                          for column, raw in used + names[:1]]
+            return self._record(value=value, candidates=candidates)
+        if specimen_kind['value'] in PATIENT_TISSUE_KINDS:
+            return self._record(absence='not_applicable', items=evidence.items)
+        return self._absent(evidence.items, bool(evidence.items))
+
+    def species(self, evidence):
+        stated = []
+        for column, raw, kind in evidence.items:
+            if kind == 'text':
+                for folded in parts(raw):
+                    taxon = self.rules.synonym('species', folded)
+                    if taxon is not None:
+                        stated.append(Candidate(int(taxon), 'synonym', 'medium', column, raw,
+                                                self.rules.rule_id('synonyms.species', folded)))
+        if not stated:
+            stated = [Candidate(vocab.SPECIES_OF_BUILD[raw.strip().lower()], 'id_lookup', 'high',
+                                column, raw, 'reference_build')
+                      for column, raw in evidence.of_kind('reference')
+                      if raw.strip().lower() in vocab.SPECIES_OF_BUILD]
+        record = self._single_valued(evidence, stated)
+        if record['value'] is not None:
+            record['value'] = {'taxon_id': record['value'],
+                               'name': vocab.SPECIES.get(record['value'])}
+        return record
+
+    # ── age, survival ───────────────────────────────────────────────────────
+
+    def age(self, evidence):
+        years, groups = [], []
+        for column, raw, kind in evidence.items:
+            number = as_number(raw) if kind == 'number' else None
+            if number is not None and 0 <= number <= MAX_AGE_YEARS:
+                years.append(Candidate(number, 'column', 'high', column, raw, f'column:{column}'))
+            elif kind in ('number', 'group_label') and as_number(raw) is None:
+                groups.append(Candidate(raw, 'column', 'high', column, raw, f'column:{column}'))
+        if len({c.value for c in years}) > 1:
+            return self._record(absence='conflicting', items=evidence.items)
+        if not years and not groups:
+            return self._absent(evidence.items, bool(evidence.items))
+        value = {'years': years[0].value if years else None,
+                 'source_group': groups[0].value if groups else None}
+        return self._record(value=value, candidates=years[:1] + groups[:1])
+
+    def pediatric(self, age):
+        record = dict(age)
+        value = age['value']
+        if value is None:
+            return record
+        if value['years'] is not None:
+            record['value'] = value['years'] < vocab.PEDIATRIC_BELOW_YEARS
+            return record
+        flag = self.rules.synonym('pediatric', fold(value['source_group']))
+        if flag is None:
+            return self._record(absence='unmappable', items=[(e['column'], e['raw_value'])
+                                                            for e in age['evidence']])
+        record['value'] = flag
+        record['source'], record['confidence'] = 'synonym', 'medium'
+        record['rule'] = self.rules.rule_id('synonyms.pediatric', fold(value['source_group']))
+        return record
+
+    def overall_survival(self, evidence, specimen_kind):
+        if specimen_kind['value'] == 'cell_line':
+            return self._record(absence='not_applicable', items=evidence.items)
+        numbers = {column: (as_number(raw), raw) for column, raw, kind in evidence.items
+                   if kind == 'number'}
+        vital = [(column, raw, self.rules.synonym('vital_status', fold(raw)))
+                 for column, raw, kind in evidence.items if kind == 'text']
+        dead = {flag for _, _, flag in vital if flag is not None}
+        if len(dead) > 1:
+            return self._record(absence='conflicting', items=evidence.items)
+        death = numbers.get('days_to_death', (None, None))
+        follow = next(((column, number, raw) for column, (number, raw) in numbers.items()
+                       if column.startswith('days_to_last_follow') and number is not None), None)
+        support = [Candidate('os', 'synonym', 'medium', column, raw,
+                             self.rules.rule_id('synonyms.vital_status', fold(raw)))
+                   for column, raw, flag in vital if flag is not None]
+        if death[0] is not None:
+            if dead == {False} or death[0] < 0:
+                return self._record(absence='conflicting', items=evidence.items)
+            value, days = {'days': death[0], 'event': True}, ('days_to_death', death[1])
+        elif dead == {True} or follow is None or follow[1] < 0:
+            return self._absent(evidence.items, bool(evidence.items))
+        else:
+            value, days = {'days': follow[1], 'event': False}, (follow[0], follow[2])
+        candidates = [Candidate('os', 'column', 'high', days[0], days[1], f'column:{days[0]}')]
+        return self._record(value=value, candidates=candidates + support)
+
+    def progression_free_survival(self, evidence, specimen_kind):
+        if specimen_kind['value'] == 'cell_line':
+            return self._record(absence='not_applicable', items=evidence.items)
+        return self._absent(evidence.items, False)
+
+    # ── one sample ──────────────────────────────────────────────────────────
+
+    def resolve(self, columns):
+        """``{field: record}`` for one sample, from ``evidence.sample_columns`` output."""
+        evidence = extract(columns)
+        out = {}
+        out['cancer_type'] = self.cancer_type(evidence['cancer_type'])
+        out['tissue'] = self.tissue(evidence['tissue'], out['cancer_type'])
+        out['specimen_site'] = self.specimen_site(evidence['specimen_site'])
+        out['specimen_kind'] = self.specimen_kind(evidence['specimen_kind'])
+        out['model'] = self.model(evidence['model'], out['specimen_kind'])
+        out['disease_state'] = self.disease_state(evidence['disease_state'])
+        out['species'] = self.species(evidence['species'])
+        out['sex'] = self.sex(evidence['sex'])
+        out['age'] = self.age(evidence['age'])
+        out['pediatric'] = self.pediatric(out['age'])
+        out['overall_survival'] = self.overall_survival(evidence['overall_survival'],
+                                                        out['specimen_kind'])
+        out['progression_free_survival'] = self.progression_free_survival(
+            evidence['progression_free_survival'], out['specimen_kind'])
+        for part in vocab.ASSAY_PARTS:
+            out[part] = self.assay_part(part, evidence[part])
+        return out

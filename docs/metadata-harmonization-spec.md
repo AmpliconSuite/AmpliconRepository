@@ -8,7 +8,9 @@ document, written against this one.
 caller: the 35 projects `/api/v1/projects/` lists, 19,913 samples. Every number
 in §2 came from that pull; none is estimated. Private and hidden-public projects
 are not in it, so the real vocabulary is larger, never smaller.
-**OncoTree release referenced:** `oncotree_2025_10_03` (897 tumour types).
+**OncoTree release referenced:** `oncotree_2026_11_20` (898 tumour types). The
+spec was written against `oncotree_2025_10_03`; the newer release, published
+after it, was adopted on 2026-12-03 before any value was stored.
 
 ---
 
@@ -105,6 +107,7 @@ text matching (§8).
 | Progression-free survival | — | **No public project supplies it today.** The field is defined (§6.9) so it has a place when one does |
 | Disease state | `primary_or_metastasis` (2), `tumor_status` (1, includes "Metastatic \| Primary" ×42 and "Non-Malignant"), `tm_sample_type_original` (GLASS: TP/R1/R2) | Plus the conflated `Sample_type` of §2.4 |
 | Species | not stated anywhere | Implied by reference build (mm10) for the Pradella murine projects |
+| Sequencing assay | `library_strategy` and `technology` (Rodriguez-Fos 2023, 15 samples: WGS, short read), `sequencing_platform` (CUGA, 1,402: DNBSEQ, HiSeq X Ten); GLASS sample names contain `-WGS-` | Nothing else states it. The reconstruction tool the aggregator records gives the read type: 15,582 samples AmpliconArchitect, 24 CoRAL, 4,295 from earlier aggregations with none (public snapshot re-fetched 2026-12-03) |
 
 ### 2.7 OncoTree no longer has a `GBM` code
 
@@ -153,6 +156,7 @@ this.
 | D15 | **Pediatric means under 18** (§6.8). |
 | D16 | **A rule change never overrides a human correction; it sends affected confirmations back to review** and emails the owners (§9.4, §16.1). |
 | D17 | **The criteria for giving a sample a label are defined and shown in the interface** at the point of decision, and the curator is held to the same criteria (§5.7). |
+| D18 | **The sequencing assay is harmonized**, in four parts: strategy, analyte, resolution and read type (§6.10). **No part is assumed.** Most samples on the site are bulk short-read WGS, but an unstated part stays `missing`, so a cfDNA or exome project uploaded without saying so is never labelled bulk WGS. Like cancer type (D2), it may be inferred from the project's description, at low confidence. |
 
 ---
 
@@ -184,7 +188,7 @@ consumers read (§15); the review interface (§16).
 
 ### 5.1 OncoTree, pinned
 
-- A specific OncoTree release is pinned (initially `oncotree_2025_10_03`), held
+- A specific OncoTree release is pinned (initially `oncotree_2026_11_20`), held
   locally, and recorded on every harmonized cancer-type value. The site never
   depends on `oncotree.mskcc.org` being reachable at request time.
 - Every node is a valid answer at every level. The 32 level-1 nodes are
@@ -228,6 +232,7 @@ offered in filters beside the tree. The first one:
 | Grouping | Matches |
 | --- | --- |
 | **GBM** (glioblastoma, any IDH status) | the `GB` subtree (incl. `SCGBM`), plus every sample with `legacy_label: GBM` — which includes legacy samples upgraded to `ASTR` and those left at `ADIFG` |
+| **Precursor lesions** | lesions recognised as precursors of a malignancy: the in-situ carcinomas (`DCIS`, `LCIS`, `AIS`, `LAIS`, `CAIS`, `CEAIS`), in-situ lymphoid neoplasia (`ISFN`, `ISMCL`), `MGUS`, monoclonal B-cell lymphocytosis (`MCBCL`), `IPMN`, `TAC`; and the extension nodes (§5.8) for the other colorectal adenomas, serous tubal intraepithelial carcinoma, cervical and pancreatic intraepithelial neoplasia, oral leukoplakia and dysplasia, smoldering myeloma, Barrett esophagus, enchondroma and osteochondroma |
 
 So searching **GBM** finds all glioblastomas, old and new nomenclature;
 **GB** finds IDH-wildtype glioblastoma only; **ASTR** finds IDH-mutant
@@ -250,8 +255,8 @@ musculus).
 
 ### 5.6 Closed enumerations
 
-Specimen kind, disease state and sex are small closed lists owned by this spec
-(§6). Adding a value is a spec change.
+Specimen kind, disease state, sex and the four assay parts are small closed
+lists owned by this spec (§6). Adding a value is a spec change.
 
 ### 5.7 Labeling criteria
 
@@ -266,7 +271,7 @@ drift apart.
   edited by admins. Each change records who, when and why, and every decision
   and curator answer records the criteria version it was made under (§7.1).
   Changing criteria text changes no value by itself.
-- **For an OncoTree node,** the criteria shown are: the node's path in the tree
+- **For an OncoTree node or an extension node (§5.8),** the criteria shown are: the node's path in the tree
   (`BRAIN › DIFG › ADIFG › GB`), its NCIt definition (from the node's NCIt
   code, held in the vocabulary store), the general rule that a value is the
   most specific node the evidence supports and no more specific (§5.1), and an
@@ -296,9 +301,56 @@ drift apart.
   | | `recurrent` | From tumour that returned after treatment or remission (e.g. GLASS `R1`/`R2`) | A second, unrelated primary |
   | | `non_malignant` | Stated benign or non-neoplastic | Pre-invasive or in-situ lesions (→ `primary`) |
   | `sex` | `female` / `male` | As recorded for the donor (for a model, the donor of the original tumour) | Anything inferred from sequence data; the curator does not infer sex |
+  | `assay_strategy` | `wgs` | The whole genome was sequenced, at any depth (low-pass included), from bulk DNA or from single cells | Exome or gene-panel capture (→ `wes`, `targeted_panel`) |
+  | | `wes` | Whole-exome capture | A panel of chosen genes (→ `targeted_panel`) |
+  | | `targeted_panel` | Capture or amplification of a chosen set of genes or regions | The whole exome (→ `wes`) |
+  | | `other` | None of the above; a note is required | — |
+  | `assay_analyte` | `genomic_dna` | DNA extracted from cells or tissue, including blood cells | — |
+  | | `cell_free_dna` | DNA circulating outside cells, from plasma, serum, urine or another fluid; ctDNA included | A blood or urine sample by itself: it may be the cells (→ `genomic_dna`) |
+  | `assay_resolution` | `bulk` | DNA pooled from many cells, sorted or microdissected populations included | — |
+  | | `single_cell` | DNA from one cell, amplified and sequenced on its own | A sorted population (→ `bulk`) |
+  | `assay_read_type` | `short_read` | Reads of a few hundred bases: Illumina, DNBSEQ/BGI; a sample reconstructed by AmpliconArchitect | Linked reads or Hi-C, which are short reads (→ `short_read`, not `long_read`) |
+  | | `long_read` | Reads of kilobases or more: Oxford Nanopore, PacBio; a sample reconstructed by CoRAL | — |
 
 - `pediatric` is derived (§6.8) and has no criteria of its own: a reviewer
   edits `age.years` or `source_group`, not the flag.
+
+### 5.8 Lesions the release lacks: extension nodes
+
+OncoTree covers many precursor and benign lesions (`DCIS`, `MGUS`, `IPMN`,
+`TAC`, `FA`, `LM`) but not all that are sequenced; Barrett esophagus and
+chondroma are absent. Such a lesion gets an **extension node**: a site-defined
+node with its own code, name and NCIt code, placed under the release node for
+its tissue, so that a search on the tissue finds it as it finds OncoTree's own
+benign nodes.
+
+- **Codes carry the prefix `AR:`** (`AR:BE`, `AR:CHDR`). OncoTree codes never
+  contain a colon, so a site code cannot collide with a future release's.
+- **Extension nodes are rule-set data**, maintained by admins and versioned with
+  the synonyms (§9.3). A value on one records the rule-set version in its
+  `rule`; its value carries `extension: true`.
+- **An extension node is never added for a lesion the release has a node for**,
+  by name or by NCIt code. That is checked whenever the rule set is loaded.
+- **When a release adds the lesion,** the move to that release (§5.1) maps the
+  extension node to the new node by a crosswalk entry, and the extension node is
+  retired.
+- Extension nodes have labeling criteria like any node (§5.7): their path, the
+  NCIt definition, and a note where a near-miss is common (an adenocarcinoma
+  arising in Barrett esophagus is `ESCA`, not Barrett esophagus).
+
+The initial set (2026-12-03), graded where NCIt grades the lesion:
+
+- Barrett esophagus (`AR:BE`): without dysplasia; with dysplasia, low and high
+  grade.
+- Benign bone neoplasm › benign chondrogenic neoplasm › chondroma (enchondroma,
+  periosteal chondroma) and osteochondroma.
+- Colorectal: tubulovillous adenoma, villous adenoma, sessile serrated lesion.
+- Serous tubal intraepithelial carcinoma (under `OVARY`; invasive tubal
+  carcinoma is `HGSFT`).
+- Cervical intraepithelial neoplasia, low and high grade.
+- Oral leukoplakia; oral epithelial dysplasia, low and high grade.
+- Pancreatic intraepithelial neoplasia, low and high grade.
+- Smoldering multiple myeloma, under `PCM`, where NCIt places it.
 
 ---
 
@@ -311,8 +363,9 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
 
 ### 6.1 `cancer_type`
 
-- **Value:** an OncoTree node — `code`, `name`, `main_type`, `tissue`,
-  `level`, `ncit` — plus optional `legacy_label` (§5.2).
+- **Value:** an OncoTree node or an extension node (§5.8) — `code`, `name`,
+  `main_type`, `tissue`, `level`, `ncit`, `extension` — plus optional
+  `legacy_label` (§5.2).
 - **Evidence:** OncoTree code columns; NCIt IDs (`Cellosaurus_NCIt_id`, or from
   the Cellosaurus record of §6.5) via OncoTree's NCIt references; crosswalked
   codes (`diagnosis_tcga_code`, DOID); text columns (`cancer_type`,
@@ -418,6 +471,37 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
   (§7.3).
 - Months are converted to days and the conversion recorded.
 
+### 6.10 `assay`
+
+- **Value:** four parts, each a field of its own with its own record (§7),
+  because they combine freely — a cfDNA exome, a single-cell genome:
+  - `assay_strategy`: `wgs` | `wes` | `targeted_panel` | `other`
+  - `assay_analyte`: `genomic_dna` | `cell_free_dna`
+  - `assay_resolution`: `bulk` | `single_cell`
+  - `assay_read_type`: `short_read` | `long_read`
+- **What it describes:** how the sample was sequenced, not what the specimen
+  is. A cfDNA sample is `specimen_site: blood` and `assay_analyte: cell_free_dna`.
+- **Evidence:** the sheet columns `library_strategy`, `experimental_strategy`,
+  `assay`, `assay_type`, `sequencing_type`, `sequencing_strategy`,
+  `technology`, `library_source`, `analyte`, `analyte_type`, `platform`,
+  `sequencing_platform`, `instrument_model`; `Sample_type` when it names an
+  assay ("cfDNA"); for the read type, the reconstruction tool the aggregator
+  records on each sample (`Reconstruction_tool`: AmpliconArchitect reads
+  paired-end short reads, CoRAL long reads; an ID lookup, §7.2); the project
+  description, through the curator or project inference only.
+- **One cell can state several parts** ("Short-read WGS (tumor/normal)" is a
+  strategy and a read type), so every part reads every column. A value that
+  names another part is no evidence for this one: "WGS" leaves the analyte
+  `missing`, not `unmappable`.
+- **No default** (D18). A part nothing states is `missing`. A project usually
+  shares one assay, so its unstated samples form one review group per part,
+  and one decision covers them.
+- The aggregator writes AmpliconArchitect as the tool unless it finds a CoRAL
+  signal in the sample's files, and aggregations before 2026-07-15 write no
+  tool; those samples get no read type from it.
+- SRA's `AMPLICON` strategy (PCR-amplicon sequencing) is not a synonym: on this
+  site the word means a focal amplification, so it goes to review.
+
 ---
 
 ## 7 · Provenance
@@ -430,14 +514,14 @@ Every harmonized field on every sample is a record, never a bare value:
 {
   value:        <the field's value, §6>          # or null, with absence_reason
   absence_reason: missing | unmappable | not_applicable | conflicting   # only when value is null
-  source:       human | id_lookup | synonym | curator | project_inference
+  source:       human | id_lookup | column | synonym | curator | project_inference
   confidence:   high | medium | low               # see 7.2; absent when source is human
   evidence:     [{column, raw_value}, …]          # what it was derived from
   rationale:    <one line>                        # required for curator and project_inference
   decided_by:   <username>                        # human only
   decided_at:   <timestamp>
   vocab_version: <oncotree release / crosswalk version / Cellosaurus fetch date>
-  rule:         <the synonym or crosswalk entry, at its version>   # synonym / id_lookup via crosswalk only
+  rule:         <the synonym or crosswalk entry, at its version; for column, the column read>   # synonym, column, id_lookup via crosswalk
   criteria_version: <labeling criteria version in force, §5.7>
   basis:        shown_evidence | publication | lab_records | other   # human only
   note:         <free text>                       # human only; required when basis is other
@@ -451,7 +535,8 @@ Every harmonized field on every sample is a record, never a bare value:
 | Source | Meaning | Confidence |
 | --- | --- | --- |
 | `human` | An owner or admin set or confirmed it | — (treated as authoritative) |
-| `id_lookup` | Derived from a stable identifier: OncoTree code, NCIt ID, crosswalked study code, RRID/DepMap ID, reference build | `high` |
+| `id_lookup` | Derived from a stable identifier: OncoTree code, NCIt ID, crosswalked study code, RRID/DepMap ID, reference build, reconstruction tool | `high` |
+| `column` | Read as it stands from a column that holds that quantity: age in years, an age-group label kept verbatim (`source_group`), survival in days. No vocabulary is involved; the rule names the column | `high` |
 | `synonym` | Normalized text matched an OncoTree name, a curated synonym or a crosswalk label | `high` for an exact OncoTree name, `medium` for a curated synonym |
 | `curator` | Proposed by the automated curator from sample-level evidence | `medium` or `low`, as the curator states it (§11) |
 | `project_inference` | Inferred from project name/description only (D2) | always `low` |
@@ -474,10 +559,10 @@ For each field of each sample, the resolver tries, in order, and stops at the
 first that yields a value:
 
 1. a **human decision** covering the sample (§10);
-2. **identifier lookup**;
+2. **identifier lookup**, or a **column** read (§7.2);
 3. **synonym / exact-name / crosswalk** match;
 4. the **curator's** answer for the review group (§11);
-5. **project inference** (cancer type and tissue only).
+5. **project inference** (cancer type, tissue and assay only).
 
 Stages 2–3 are deterministic, need no network, and run as part of indexing.
 Stages 4–5 come from stored curator answers; the resolver never calls the
@@ -690,7 +775,7 @@ fixed.
 
 | Role | Authoritative? | Contents |
 | --- | --- | --- |
-| Vocabulary store | yes (versioned) | Pinned OncoTree release(s), crosswalk, synonyms, search groupings, labeling criteria (§5.7), NCIt definitions for OncoTree nodes, Cellosaurus cache |
+| Vocabulary store | yes (versioned) | Pinned OncoTree release(s), crosswalk, synonyms, search groupings, labeling criteria (§5.7), extension nodes (§5.8), NCIt definitions for OncoTree and extension nodes, Cellosaurus cache |
 | Decision log | yes (append-only) | Human decisions (§10) |
 | Curator answers | yes (append-only) | Requests, responses, validation result, backend/model (§11) |
 | Group registry | derived | Groups per project lineage and their current state |
@@ -716,7 +801,8 @@ project documents, and a check comparable to
   to. Groupings are offered beside the tree: GBM appears as one choice, with
   `GB` and `ASTR` reachable under it.
 - Filters for `specimen_kind`, `disease_state`, `species`, `sex`, an age range
-  (min/max years), pediatric / non-pediatric (§6.8), and "has OS data".
+  (min/max years), pediatric / non-pediatric (§6.8), "has OS data", and each
+  assay part (§6.10).
 - An option to restrict to a minimum confidence (e.g. exclude
   `project_inference`).
 - **Existing raw-text filters keep working unchanged**; harmonized filters are
@@ -852,7 +938,7 @@ Required properties, for projects with thousands of samples:
 | I1 | Raw metadata is never modified by harmonization. Every current reader of `extra_metadata_from_csv`, `Cancer_type`, `Sample_type`, `Tissue_of_origin` and `Sample_metadata_JSON` sees what it sees today. |
 | I2 | Nothing from a private project is sent to the curator or appears in harmonized search, facets, statistics or API output. |
 | I3 | The curator never overwrites a `human` value. |
-| I4 | Every stored harmonized value has a §7 record, and every vocabulary value exists in the release recorded on it. |
+| I4 | Every stored harmonized value has a §7 record, and every vocabulary value exists in the release recorded on it or, for an extension node (§5.8), in the rule-set version recorded on it. |
 | I5 | Harmonization failure never fails an upload, a reindex, a page or an API call. |
 | I6 | Derived stores are rebuildable from authoritative ones, and drift is detectable. |
 | I7 | Model identity (cell line / PDX name and IDs) is never dropped or replaced by a cancer type. |
@@ -913,6 +999,9 @@ Against a snapshot of the public corpus equivalent to §2:
     be saved without a basis, nor with basis `other` without a note; every
     stored decision and curator answer carries a criteria version, and the
     curator request for a group contains the criteria at that version.
+16. Rodriguez-Fos 2023's samples get `assay_strategy: wgs` and
+    `assay_read_type: short_read`; every CoRAL sample gets `assay_read_type:
+    long_read`; a sample with no assay evidence has all four parts `missing`.
 
 ---
 
