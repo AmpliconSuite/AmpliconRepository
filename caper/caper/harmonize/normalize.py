@@ -11,9 +11,11 @@ import re
 import unicodedata
 
 # What a submitter writes when they mean "nothing here". Compared after folding.
+# 'not provided' is also the aggregator's placeholder for a sample-table column
+# the submitter left empty.
 BLANK_VALUES = frozenset({
     '', 'nan', 'none', 'null', 'na', 'n a', 'unknown', 'not available',
-    'not reported', 'data not available',
+    'not reported', 'data not available', 'not provided',
 })
 
 _NON_WORD = re.compile(r'[\W_]+', re.UNICODE)

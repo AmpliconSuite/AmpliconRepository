@@ -262,8 +262,11 @@
       "Thyroid Cancer": "THYROID",
       "Penile Cancer": "PENIS",
       "Prostate Cancer": "PROSTATE",
+      "Metastatic castration-resistant prostate cancer": "PROSTATE",
       "Adrenal Gland Cancer": "ADRENAL_GLAND",
       "Uterine Sarcoma": "USARC",
+      "Pleomorphic sarcoma": "MFH",
+      "Undifferentiated pleomorphic sarcoma": "MFH",
       "Cervical Cancer": "CERVIX",
       "Lung cancer, not otherwise specified": "LUNG",
       "Vagina": "VULVA",
@@ -291,6 +294,7 @@
       "Bone marrow": "bone_marrow"
     },
     "specimen_kind": {
+      "_why": "Plain \"Tissue\" is not a synonym: one sample sheet (Turner 2017) uses it for tumour samples and their matched normals alike. \"Primary\" and \"Recurrent\" are GLASS's sample_type values for its surgical tumour samples.",
       "Tumor": "tumor_tissue",
       "Tumour": "tumor_tissue",
       "Primary Tumor": "tumor_tissue",
@@ -317,7 +321,10 @@
       "Patient-derived model": "patient_derived_other",
       "Expanded patient-derived model": "patient_derived_other",
       "3D Organoid": "organoid",
-      "3D Spheroid": "patient_derived_other"
+      "3D Spheroid": "patient_derived_other",
+      "Primary": "tumor_tissue",
+      "Recurrent": "tumor_tissue",
+      "Metastatic tumor biopsy": "tumor_tissue"
     },
     "disease_state": {
       "Metastasis": "metastatic",
@@ -338,7 +345,8 @@
       "Adjacent normal tissue": "non_malignant",
       "TP": "primary",
       "R1": "recurrent",
-      "R2": "recurrent"
+      "R2": "recurrent",
+      "Metastatic tumor biopsy": "metastatic"
     },
     "sex": {},
     "species": {
