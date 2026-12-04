@@ -54,7 +54,7 @@ Writers take the operator lock; the first column says which of them are also on 
 |---|---|---|---|
 | `backfill_project_status.py` | Corrections to `projects` that the application can no longer read around; the lineage validator (I1) tells operators to run it | 2026-08-27 `2aac02c` | under review (PR #748, same question) |
 | `build_gene_map.py` | Builds the gene-name to NCBI Gene ID table in `caper/gene_map/` | 2026-10-29 `319f0a9` | standing: rerun when AmpliconClassifier's gene GFFs change |
-| `build_vocab.py` | Builds the pinned OncoTree release and NCIt definitions in `caper/vocab/` for metadata harmonization (#708) | 2026-12-03 (uncommitted) | standing: rerun only to move to a new OncoTree release |
+| `build_vocab.py` | Builds the pinned OncoTree release and NCIt definitions in `caper/vocab/` for metadata harmonization (#708) | 2026-12-03 `e58575d` | standing: rerun only to move to a new OncoTree release |
 | `cleanup_failed_upload_residue.py` | Deletes GridFS files a failed ingestion left behind | 2026-09-01 `4448232` | scheduled (weekly, both hosts) |
 | `cleanup_orphaned_projects.py` | Deletes projects no code path can reach, with protections | 2026-03-24 `fcef14c` | standing |
 | `clear_stale_uploads.py` | Removes upload placeholders that crashed before becoming projects | 2026-08-27 `48a91ff` | standing |
@@ -72,7 +72,7 @@ Read-only unless the row says otherwise.
 | File | What it is | Added | Status |
 |---|---|---|---|
 | `check_disk.py` | Emails an alert when the host's disk is low (#517) | 2026-03-31 `73e94c9` | scheduled (every 5 minutes, both hosts; output goes to `/dev/null`, so a failure is silent) |
-| `harmonization_baseline.py` | Fetches the public corpus from the read API and reports what the deterministic harmonization stages resolve, per field; `--acceptance` checks the spec's criteria (#708) | 2026-12-03 (uncommitted) | standing: rerun after any rule-set or vocabulary change |
+| `harmonization_baseline.py` | Fetches the public corpus from the read API and reports what the deterministic harmonization stages resolve, per field; `--acceptance` checks the spec's criteria (#708) | 2026-12-03 `e58575d` | standing: rerun after any rule-set or vocabulary change |
 | `report_gridfs_orphans.py` | Accounts for every GridFS file in exactly one bucket; deletes nothing | 2026-08-29 `4931346` | standing |
 | `report_upload_rates.py` | How fast each upload wrote to GridFS, from the backlinks | 2026-10-13 `fa0b4a4` | standing |
 | `smoke_api_genes.py` | Smoke test of gene resolution in the feature API, against a running site | 2026-10-29 `ac3b6d9` | standing |
