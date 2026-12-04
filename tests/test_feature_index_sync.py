@@ -327,15 +327,22 @@ def scratch_index(monkeypatch):
     """Every collection a rebuild touches, replaced by empty ones: a rebuild's
     cleanup is corpus-wide, so it must not see the real index."""
     from caper import feature_index, project_events
+    from caper.harmonize import store as harmonize_store
 
     prefix = 'pytest_746_' + str(ObjectId()) + '_'
     database = feature_index.manifest_handle.database
     created = []
-    for attribute in ('collection_handle_primary', 'feature_index_handle', 'sample_index_handle',
-                      'manifest_handle', 'search_names_handle', 'writer_handle'):
+    for module, attribute in (
+            (feature_index, 'collection_handle_primary'), (feature_index, 'feature_index_handle'),
+            (feature_index, 'sample_index_handle'), (feature_index, 'manifest_handle'),
+            (feature_index, 'search_names_handle'), (feature_index, 'writer_handle'),
+            # A rebuild's stray cleanup unindexes every project its manifest
+            # lacks, and unindexing removes that project's review groups: left
+            # real, these lost every real project's groups (local, 2026-12-03).
+            (harmonize_store, 'groups_handle'), (harmonize_store, 'seen_handle')):
         handle = database[prefix + attribute]
         created.append(handle)
-        monkeypatch.setattr(feature_index, attribute, handle, raising=False)
+        monkeypatch.setattr(module, attribute, handle, raising=False)
     monkeypatch.setattr(project_events, 'collection_handle_primary',
                         feature_index.collection_handle_primary)
     feature_index.ensure_feature_index_indexes()

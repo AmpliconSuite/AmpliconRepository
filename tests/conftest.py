@@ -173,6 +173,13 @@ def _cleanup_project(collection, project_id):
       4. S3 object (when USE_S3_DOWNLOADS is True)
     Errors in any step are logged but do not raise so all steps always run.
     """
+    # Read before the document goes: the lineage its seen entries are keyed by.
+    try:
+        found = collection.find_one({'_id': ObjectId(project_id)}, {'version_chain_id': 1}) or {}
+        chain_id = str(found.get('version_chain_id') or project_id)
+    except Exception:
+        chain_id = None
+
     # Through the application's own walker and deleter, not a list of file keys
     # kept here.  The list that used to live here was the fifth hand-maintained
     # copy of that list in this repo, and it named 16 of the 35 spellings the
@@ -200,6 +207,17 @@ def _cleanup_project(collection, project_id):
         logging.info(f"[cleanup] Deleted MongoDB document {project_id}")
     except Exception as e:
         logging.warning(f"[cleanup] Could not delete MongoDB document {project_id}: {e}")
+
+    # The harmonization seen set is append-only for the site, and indexing a
+    # public test project adds to it. Once the test's last version is gone,
+    # what it added goes too; a lineage with a version left keeps its entries.
+    try:
+        from caper.harmonize.store import seen_handle
+
+        if chain_id and not collection.count_documents({'version_chain_id': chain_id}):
+            seen_handle.delete_many({'version_chain_id': chain_id})
+    except Exception as e:
+        logging.warning(f"[cleanup] Could not clear harmonization seen entries for {project_id}: {e}")
 
     # Through the application, for the same reason the GridFS step above is:
     # this deletes the document directly rather than through a view, so no

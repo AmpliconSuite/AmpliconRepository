@@ -1,0 +1,120 @@
+{% extends 'base.html' %}
+
+{% load mezzanine_tags %}
+{% block extra_js %}
+<script>
+    $(document).ready(function () {
+        $('#harmonizationProjectsTable').DataTable({
+            pageLength: 50,
+            autoWidth: false,
+            order: [[1, 'desc']],
+            language: {searchPlaceholder: "Search projects"}
+        });
+    });
+</script>
+{% endblock %}
+
+{% block meta_title %}Metadata Harmonization{% endblock %}
+
+{% block main_container_style %}max-width:none; width:100%; margin:0; padding:0 24px;{% endblock %}
+
+{% block extra_css %}
+<style>
+    .harmonization td, .harmonization th { text-align: right; white-space: nowrap; font-size: 0.85rem; }
+    .harmonization td:first-child, .harmonization th:first-child { text-align: left; }
+    .harmonization .absence { border-left: 2px solid #dee2e6; }
+    .harmonization .none { color: #adb5bd; }
+    /* By-project table: field headings wrap at spaces; the exact field name is the tooltip. */
+    #harmonizationProjectsTable thead th { white-space: normal; vertical-align: bottom; }
+    #harmonizationProjectsTable thead th.group { text-align: center; border-bottom: 1px solid #adb5bd; }
+    #harmonizationProjectsTable td:first-child { white-space: normal; min-width: 14em; }
+    /* DataTables pads every cell 10px a side and sortable headings 26px more on the right. */
+    #harmonizationProjectsTable.dataTable thead > tr > th { padding: 4px 16px 4px 4px; }
+    #harmonizationProjectsTable.dataTable thead > tr > th.group { padding-right: 4px; }
+    #harmonizationProjectsTable.dataTable thead > tr > th:before,
+    #harmonizationProjectsTable.dataTable thead > tr > th:after { right: 4px; }
+    #harmonizationProjectsTable.dataTable tbody td { padding: 6px 6px; }
+</style>
+{% endblock %}
+
+{% block main %}
+<div class="row">
+    <div class="col-md-12">
+        <h1 style="padding-top: 50px">Metadata Harmonization</h1>
+        <p class="text-muted" style="max-width:80ch">
+            What the deterministic stages (identifier lookup, column reads, exact names and
+            synonyms) resolved for each harmonizable project: public or public-unlisted, current
+            versions only. Read from what the feature index recorded when it last indexed each
+            project; nothing is recomputed on this page. {{ samples }} samples in
+            {{ projects|length }} projects; {{ not_harmonizable }} indexed projects are private
+            and not harmonized.
+        </p>
+
+        {% if failed %}
+        <h3>Not harmonized</h3>
+        <p class="text-muted">Their rows carry no harmonized values. A project indexed before the
+            schema that added harmonization shows here until <code>rebuild_feature_index</code> runs.</p>
+        <table class="table table-sm harmonization" style="width:auto">
+            <thead><tr><th>Project</th><th>Status</th><th>Stage</th><th style="text-align:left">Error</th></tr></thead>
+            <tbody>
+            {% for row in failed %}
+                <tr><td><a href="?project={{ row.project_id }}">{{ row.project_name }}</a></td>
+                    <td>{{ row.status }}</td><td>{{ row.stage|default:"" }}</td>
+                    <td style="text-align:left; white-space:normal">{{ row.error|default:"" }}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% endif %}
+
+        <h3>All harmonized samples, by field</h3>
+        <table class="table table-sm harmonization" style="width:auto">
+            <thead>
+                <tr>
+                    <th>Field</th><th>Resolved</th>
+                    {% for outcome in outcomes %}<th{% if outcome == 'conflicting' %} class="absence"{% endif %}>{{ outcome }}</th>{% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+            {% for row in field_rows %}
+                <tr>
+                    <td><code>{{ row.field }}</code></td>
+                    <td>{% if row.share is not None %}{{ row.share }}%{% else %}<span class="none">-</span>{% endif %}</td>
+                    {% for count in row.counts %}<td{% if forloop.counter == 8 %} class="absence"{% endif %}>{% if count %}{{ count }}{% else %}<span class="none">0</span>{% endif %}</td>{% endfor %}
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        <p class="text-muted small">
+            <code>synonym/high</code> is an exact OncoTree name; <code>synonym/medium</code> a curated
+            synonym. <code>missing</code>: no evidence; <code>unmappable</code>: evidence that names
+            nothing; <code>conflicting</code>: evidence that disagrees; <code>not_applicable</code>:
+            the field does not apply (survival for a cell line).
+        </p>
+
+        <h3>By project: share of samples resolved</h3>
+        <p class="text-muted small">Percent of each project's samples with a value. OS and PFS are
+            overall and progression-free survival; hover a heading for the field's name.</p>
+        <table id="harmonizationProjectsTable" class="table table-sm harmonization">
+            <thead>
+                <tr>
+                    <th rowspan="2" style="text-align:left">Project</th><th rowspan="2">Samples</th><th rowspan="2">Groups</th>
+                    {% for head in header_top %}{% if head.field %}<th rowspan="2" title="{{ head.field }}">{{ head.label }}</th>{% else %}<th colspan="{{ head.colspan }}" class="group">{{ head.label }}</th>{% endif %}{% endfor %}
+                </tr>
+                <tr>
+                    {% for head in header_sub %}<th title="{{ head.field }}">{{ head.label }}</th>{% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+            {% for row in projects %}
+                <tr>
+                    <td><a href="?project={{ row.project_id }}">{{ row.project_name }}</a></td>
+                    <td>{{ row.samples }}</td>
+                    <td>{{ row.groups }}</td>
+                    {% for share in row.shares %}<td>{% if share is not None %}{{ share }}{% else %}<span class="none">-</span>{% endif %}</td>{% endfor %}
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

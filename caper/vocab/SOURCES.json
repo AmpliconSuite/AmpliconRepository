@@ -1,0 +1,52 @@
+{
+  "generated": "2026-12-03",
+  "generator": "scripts/maintenance/build_vocab.py",
+  "ncit": {
+    "codes_defined": 675,
+    "codes_from_extension_nodes": [
+      "C126449",
+      "C129863",
+      "C172803",
+      "C173472",
+      "C173473",
+      "C209284",
+      "C209285",
+      "C27833",
+      "C27834",
+      "C27835",
+      "C2891",
+      "C3007",
+      "C3187",
+      "C3295",
+      "C3782",
+      "C4302",
+      "C4630",
+      "C4845",
+      "C4880",
+      "C53459",
+      "C7149",
+      "C7670",
+      "C8592",
+      "C95432"
+    ],
+    "codes_not_found": [],
+    "codes_referenced": 680,
+    "sha256": "874500d10be75d494eb7bd640c02e95292e5413a38e22581dda1307b09b3447c",
+    "url": "https://api-evsrest.nci.nih.gov/api/v1/concept/ncit?list=...&include=definitions"
+  },
+  "oncotree": {
+    "levels": {
+      "1": 32,
+      "2": 233,
+      "3": 333,
+      "4": 148,
+      "5": 131,
+      "6": 21
+    },
+    "release": "oncotree_2026_11_20",
+    "sha256": "38ac801481727c8034d12db7932d468cb883aa1dca7536d064ac2d0421160300",
+    "tumor_types": 898,
+    "url": "https://oncotree.mskcc.org/api/tumorTypes?version=oncotree_2026_11_20"
+  },
+  "version": "e4b4145787c82502"
+}

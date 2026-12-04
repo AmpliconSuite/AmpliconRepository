@@ -1,0 +1,80 @@
+{% extends 'base.html' %}
+
+{% load mezzanine_tags %}
+
+{% block meta_title %}Metadata Harmonization: {{ project_name }}{% endblock %}
+
+{% block main_container_style %}max-width:none; width:100%; margin:0; padding:0 24px;{% endblock %}
+
+{% block extra_css %}
+<style>
+    .harmonization td, .harmonization th { text-align: right; white-space: nowrap; font-size: 0.85rem; }
+    .harmonization td:first-child, .harmonization th:first-child { text-align: left; }
+    .harmonization td.evidence { text-align: left; white-space: normal; }
+    .harmonization .absence { border-left: 2px solid #dee2e6; }
+    .harmonization .none { color: #adb5bd; }
+</style>
+{% endblock %}
+
+{% block main %}
+<div class="row">
+    <div class="col-md-12">
+        <h1 style="padding-top: 50px">{{ project_name|default:project_id }}</h1>
+        <p><a href="/admin-harmonization/">All projects</a> &middot;
+           <a href="/project/{{ project_id }}">Project page</a></p>
+        {% if status == 'ok' %}
+        <p class="text-muted" style="max-width:80ch">
+            {{ samples }} samples in {{ groups }} review groups. OncoTree release
+            <code>{{ release }}</code>, rule set <code>{{ rules_version }}</code>, as of the
+            project's last indexing.
+        </p>
+
+        <table class="table table-sm harmonization" style="width:auto">
+            <thead>
+                <tr>
+                    <th>Field</th><th>Resolved</th>
+                    {% for outcome in outcomes %}<th{% if outcome == 'conflicting' %} class="absence"{% endif %}>{{ outcome }}</th>{% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+            {% for row in field_rows %}
+                <tr>
+                    <td><code>{{ row.field }}</code></td>
+                    <td>{% if row.share is not None %}{{ row.share }}%{% else %}<span class="none">-</span>{% endif %}</td>
+                    {% for count in row.counts %}<td{% if forloop.counter == 8 %} class="absence"{% endif %}>{% if count %}{{ count }}{% else %}<span class="none">0</span>{% endif %}</td>{% endfor %}
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+
+        <h3>Unmappable evidence ({{ unmappable_total }} groups)</h3>
+        <p class="text-muted small">Evidence that names no vocabulary term, largest first{% if unmappable_total > limit %}; the first {{ limit }} shown{% endif %}.</p>
+        <table class="table table-sm harmonization" style="width:auto">
+            <thead><tr><th>Field</th><th>Samples</th><th style="text-align:left">Evidence</th></tr></thead>
+            <tbody>
+            {% for row in unmappable %}
+                <tr><td><code>{{ row.field }}</code></td><td>{{ row.samples }}</td><td class="evidence">{{ row.evidence }}</td></tr>
+            {% empty %}
+                <tr><td colspan="3" class="none">None.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+
+        <h3>Conflicting groups ({{ conflicting_total }})</h3>
+        <p class="text-muted small">Evidence that disagrees; neither value is preferred, and the group waits for review.</p>
+        <table class="table table-sm harmonization" style="width:auto">
+            <thead><tr><th>Field</th><th>Samples</th><th style="text-align:left">Evidence</th></tr></thead>
+            <tbody>
+            {% for row in conflicting %}
+                <tr><td><code>{{ row.field }}</code></td><td>{{ row.samples }}</td><td class="evidence">{{ row.evidence }}</td></tr>
+            {% empty %}
+                <tr><td colspan="3" class="none">None.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p>This project is not harmonized ({{ status|default:"not indexed under this schema" }}).</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

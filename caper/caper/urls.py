@@ -119,6 +119,7 @@ urlpatterns += [
     path('admin-project-files-report/', views.admin_project_files_report, name='admin_project_files_report'),
     path('admin-file-ownership/', views.admin_file_ownership, name='admin_file_ownership'),
     path('admin-cnv-coverage/', views.admin_cnv_coverage, name='admin_cnv_coverage'),
+    path('admin-harmonization/', views.admin_harmonization, name='admin_harmonization'),
     path('admin-backups/', views.admin_backups, name='admin_backups'),
     path('admin-backups/download/<str:kind>/', views.admin_backup_download,
          name='admin_backup_download'),

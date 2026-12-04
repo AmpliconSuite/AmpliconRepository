@@ -35,3 +35,6 @@ caper/gene_map/.sources/
 
 # amprepo_reclassify: per-machine paths and token locations; this repo is public
 amprepo_reclassify/machine.json
+
+# Raw responses build_vocab.py keeps between runs
+caper/vocab/.cache/

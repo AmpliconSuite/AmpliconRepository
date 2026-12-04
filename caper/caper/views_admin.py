@@ -717,6 +717,27 @@ def admin_cnv_coverage(request):
     return render(request, 'pages/admin_cnv_coverage.html', report)
 
 
+@user_passes_test(lambda u: u.is_staff, login_url="/notfound/")
+def admin_harmonization(request):
+    """What the deterministic harmonization stages resolved, per project and field.
+
+    Read from what indexing recorded (manifests and the group registry);
+    nothing is recomputed or written. ``?project=<id>`` shows one project's
+    unmappable evidence and conflicting groups.
+    """
+    from .harmonize import coverage
+
+    project = request.GET.get('project')
+    if project:
+        try:
+            project_id = ObjectId(project)
+        except (InvalidId, TypeError):
+            return redirect('admin_harmonization')
+        return render(request, 'pages/admin_harmonization_project.html',
+                      coverage.project_report(project_id))
+    return render(request, 'pages/admin_harmonization.html', coverage.corpus_report())
+
+
 # ─────────────────────────────────────────────────────────────────────
 # Backups an administrator can take off AWS
 # ─────────────────────────────────────────────────────────────────────
