@@ -6,7 +6,6 @@ from collections import Counter
 import pandas as pd
 
 from .utils import *
-from .project_events import project_content_changed
 from .sample_metadata_rows import METADATA_KEY, sample_metadata_of
 
 # Columns that carry sample identity rather than a metadata value. They are
@@ -306,63 +305,6 @@ def _apply_metadata_to_runs(project_runs, metadata_lookup, old_extra_metadata=No
                 sample["Sample_name"] = str(sample_name_alias)
 
     return samples_updated
-
-
-def process_metadata(request, project_id, remap_name_to_alias=False):
-    """
-    Process metadata from a request and update the project in the database.
-
-    Args:
-        request: HTTP request containing the metadata file
-        project_id: ID of the project to update
-
-    Returns:
-        str: Status message
-    """
-    if request.method != 'POST':
-        return "Invalid request method"
-
-    uploaded_file = request.FILES.get('metadataFile')
-    if not uploaded_file:
-        return "No file uploaded"
-
-    try:
-        # Read the metadata file
-        df = _read_metadata_file(metadata_file=uploaded_file)
-
-        # Build metadata lookup
-        metadata_lookup = _build_metadata_lookup_from_dataframe(df)
-
-        # Retrieve the project
-        project = collection_handle.find_one({'_id': ObjectId(project_id)})
-        if not project:
-            return "Project not found"
-
-        # Access the 'runs' field of the project
-        runs = project.get('runs', {})
-
-        # Apply metadata to runs
-        samples_updated = _apply_metadata_to_runs(runs, metadata_lookup, remap_name_to_alias=remap_name_to_alias)
-
-        logging.info(f"Updated {samples_updated} samples with metadata for project {project_id}")
-
-        # Update the project document in the database
-        collection_handle.update_one(
-            {'_id': ObjectId(project_id)},
-            {'$set': {'runs': runs}}
-        )
-        # A metadata sheet rewrites Cancer_type / Sample_type / Tissue_of_origin
-        # inside runs, which the feature index copies out and searches on.  This
-        # is a content change with no change to whether the project is
-        # indexable, so index_coverage() cannot see it: without this call the
-        # index keeps serving the pre-sheet values and the search disagrees with
-        # the project page, with nothing to say so.
-        project_content_changed(project_id)
-        return "complete"
-
-    except Exception as e:
-        logging.exception("Error processing metadata")
-        return f"Error processing file: {str(e)}"
 
 
 def process_metadata_no_request(project_runs, metadata_file=None, old_extra_metadata=None, file_path=None, remap_name_to_alias=False):

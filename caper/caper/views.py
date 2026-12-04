@@ -2081,10 +2081,6 @@ def download_verify(request):
     })
 
 
-def add_metadata(request, project_id):
-    return render(request, 'pages/add_metadata.html', {'project_id': project_id})
-
-
 # @cache_page(600) # 10 minutes
 def sample_page(request, project_name, sample_name):
     import time
