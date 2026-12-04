@@ -1,8 +1,8 @@
 # Sample Metadata Harmonization — Implementation Plan
 
 **Status:** agreed in outline, 2026-12-03 (phase order accepted; dev is the
-test venue). Phase 0 built 2026-12-03; phase 1 built 2026-12-03, not yet on
-dev. Written against
+test venue). Phase 0 built 2026-12-03. Phase 1 built and on dev 2026-12-03, where
+its three dev criteria hold; not on prod. Written against
 [metadata-harmonization-spec.md](metadata-harmonization-spec.md) as merged in
 #709 (2026-10-31). Tracking issue: #708.
 
