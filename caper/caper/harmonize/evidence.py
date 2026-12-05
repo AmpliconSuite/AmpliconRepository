@@ -84,6 +84,7 @@ FIELD_COLUMNS = {
         Column('tissue_of_origin', 'text'),
         Column('lineage', 'text'),
         Column('cancer_type_category', 'text'),
+        Column('primary_sublocation', 'text'),
     ),
     'specimen_site': (
         Column('biopsy_site', 'text'),

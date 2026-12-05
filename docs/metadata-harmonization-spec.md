@@ -282,6 +282,7 @@ drift apart.
   | `GB` | Requires stated IDH-wildtype status. "Glioblastoma"/"GBM" alone → `ADIFG`, keeping `legacy_label: GBM` (§5.2). |
   | `ASTR` | Requires stated IDH-mutant status. A pre-2021 GBM with IDH-mutant evidence belongs here, keeping `legacy_label: GBM`. |
   | level-1 tissue nodes (`LUNG`, `BOWEL`…) | Use when only the organ is known. A histology word with no organ ("Adenocarcinoma") is not evidence of an organ. |
+  | `PLMESO`, `PEMESO`, `TMESO` | The release has no mesothelioma node above these three. "Mesothelioma" alone names none of them: the node follows the primary site the sample's own tissue columns state (pleura, peritoneum, testis). A biopsy site is not a primary site. |
 
 - **For an enumeration value,** the criteria are those below; changing these
   is a spec change, not an admin edit.
@@ -289,7 +290,8 @@ drift apart.
   | Field | Value | Qualifies | Does not qualify |
   | --- | --- | --- | --- |
   | `specimen_kind` | `tumor_tissue` | Material taken directly from a patient's tumour — resection, biopsy, or blood/bone marrow for a haematological cancer — and sequenced without culture or engraftment | Anything passaged in culture or grown in an animal |
-  | | `normal_tissue` | Non-tumour patient tissue sequenced as the sample of interest | A matched normal used only as the reference |
+  | | `normal_tissue` | Non-tumour patient tissue sequenced as a sample: adjacent normal tissue; peripheral blood from a patient with a solid tumour | Plain "Blood" from a patient with a haematological cancer, or whose cancer type is unknown: it may be the tumour, so it stays unresolved |
+  | | `biofluid` | A body fluid sequenced as the sample, whatever DNA it carries: urine or its sediment, ascites, pleural or pericardial effusion, cerebrospinal fluid, plasma. The fluid is the `specimen_site` | Peripheral blood cells (→ `tumor_tissue` or `normal_tissue`, above); a cell line or other model grown from a fluid (→ that model, with the fluid as its `specimen_site`) |
   | | `cell_line` | An established, continuously passaged culture; a Cellosaurus entry is strong evidence | A short-term primary culture (→ `patient_derived_other`); an organoid (→ `organoid`) |
   | | `pdx` | Patient tumour engrafted and grown in a mouse | A cell line grown as a xenograft (→ `cell_line`, with the xenograft noted) |
   | | `organoid` | Patient-derived 3D culture described as an organoid | A spheroid (→ `patient_derived_other`) |
@@ -383,13 +385,15 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
 - **Value:** an OncoTree level-1 tissue node: the organ of the primary tumour.
 - **Evidence:** the `cancer_type` result's own tissue when one exists; otherwise
   `primary_tumor_site`, `organ_of_origin`, `primary_site`, `Tissue_of_origin`,
-  `lineage`.
+  `lineage`, `primary_sublocation` (HMF). "CUP" there states no tissue.
 - For a metastasis this is the **primary** organ, not the biopsy site.
 
 ### 6.3 `specimen_site`
 
 - **Value:** an OncoTree level-1 tissue node, or one of `blood`, `bone_marrow`,
-  `lymph_node`: where the analysed material was taken.
+  `lymph_node`, `urine`, `ascites`, `pleural_effusion`, `pericardial_effusion`:
+  where the analysed material was taken. For a model, where the material it
+  was grown from was taken (a cell line established from ascites).
 - **Evidence:** `biopsy_site`, `site_of_resection_or_biopsy`,
   `sample_collection_site`, and the site part of conflated `Sample_type`
   strings (§2.4).
@@ -398,7 +402,7 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
 ### 6.4 `specimen_kind`
 
 - **Value:** one of
-  `tumor_tissue`, `normal_tissue`, `cell_line`, `pdx`, `organoid`,
+  `tumor_tissue`, `normal_tissue`, `biofluid`, `cell_line`, `pdx`, `organoid`,
   `patient_derived_other` (spheroids, "Expanded patient-derived model" where the
   form is not stated), `engineered_model` (e.g. engineered murine ecDNA models),
   `other`.
@@ -465,7 +469,10 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
   observed) or `false` (censored).
 - **OS evidence:** `vital_status`, `days_to_death`, `days_to_last_follow_up` /
   `days_to_last_followup`. Event observed → `days_to_death`; otherwise →
-  last follow-up, censored. A sample with neither stays unset.
+  last follow-up, censored. A sample with neither stays unset. A patient
+  recorded as dead with no `days_to_death` also stays unset (`unmappable`):
+  the last follow-up is not the date of death, and reading it as one would
+  shorten the survival time.
 - **PFS:** no public source today; the same shape, filled when one exists.
 - Survival is a patient property; for a cell line it is `not_applicable`
   (§7.3).
@@ -480,7 +487,8 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
   - `assay_resolution`: `bulk` | `single_cell`
   - `assay_read_type`: `short_read` | `long_read`
 - **What it describes:** how the sample was sequenced, not what the specimen
-  is. A cfDNA sample is `specimen_site: blood` and `assay_analyte: cell_free_dna`.
+  is. A plasma cfDNA sample is `specimen_kind: biofluid`, `specimen_site: blood`
+  and `assay_analyte: cell_free_dna`.
 - **Evidence:** the sheet columns `library_strategy`, `experimental_strategy`,
   `assay`, `assay_type`, `sequencing_type`, `sequencing_strategy`,
   `technology`, `library_source`, `analyte`, `analyte_type`, `platform`,

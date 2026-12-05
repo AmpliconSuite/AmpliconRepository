@@ -34,7 +34,7 @@ from .normalize import as_number, fold, parts
 # indexer folds it into each harmonized project's digest, as it folds in the
 # rule-set version, so the drift check reports every such project stale until
 # it is reindexed under the new code.
-RESOLVER_VERSION = 1
+RESOLVER_VERSION = 2
 
 SOURCE_RANK = {'id_lookup': 0, 'column': 1, 'synonym': 2}
 CONFIDENCE_RANK = {'high': 0, 'medium': 1, 'low': 2}
@@ -43,7 +43,6 @@ CELLOSAURUS_ID = re.compile(r'^CVCL_[A-Z0-9]{4}$')
 DEPMAP_ID = re.compile(r'^ACH-\d{6}$')
 
 MAX_AGE_YEARS = 130
-PATIENT_TISSUE_KINDS = ('tumor_tissue', 'normal_tissue')
 IDH_TEXT = {'idh wildtype': 'idh_wildtype', 'idh wild type': 'idh_wildtype',
             'idh mutant': 'idh_mutant', 'idh mutated': 'idh_mutant'}
 
@@ -133,8 +132,14 @@ class Resolver:
             return self.rules.rule_id('extension_nodes', code)
         return f'{rule}@{self.tree.release}'
 
-    def _cancer_text(self, column, raw):
+    def _cancer_text(self, column, raw, tissue):
         for folded in parts(raw):
+            code, qualified = self.rules.tissue_qualified('cancer_type', folded, tissue)
+            if qualified:
+                if code is not None:
+                    yield Candidate(code, 'synonym', 'medium', column, raw,
+                                    self.rules.rule_id('by_tissue.cancer_type', folded))
+                continue
             target = self.rules.crosswalk_entry('label', folded)
             if target is not None:
                 yield Candidate(target['code'], 'synonym', 'medium', column, raw,
@@ -184,14 +189,21 @@ class Resolver:
                 stated.update(status for phrase, status in IDH_TEXT.items() if phrase in folded)
         return stated.pop() if len(stated) == 1 else None
 
-    def cancer_type(self, evidence):
+    def _stated_tissue(self, evidence):
+        """The one tissue a sample's tissue columns state, or None."""
+        stated = {c.value for column, raw, _ in evidence.items
+                  for c in self._tissue_candidates('tissue', column, raw)}
+        return stated.pop() if len(stated) == 1 else None
+
+    def cancer_type(self, evidence, tissue_evidence=None):
         items = evidence.items
         resolvable = [i for i in items if i[2] not in ('context', 'idh')]
         idh = self._stated_idh(evidence)
+        tissue = self._stated_tissue(tissue_evidence) if tissue_evidence is not None else None
         candidates, named_nothing = [], False
         for column, raw, kind in resolvable:
             if kind == 'text':
-                found = list(self._cancer_text(column, raw))
+                found = list(self._cancer_text(column, raw, tissue))
             else:
                 found = [c for c in [self._cancer_identifier(column, raw, kind)] if c]
             for candidate in found:
@@ -235,6 +247,8 @@ class Resolver:
 
     def _tissue_candidates(self, field, column, raw, tree_match=True):
         for folded in parts(raw):
+            if self.rules.names_nothing(field, folded):
+                continue
             entry = self.rules.synonym(field, folded)
             if entry is not None:
                 yield Candidate(entry, 'synonym', 'medium', column, raw,
@@ -275,6 +289,17 @@ class Resolver:
                 yield Candidate(folded.replace(' ', '_'), 'synonym', 'high', column, raw,
                                 f'enumeration:{field}')
 
+    def _cancer_qualified(self, field, column, raw, solid):
+        found = []
+        for folded in parts(raw):
+            if self.rules.synonym(field, folded) is not None:
+                continue
+            value = self.rules.cancer_qualified(field, folded, solid)
+            if value is not None:
+                found.append(Candidate(value, 'synonym', 'medium', column, raw,
+                                       self.rules.rule_id(f'by_cancer_tissue.{field}', folded)))
+        return found
+
     def _single_valued(self, evidence, candidates, vocab_version=None, refines=None):
         """One value from candidates that must agree; ``refines`` lets a detail beat its summary."""
         items = evidence.items
@@ -298,14 +323,20 @@ class Resolver:
         supporting = [c for c in candidates if c.value == value]
         return self._record(value=value, candidates=supporting, vocab_version=vocab_version)
 
-    def specimen_kind(self, evidence):
+    def specimen_kind(self, evidence, tissue=None):
+        """*tissue* is the sample's resolved tissue record, for labels such as
+        plain "Blood" whose kind depends on whether the cancer is solid."""
+        code = (tissue or {}).get('value')
+        solid = None if code is None else code not in vocab.HAEMATOLOGICAL_TISSUES
         candidates, forms = [], []
         for column, raw, kind in evidence.items:
             if kind == 'model_present':
                 candidates.append(Candidate('cell_line', 'id_lookup', 'high', column, raw,
                                             'model_identity'))
             else:
-                found = self._enum_candidates('specimen_kind', column, raw, vocab.SPECIMEN_KINDS)
+                found = list(self._enum_candidates('specimen_kind', column, raw, vocab.SPECIMEN_KINDS))
+                if kind == 'text':
+                    found += self._cancer_qualified('specimen_kind', column, raw, solid)
                 (forms if kind == 'model_form' else candidates).extend(found)
         # A stated form counts only once something else says the sample is a model.
         models = set(vocab.SPECIMEN_KIND_REFINES) | set(vocab.SPECIMEN_KIND_REFINES.values())
@@ -381,7 +412,7 @@ class Resolver:
             candidates = [Candidate('model', 'id_lookup', 'high', column, raw, 'model_identity')
                           for column, raw in used + names[:1]]
             return self._record(value=value, candidates=candidates)
-        if specimen_kind['value'] in PATIENT_TISSUE_KINDS:
+        if specimen_kind['value'] in vocab.PATIENT_SPECIMEN_KINDS:
             return self._record(absence='not_applicable', items=evidence.items)
         return self._absent(evidence.items, bool(evidence.items))
 
@@ -478,10 +509,10 @@ class Resolver:
         """``{field: record}`` for one sample, from ``evidence.sample_columns`` output."""
         evidence = extract(columns)
         out = {}
-        out['cancer_type'] = self.cancer_type(evidence['cancer_type'])
+        out['cancer_type'] = self.cancer_type(evidence['cancer_type'], evidence['tissue'])
         out['tissue'] = self.tissue(evidence['tissue'], out['cancer_type'])
         out['specimen_site'] = self.specimen_site(evidence['specimen_site'])
-        out['specimen_kind'] = self.specimen_kind(evidence['specimen_kind'])
+        out['specimen_kind'] = self.specimen_kind(evidence['specimen_kind'], out['tissue'])
         out['model'] = self.model(evidence['model'], out['specimen_kind'])
         out['disease_state'] = self.disease_state(evidence['disease_state'])
         out['species'] = self.species(evidence['species'])
