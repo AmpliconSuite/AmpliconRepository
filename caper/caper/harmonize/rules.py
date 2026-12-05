@@ -11,7 +11,8 @@ string are an error, not a silent overwrite.
 
 Tables:
 
-``synonyms[field]``       folded text -> value, context-free and site-wide
+``synonyms[field]``       folded text -> value, context-free and site-wide; a
+                          null value means the text states none
 ``crosswalk[namespace]``  labels that are not OncoTree nodes -> the node they
                           safely imply (``tcga_study``, ``doid``, ``ncit``,
                           ``label`` for legacy text such as "glioblastoma
@@ -19,6 +20,10 @@ Tables:
 ``requires``              nodes that need stated evidence, and where a value
                           without it goes instead (``GB`` needs IDH-wildtype)
 ``legacy_upgrades``       legacy label + stated evidence -> post-2021 node
+``by_tissue[field]``      folded text whose node depends on the tissue the
+                          sample's own columns state ("Mesothelioma" + pleura)
+``by_cancer_tissue[field]`` folded text whose value holds only for a sample
+                          whose cancer is solid ("Blood" is then the normal)
 ``groupings``             named unions of subtrees and legacy labels (GBM,
                           precursor lesions)
 ``criteria_notes``        per-node notes shown beside the evidence
@@ -34,6 +39,9 @@ from functools import lru_cache
 
 from .normalize import fold
 from .vocab import ASSAY_PARTS, DISEASE_STATES, SEXES, SPECIMEN_KINDS, VOCAB_DIR
+
+# by_cancer_tissue keys: the cancer is solid (its tissue is not haematological).
+SOLID = 'solid'
 
 SEED_PATH = os.path.join(VOCAB_DIR, 'seed_rules.json')
 
@@ -98,6 +106,15 @@ class RuleSet:
                          if not code.startswith('_')}
         self.legacy_upgrades = {label: entry for label, entry in document.get('legacy_upgrades', {}).items()
                                 if not label.startswith('_')}
+        self.by_tissue = {
+            field: _folded_table(f'by_tissue.{field}', table)
+            for field, table in document.get('by_tissue', {}).items() if not field.startswith('_')
+        }
+        self.by_cancer_tissue = {
+            field: _folded_table(f'by_cancer_tissue.{field}', table)
+            for field, table in document.get('by_cancer_tissue', {}).items()
+            if not field.startswith('_')
+        }
         self.groupings = document.get('groupings', [])
         self.criteria_notes = document.get('criteria_notes', {})
         self.extension_nodes = [node for node in document.get('extension_nodes', [])
@@ -108,6 +125,28 @@ class RuleSet:
 
     def synonym(self, field, folded):
         return self.synonyms.get(field, {}).get(folded)
+
+    def names_nothing(self, field, folded):
+        """True when a synonym table lists *folded* with a null value: the text is
+        known and states no value, so it must not be matched any other way."""
+        table = self.synonyms.get(field, {})
+        return folded in table and table[folded] is None
+
+    def tissue_qualified(self, field, folded, tissue):
+        """``(value, True)`` for a label that ``by_tissue`` qualifies, ``(None, True)``
+        when it qualifies the label but not for *tissue*, ``(None, False)`` otherwise."""
+        entry = self.by_tissue.get(field, {}).get(folded)
+        if entry is None:
+            return None, False
+        return entry.get(tissue) if tissue else None, True
+
+    def cancer_qualified(self, field, folded, solid):
+        """``by_cancer_tissue``'s value for a label, or None; *solid* is None when
+        the sample's cancer tissue is unknown."""
+        entry = self.by_cancer_tissue.get(field, {}).get(folded)
+        if entry is None or not solid:
+            return None
+        return entry.get(SOLID)
 
     def crosswalk_entry(self, namespace, key):
         return self.crosswalk.get(namespace, {}).get(key)
@@ -158,6 +197,25 @@ class RuleSet:
             for key, value in self.synonyms.get(field, {}).items():
                 if value not in allowed:
                     problems.append(f'synonyms.{field}[{key}]: {value!r} is not one of {allowed}')
+        tissues = {code for code, node in release_nodes.items() if node.get('parent') == 'TISSUE'}
+        for field, table in self.by_tissue.items():
+            for key, entry in table.items():
+                for tissue, code in entry.items():
+                    if tissue.startswith('_'):
+                        continue
+                    if tissue not in tissues:
+                        problems.append(f'by_tissue.{field}[{key}]: {tissue} is not a tissue of {tree.release}')
+                    check(f'by_tissue.{field}[{key}]', code)
+        for field, table in self.by_cancer_tissue.items():
+            allowed = ENUMERATED_SYNONYMS.get(field)
+            for key, entry in table.items():
+                for when, value in entry.items():
+                    if when.startswith('_'):
+                        continue
+                    if when != SOLID:
+                        problems.append(f'by_cancer_tissue.{field}[{key}]: {when!r} is not {SOLID!r}')
+                    elif allowed is None or value not in allowed:
+                        problems.append(f'by_cancer_tissue.{field}[{key}]: {value!r} is not one of {allowed}')
         for code, entry in self.requires.items():
             check('requires', code)
             check(f'requires.{code}.otherwise', entry.get('otherwise'))

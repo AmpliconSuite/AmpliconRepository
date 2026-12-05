@@ -30,11 +30,20 @@ RELEASE = 'oncotree_2026_11_20'
 ROOT = 'TISSUE'
 
 # Closed enumerations. Adding a value is a spec change, not an admin edit.
-SPECIMEN_KINDS = ('tumor_tissue', 'normal_tissue', 'cell_line', 'pdx', 'organoid',
+SPECIMEN_KINDS = ('tumor_tissue', 'normal_tissue', 'biofluid', 'cell_line', 'pdx', 'organoid',
                   'patient_derived_other', 'engineered_model', 'other')
 DISEASE_STATES = ('primary', 'metastatic', 'recurrent', 'non_malignant')
 SEXES = ('female', 'male')
-SPECIMEN_SITES_EXTRA = ('blood', 'bone_marrow', 'lymph_node')
+SPECIMEN_SITES_EXTRA = ('blood', 'bone_marrow', 'lymph_node',
+                        'urine', 'ascites', 'pleural_effusion', 'pericardial_effusion')
+
+# Patient material, not a model: such a sample has no model identity.
+PATIENT_SPECIMEN_KINDS = ('tumor_tissue', 'normal_tissue', 'biofluid')
+
+# OncoTree level-1 tissues of the haematological cancers. Plain "Blood" from a
+# patient with a solid tumour is normal tissue; from a patient with one of
+# these it may be the tumour or the normal, so it is left unresolved.
+HAEMATOLOGICAL_TISSUES = ('MYELOID', 'LYMPH')
 ABSENCE_REASONS = ('missing', 'unmappable', 'not_applicable', 'conflicting')
 
 # The sequencing assay, in four independent parts: a cfDNA exome or a

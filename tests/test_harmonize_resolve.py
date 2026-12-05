@@ -314,6 +314,35 @@ def test_a_stated_form_refines_a_model_but_never_makes_tissue_a_model(resolver):
 
 def test_patient_tissue_has_no_model(resolver):
     assert resolver.resolve({'sample_type': 'Tumor'})['model']['absence_reason'] == 'not_applicable'
+    assert resolver.resolve({'sample_type': 'Urine'})['model']['absence_reason'] == 'not_applicable'
+
+
+def test_plain_blood_is_the_normal_only_for_a_solid_cancer(resolver):
+    # CUGA: peripheral-blood DNA as the germline control of a urothelial carcinoma.
+    out = resolver.resolve({'sample_type': 'Blood', 'cancer_type': 'Urothelial carcinoma'})
+    assert out['specimen_kind']['value'] == 'normal_tissue'
+    assert out['specimen_kind']['rule'].startswith('by_cancer_tissue.specimen_kind:blood@')
+    assert out['specimen_site']['value'] == 'blood'
+    # A haematological cancer's blood may be the tumour; an unknown cancer's too.
+    leukaemia = resolver.resolve({'sample_type': 'Blood', 'cancer_type': 'Acute Myeloid Leukemia'})
+    assert leukaemia['specimen_kind']['absence_reason'] == 'unmappable'
+    assert resolver.resolve({'sample_type': 'Blood'})['specimen_kind']['absence_reason'] == 'unmappable'
+    # Stated tumour blood is unaffected.
+    assert resolver.resolve({'sample_type': 'Primary Blood Derived Cancer - Peripheral Blood',
+                             'cancer_type': 'Acute Myeloid Leukemia'})['specimen_kind']['value'] == 'tumor_tissue'
+
+
+def test_a_fluid_is_a_biofluid_and_its_own_site(resolver):
+    out = resolver.resolve({'sample_type': 'Urine', 'cancer_type': 'Urothelial carcinoma'})
+    assert out['specimen_kind']['value'] == 'biofluid'
+    assert out['specimen_site']['value'] == 'urine'
+    # A cell line grown from a fluid stays a cell line; the fluid is its site.
+    line = resolver.resolve({'rrid': 'CVCL_1430', 'sample_type': 'cell line',
+                             'sample_collection_site': 'pleural_effusion'})
+    assert line['specimen_kind']['value'] == 'cell_line'
+    assert line['specimen_site']['value'] == 'pleural_effusion'
+    assert resolver.resolve({'biopsy_site': 'Pleural fluid'})['specimen_site']['value'] == 'pleural_effusion'
+    assert resolver.resolve({'sample_collection_site': 'ascites'})['specimen_site']['value'] == 'ascites'
 
 
 # ── disease state ───────────────────────────────────────────────────────────
@@ -378,6 +407,8 @@ def test_overall_survival(resolver):
     assert os_(days_to_death='480', days_to_last_follow_up='12')['value'] == {'days': 480.0, 'event': True}
     assert os_(days_to_last_follow_up='31')['value'] == {'days': 31.0, 'event': False}
     assert os_(vital_status='Dead')['absence_reason'] == 'unmappable'
+    # HCMI: dead, with only a last follow-up. That is not the date of death.
+    assert os_(vital_status='Dead', days_to_last_followup='400')['absence_reason'] == 'unmappable'
     assert os_(vital_status='Alive', days_to_death='100')['absence_reason'] == 'conflicting'
     assert os_()['absence_reason'] == 'missing'
     record = os_(days_to_last_followup='1189', vital_status='Alive')
@@ -435,6 +466,35 @@ def test_the_reconstruction_tool_states_the_read_type(resolver):
     # A sheet that disagrees with the tool is a conflict, not a tie-break.
     assert assay(resolver, {'metadata': {'platform': 'ILLUMINA'}, 'Reconstruction tool': 'CoRAL'})[
         'assay_read_type'] == 'conflicting'
+
+
+def test_mesothelioma_takes_its_node_from_the_stated_primary_site(resolver):
+    hmf = {'cancer_type': 'Mesothelium', 'cancer_subtype': 'Mesothelioma',
+           'tumor_type': 'Malignant mesothelioma'}
+    assert code_of(cancer(resolver, **hmf, primary_sublocation='Pleura')) == 'PLMESO'
+    assert code_of(cancer(resolver, **hmf, primary_tumor_site='Peritoneum')) == 'PEMESO'
+    # No primary site, or only where a metastasis was biopsied: no node.
+    assert cancer(resolver, **hmf)['absence_reason'] == 'unmappable'
+    assert cancer(resolver, **hmf, biopsy_site='Pleura')['absence_reason'] == 'unmappable'
+    # Another tissue (a DepMap lineage of "lung") makes the label name nothing,
+    # neither a node nor a conflict, so a stated code still decides.
+    assert cancer(resolver, cancer_type='Mesothelioma', lineage='lung')['absence_reason'] == 'unmappable'
+    assert code_of(cancer(resolver, cancer_type='Mesothelioma', lineage='lung',
+                          oncotree_code='PLEMESO')) == 'PLEMESO'
+
+
+def test_cup_as_a_primary_site_states_no_tissue(resolver):
+    tissue = resolver.resolve({'primary_sublocation': 'CUP'})['tissue']
+    assert tissue['value'] is None and tissue['absence_reason'] == 'unmappable'
+    assert resolver.resolve({'primary_sublocation': 'Cervix'})['tissue']['value'] == 'CERVIX'
+
+
+def test_qualified_rules_are_checked():
+    problems = RuleSet({
+        'by_tissue': {'cancer_type': {'Mesothelioma': {'PLEURA': 'NOPE', 'PLMESO': 'PLMESO'}}},
+        'by_cancer_tissue': {'specimen_kind': {'Blood': {'solid': 'plasma', 'liquid': 'biofluid'}}},
+    }).check_against(oncotree())
+    assert len(problems) == 4, problems
 
 
 def test_enumerated_synonyms_must_name_a_value_of_their_enumeration():

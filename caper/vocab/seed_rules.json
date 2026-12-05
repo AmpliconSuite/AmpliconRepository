@@ -63,6 +63,21 @@
     "GBM": {"from": "ADIFG", "idh_wildtype": "GB", "idh_mutant": "ASTR"}
   },
 
+  "by_tissue": {
+    "cancer_type": {
+      "_why": "OncoTree has pleural, peritoneal and testicular mesothelioma and no node above them below the root, so the label alone names no node. The tissue must come from the sample's own primary-site columns (HMF primary_sublocation, a DepMap lineage), never from where a metastasis was biopsied.",
+      "Mesothelioma": {"PLEURA": "PLMESO", "PERITONEUM": "PEMESO", "TESTIS": "TMESO"},
+      "Malignant mesothelioma": {"PLEURA": "PLMESO", "PERITONEUM": "PEMESO", "TESTIS": "TMESO"}
+    }
+  },
+
+  "by_cancer_tissue": {
+    "specimen_kind": {
+      "_why": "Plain \"Blood\" from a patient with a solid tumour is the patient's normal: CUGA (Lv et al., Cancer Discov 2025) sequenced peripheral-blood genomic DNA as the germline control where it had no adjacent normal tissue. From a patient with a haematological cancer it may be the tumour or a normal, so it stays unresolved; so does a sample whose cancer type is unknown.",
+      "Blood": {"solid": "normal_tissue"}
+    }
+  },
+
   "extension_nodes": [
     {"_why": "Lesions the release has no node for, added 2026-12-03 because samples of them are expected (Barrett esophagus, chondroma) or are already in the public corpus (benign cartilaginous and bone neoplasms in PCAWG; tubulovillous adenomas and sessile serrated lesions in HCMI). Each sits under the release node for its tissue, so a search on that tissue finds it, as OncoTree's own benign nodes (FA, HEMA, LM) are found. NCIt codes checked against NCI EVS 2026-12-03. If a later release adds one of these, the node is retired by a crosswalk entry to the new code.", "code": "_"},
     {"code": "AR:BE", "name": "Barrett Esophagus", "parent": "STOMACH", "ncit": "C2891"},
@@ -273,6 +288,8 @@
       "Vulva and vagina cancer": "VULVA"
     },
     "tissue": {
+      "_why": "\"CUP\" (HMF primary_sublocation) says the primary is unknown. Read as an OncoTree code it would make the tissue Other.",
+      "CUP": null,
       "Ureter": "BLADDER",
       "Esophagus": "STOMACH",
       "Colorectal": "BOWEL",
@@ -291,7 +308,12 @@
       "Metastatic tumour - metastasis local to lymph node": "lymph_node",
       "Lymph node": "lymph_node",
       "Blood": "blood",
-      "Bone marrow": "bone_marrow"
+      "Bone marrow": "bone_marrow",
+      "Urine": "urine",
+      "Ascites": "ascites",
+      "Pleural effusion": "pleural_effusion",
+      "Pleural fluid": "pleural_effusion",
+      "Pericardial effusion": "pericardial_effusion"
     },
     "specimen_kind": {
       "_why": "Plain \"Tissue\" is not a synonym: one sample sheet (Turner 2017) uses it for tumour samples and their matched normals alike. \"Primary\" and \"Recurrent\" are GLASS's sample_type values for its surgical tumour samples.",
@@ -314,6 +336,7 @@
       "Recurrent tumour - solid tissue": "tumor_tissue",
       "Recurrent tumour - other": "tumor_tissue",
       "Adjacent normal tissue": "normal_tissue",
+      "Urine": "biofluid",
       "Cell line": "cell_line",
       "NCI-60 cell line": "cell_line",
       "Cell line - derived from tumour": "cell_line",
