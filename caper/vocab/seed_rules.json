@@ -67,7 +67,8 @@
     "cancer_type": {
       "_why": "OncoTree has pleural, peritoneal and testicular mesothelioma and no node above them below the root, so the label alone names no node. The tissue must come from the sample's own primary-site columns (HMF primary_sublocation, a DepMap lineage), never from where a metastasis was biopsied.",
       "Mesothelioma": {"PLEURA": "PLMESO", "PERITONEUM": "PEMESO", "TESTIS": "TMESO"},
-      "Malignant mesothelioma": {"PLEURA": "PLMESO", "PERITONEUM": "PEMESO", "TESTIS": "TMESO"}
+      "Malignant mesothelioma": {"PLEURA": "PLMESO", "PERITONEUM": "PEMESO", "TESTIS": "TMESO"},
+      "Uterus": {"CERVIX": "CERVIX", "otherwise": "UTERUS", "_why": "HMF files cervical cancers under the location Uterus with the sub-location Cervix; OncoTree's Cervix is not below Uterus, so the stated sub-location decides. Every HMF Uterus/Cervix sample was curated as a cervical cancer (Martinez-Jimenez et al. 2023, Supplementary Table 5)."}
     }
   },
 
@@ -297,7 +298,16 @@
       "Small intestine": "BOWEL",
       "Gastric": "STOMACH",
       "Gallbladder": "BILIARY_TRACT",
-      "Lymph nodes": "LYMPH"
+      "Lymph nodes": "LYMPH",
+      "Rectum": "BOWEL",
+      "Colon sigmoideum": "BOWEL",
+      "Duodenum": "BOWEL",
+      "Pyelum": "BLADDER",
+      "Urachus": "BLADDER",
+      "Salivary gland": "HEAD_NECK",
+      "Larynx": "HEAD_NECK",
+      "Nasal cavity and paranasal sinus": "HEAD_NECK",
+      "Choroid plexus": "BRAIN"
     },
     "specimen_site": {
       "Primary tumour - blood derived (peripheral blood)": "blood",

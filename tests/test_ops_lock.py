@@ -390,6 +390,7 @@ WRITE_TOOLS = [
     'scripts/maintenance/sweep_s3_unreferenced.py',
     'caper/caper/shutdown_mode.py',
     'caper/caper/management/commands/create_project.py',
+    'caper/caper/management/commands/harmonization_decide.py',
 ]
 
 

@@ -1,9 +1,10 @@
 """Evidence -> one provenance record per harmonized field. Pure.
 
 This module runs the deterministic stages of the resolution order: identifier
-lookup, then exact name / synonym / crosswalk. Human decisions and curator
-answers come later in the order and are applied by the caller from their own
-stores; nothing here reads a database, the clock or the network.
+lookup, then exact name / synonym / crosswalk. A human decision comes first in
+the order: the caller reads it from its store and passes it in, and it replaces
+the field's value for that sample. Curator answers are not applied here yet.
+Nothing here reads a database, the clock or the network.
 
 Rules that decide what a value may be, beyond the vocabulary itself:
 
@@ -35,6 +36,10 @@ from .normalize import as_number, fold, parts
 # rule-set version, so the drift check reports every such project stale until
 # it is reindexed under the new code.
 RESOLVER_VERSION = 2
+
+# Fields a human decision can set. Tissue and every field read from cancer type
+# follow a decided cancer type, as they follow a resolved one.
+DECIDABLE_FIELDS = ('cancer_type',)
 
 SOURCE_RANK = {'id_lookup': 0, 'column': 1, 'synonym': 2}
 CONFIDENCE_RANK = {'high': 0, 'medium': 1, 'low': 2}
@@ -233,6 +238,36 @@ class Resolver:
         if legacy:
             value['legacy_label'] = legacy[0]
         return self._record(value=value, candidates=supporting, vocab_version=release)
+
+    def decided(self, field, decision, computed):
+        """The record a human decision makes of *computed*, the field's own record.
+
+        The decision replaces the value and keeps the evidence it was made
+        against. A decision naming a code the release lacks -- the release moved
+        on, say -- does not apply: the computed record stands, carrying
+        ``decision_error`` so the decision is seen to need redoing rather than
+        silently ignored.
+        """
+        if field not in DECIDABLE_FIELDS:
+            return dict(computed, decision_error=f'{field} cannot be decided')
+        code = self.tree.by_code.get(fold(str(decision.get('value') or '')))
+        if code is None:
+            return dict(computed, decision_error=f"{decision.get('value')!r} is not a code of {self.tree.release}")
+        value = self.tree.describe(code)
+        value['path'] = list(self.tree.path(code))
+        record = dict(computed)
+        record.update({
+            'value': value,
+            'absence_reason': None,
+            'source': 'human',
+            'confidence': None,
+            'rule': f"decision:{decision.get('basis')}",
+            'vocab_version': self.tree.release,
+            'review_status': 'corrected',
+            'decision': {key: decision.get(key)
+                         for key in ('decided_by', 'decided_at', 'basis', 'note')},
+        })
+        return record
 
     def _requires(self, candidate, idh):
         rule = self.rules.requires.get(candidate.value)
@@ -505,11 +540,19 @@ class Resolver:
 
     # ── one sample ──────────────────────────────────────────────────────────
 
-    def resolve(self, columns):
-        """``{field: record}`` for one sample, from ``evidence.sample_columns`` output."""
+    def resolve(self, columns, decisions=None):
+        """``{field: record}`` for one sample, from ``evidence.sample_columns`` output.
+
+        *decisions* is ``{field: decision}``, the sample's standing human
+        decisions; each replaces its field's value before any field that reads
+        it is resolved.
+        """
         evidence = extract(columns)
+        decisions = decisions or {}
         out = {}
         out['cancer_type'] = self.cancer_type(evidence['cancer_type'], evidence['tissue'])
+        if 'cancer_type' in decisions:
+            out['cancer_type'] = self.decided('cancer_type', decisions['cancer_type'], out['cancer_type'])
         out['tissue'] = self.tissue(evidence['tissue'], out['cancer_type'])
         out['specimen_site'] = self.specimen_site(evidence['specimen_site'])
         out['specimen_kind'] = self.specimen_kind(evidence['specimen_kind'], out['tissue'])
