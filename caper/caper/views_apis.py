@@ -36,6 +36,7 @@ from .forms import RunForm
 from .classifications import _CANONICAL_CLASSIFICATION, _canonical_classifications
 from . import api_features
 from . import feature_index
+from .harmonize import query as harmonized_query
 from .sample_suggestions import suggest_samples
 from .request_url import absolute_base, absolute_url
 from .api_errors import API_V1_PREFIX
@@ -1055,6 +1056,7 @@ class ProjectSampleDetailView(APIView):
         doc = collection_handle.find_one({'_id': project['_id']}, {'runs': 1})
         wanted = str(sample_name).strip().lower()
         samples = []
+        keys = []
         for run_name, run_samples in (doc or {}).get('runs', {}).items():
             for sample in run_samples:
                 # The index's spelling of the name, not a second reading of the
@@ -1062,6 +1064,15 @@ class ProjectSampleDetailView(APIView):
                 name = feature_index.sample_name_of(sample, run_name)
                 if name.strip().lower() == wanted:
                     samples.append(_sample_to_dict(sample, run_name))
+                    keys.append(f"{project['_id']}:{name}")
+
+        # The sample's harmonized values with their provenance, on each of its
+        # rows. Read from the sample index, which holds them for the current
+        # version of a public or hidden project only: an older version's id, or
+        # a private project, gets None.
+        records = api_features.harmonized_records(set(keys))
+        for row, key in zip(samples, keys):
+            row['harmonized'] = records.get(key)
 
         if not samples:
             # A 404 rather than an empty list: an empty list is what a sample
@@ -1574,6 +1585,51 @@ _SHARED_FEATURE_FILTERS = [
                     'endpoint (hg38, hg19 and a few mm10 rows on 2026-09-14); '
                     'GRCh37 and GRCh38 fold to hg19 and hg38. An unknown '
                     'build is a 400 naming the valid ones.'),
+] + [
+    # Harmonized sample metadata: values resolved against OncoTree and closed
+    # vocabularies from whatever the submitter's sheet said, for public and
+    # hidden projects. A row of a project that is not harmonized matches none
+    # of these. Several values of one are an OR (repeat it, or join with
+    # commas); a value outside the vocabulary is a 400 naming the valid ones.
+    OpenApiParameter(name, typ, OpenApiParameter.QUERY, required=False, description=text)
+    for name, typ, text in (
+        ('oncotree', str,
+         'Harmonized cancer type, as an OncoTree code (LUNG, LUAD, GB), matching '
+         'that node and every node under it: LUNG returns LUAD, LUSC, SCLC and '
+         'samples coded LUNG itself. Case-insensitive. The release is '
+         'reported in each response\'s `vocabulary`; /features/facets/ lists '
+         'the codes that occur. Independent of `cancer_type`, which matches '
+         'the submitter\'s text.'),
+        ('grouping', str,
+         'A search grouping: a set of OncoTree subtrees and legacy labels '
+         'searched as one. GBM is OncoTree\'s GB plus samples labelled '
+         'glioblastoma before the 2021 WHO reclassification; PRECURSOR is '
+         'the precancerous lesions.'),
+        ('species', str,
+         'NCBI Taxonomy id or scientific name: '
+         + ', '.join(f'{taxon} ({name})' for taxon, name in harmonized_query.SPECIES.items())
+         + '; human and mouse are accepted too.'),
+        *((name, str, f"One of: {', '.join(values)}." + {
+            'specimen_kind': ' What was sequenced.',
+            'assay_read_type': ' From the reconstruction tool where the aggregator '
+                               'recorded it (AmpliconArchitect short, CoRAL long).',
+        }.get(name, '')) for name, (_, values) in harmonized_query.ENUM_FILTERS.items()),
+        ('pediatric', bool,
+         'true for patients under 18, false for 18 and over; '
+         'from age in years or an age-group label. A sample with neither '
+         'matches neither.'),
+        ('has_os', bool,
+         'Whether the sample has overall survival data (time and event).'),
+        ('age_min', float,
+         'Lowest age in years, inclusive, at diagnosis or sampling as the '
+         'source states it. Matches samples with an '
+         'age in years only; an age-group label is not an age.'),
+        ('age_max', float, 'Highest age in years, inclusive.'),
+        ('min_confidence', str,
+         'low, medium, high or human: keep only samples none of whose '
+         'harmonized values is below it (a value a person decided ranks '
+         'above high). Samples with no harmonized value are not kept.'),
+    )
 ]
 
 
@@ -1743,7 +1799,13 @@ class FeatureFacetsView(APIView):
             'reference build that appears in the rows the caller may read, '
             'with a count for each. Read this before filtering on metadata: '
             'metadata is not unified across projects, so a reasonable guess '
-            'usually returns an empty result rather than an error.'),
+            'usually returns an empty result rather than an error.\n\n'
+            'The harmonized facets (`oncotree`, `grouping`, `species`, '
+            '`specimen_kind`, `disease_state`, `sex`, the four assay parts, '
+            '`pediatric`, `has_os`) count the same rows by their harmonized '
+            'values. An `oncotree` entry counts its node with everything under '
+            'it, as the filter matches it, so entries overlap and do not sum '
+            'to a total.'),
         responses={200: api_schema.FeatureFacetsSerializer,
                    401: api_schema.AUTH_REQUIRED,
                    429: api_schema.RATE_LIMITED,
