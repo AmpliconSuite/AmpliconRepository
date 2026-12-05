@@ -59,6 +59,60 @@ def test_the_root_is_never_offered():
     assert 'TISSUE' not in _values('tissue')
 
 
+# Counts as picker_counts gives them, so the order below does not depend on
+# whatever the database the tests run against happens to hold.
+_SARCOMA_COUNTS = {'oncotree': {'OS': 120, 'BONE': 150, 'MCSL': 0, 'SARCNOS': 3}, 'grouping': {}}
+
+
+def test_every_match_is_listed_none_dropped():
+    """Typing "sarcoma" matches 86 OncoTree types; the picker lists all of them."""
+    entries = query.suggest_cancer_types('sarcoma', counts=_SARCOMA_COUNTS)
+    values = [e['value'] for e in entries]
+    assert len(values) > 50
+    assert {'OS', 'MCSL', 'ES', 'LMS'} <= set(values)
+
+
+def test_matches_are_ordered_by_samples_not_by_where_the_word_falls():
+    entries = query.suggest_cancer_types('sarcoma', counts=_SARCOMA_COUNTS)
+    values = [e['value'] for e in entries]
+    assert values[:3] == ['BONE', 'OS', 'SARCNOS']
+    assert values.index('OS') < values.index('MCSL')
+    assert entries[1]['count'] == 120
+    assert all(e['count'] == 0 for e in entries[3:])
+
+
+def test_what_the_text_names_exactly_comes_first_whatever_the_counts():
+    counts = {'oncotree': {'LUNG': 1, 'LUAD': 500}, 'grouping': {}}
+    assert _values_with('lung', counts)[0] == 'LUNG'
+
+
+def _values_with(text, counts):
+    return [e['value'] for e in query.suggest_cancer_types(text, counts=counts)]
+
+
+def test_without_counts_the_picker_still_answers_and_says_none():
+    entries = query.suggest_cancer_types('sarcoma', counts={'oncotree': {}, 'grouping': {}})
+    assert entries and all(e['count'] is None for e in entries)
+
+
+def test_a_long_list_of_types_is_said_in_full_with_the_rest_folded():
+    codes = [e['value'] for e in query.suggest_cancer_types('sarcoma', counts=_SARCOMA_COUNTS)
+             if e['param'] == 'oncotree']
+    lines = query.describe({'oncotree': codes})
+    line = lines[0]
+    assert line['label'] == 'Cancer type'
+    assert f'or one of {len(codes) - query.TYPES_SAID} more' in line['text']
+    assert len(line['more']) == len(codes) - query.TYPES_SAID
+    assert query.describe({'oncotree': ['LUNG']})[0]['text'] == 'Lung (LUNG), with every type under it'
+
+
+def test_table_cells_name_the_standardized_values():
+    assert query.table_cells({'specimen_kind': 'cell_line', 'cancer_type': 'LUAD', 'tissue': 'LUNG'}) == (
+        query.value_label('cell_line'), 'Lung Adenocarcinoma (LUAD)', 'Lung')
+    assert query.table_cells(None) == (None, None, None)
+    assert query.table_cells({'specimen_kind': None, 'cancer_type': None, 'tissue': None}) == (None, None, None)
+
+
 def test_the_suggest_route_answers_from_memory(request_factory):
     import json
     from django.urls import resolve
@@ -152,6 +206,14 @@ def test_the_page_returns_what_the_api_returns(search_page, harmonized, form, qs
 
 
 @pytest.mark.integration
+def test_the_table_shows_standardized_values(search_page):
+    context = search_page({'oncotree': 'LUAD'})
+    row = next(r for r in context['public_sample_data'] if r['Sample_name'] == 'pytest_ha_luad')
+    assert row['Cancer_type_std'] == 'Lung Adenocarcinoma (LUAD)'
+    assert row['Tissue_std'] == 'Lung'
+
+
+@pytest.mark.integration
 def test_typed_text_is_searched_when_it_names_one_type(search_page):
     context = search_page({'cancer_type_text': 'lung adenocarcinoma'})
     assert context['harmonized_note']['typed']['entry']['value'] == 'LUAD'
@@ -241,3 +303,5 @@ def test_the_results_page_renders_the_filters_and_the_picker(monkeypatch, harmon
     assert html.count('<input type="hidden" name="oncotree" value="LUNG">') == 2
     assert '<option value="male" selected>Male</option>' in html
     assert 'pytest_ha_lusc' in html and 'pytest_ha_luad' not in html
+    assert 'name="metadata_cancer_tissue"' not in html   # the free-text boxes are gone
+    assert 'Lung Squamous Cell Carcinoma (LUSC)' in html

@@ -15,10 +15,14 @@ empty answer to a mistyped question reads as "no such samples".
 Several values of one filter are an OR; different filters are an AND.
 """
 
+import logging
+
 from .normalize import fold
 from .vocab import ASSAY_PARTS, DISEASE_STATES, ROOT, SEXES, SPECIES, SPECIMEN_KINDS
 
 PREFIX = 'harmonized.'
+
+logger = logging.getLogger(__name__)
 
 # Filters with a closed set of values: parameter -> (flat field, accepted values).
 ENUM_FILTERS = {
@@ -338,7 +342,7 @@ FIELD_LABELS = {
     'oncotree': 'Cancer type',
     'grouping': 'Cancer type',
     'species': 'Species',
-    'specimen_kind': 'Specimen',
+    'specimen_kind': 'Sample type',
     'disease_state': 'Disease state',
     'sex': 'Sex',
     'assay_strategy': 'Sequencing strategy',
@@ -380,6 +384,22 @@ def node_text(code):
     """``Lung (LUNG)``: a node as the page names it."""
     node = _resolver().tree.nodes.get(code)
     return f"{node['name']} ({code})" if node else code
+
+
+def table_cells(flat):
+    """``(sample type, cancer type, tissue)`` in words for a results-table row, None where unknown.
+
+    From a row's flat harmonized values; all None for a row without them (a
+    private project, or the scan path), which the table then shows as the
+    uploader wrote it.
+    """
+    if not flat:
+        return None, None, None
+    tree = _resolver().tree
+    kind, code, tissue = flat.get('specimen_kind'), flat.get('cancer_type'), flat.get('tissue')
+    return (value_label(kind) if kind else None,
+            node_text(code) if code else None,
+            tree.nodes[tissue]['name'] if tissue in tree.nodes else tissue)
 
 
 def _grouping(name):
@@ -437,13 +457,23 @@ def _age_text(years):
     return '' if years is None else f'{years:g}'
 
 
+TYPES_SAID = 5
+
+
 def describe(parsed):
     """What a search filtered on, in words: ``[{'label', 'text'}]`` in the form's order."""
     lines = []
-    types = [f'{node_text(code)} and every type under it' for code in parsed.get('oncotree', ())]
+    types = [node_text(code) for code in parsed.get('oncotree', ())]
     types += [grouping_text(name) for name in parsed.get('grouping', ())]
     if types:
-        lines.append({'label': 'Cancer type', 'text': ' or '.join(types)})
+        # All of them are said, the ones past the first few in a list the
+        # page folds away: a search for every sarcoma names 86 types.
+        shown, more = types[:TYPES_SAID], types[TYPES_SAID:]
+        text = ' or '.join(shown) + (f', or one of {len(more)} more' if more else '')
+        if parsed.get('oncotree'):
+            text += (', with every type under it' if len(parsed['oncotree']) == 1
+                     else ', each with every type under it')
+        lines.append({'label': 'Cancer type', 'text': text, 'more': more})
     for name in ('specimen_kind', 'disease_state', 'sex'):
         if name in parsed:
             lines.append({'label': FIELD_LABELS[name],
@@ -473,7 +503,6 @@ def describe(parsed):
 # names from SUBSTRING_FROM; below that only an exact code or name is offered.
 SUGGEST_PREFIX_FROM = 2
 SUBSTRING_FROM = 4
-SUGGEST_LIMIT = 10
 
 # How an entry matched, best first. EXACT and READ are what typed text
 # resolves to when it is not picked from the list (resolve_typed).
@@ -490,14 +519,64 @@ def _read_as_sheet_text(text):
             for candidate in _resolver().read_cancer_text(text) if candidate.value]
 
 
-def suggest_cancer_types(text, limit=SUGGEST_LIMIT):
-    """Picker entries for *text*, best first.
+# Samples per cancer type, for the picker: counted once and kept, since the
+# picker asks on every keystroke. Measured on prod read-only 2026-12-05: one
+# pass over the 19,901 public samples takes about 1 s. A count that lags an
+# upload by up to this long only orders the list; it filters nothing.
+PICKER_COUNTS_TTL = 3600
+_PICKER_COUNTS_KEY = 'harmonize:picker-counts:v1'
+
+
+def picker_counts():
+    """``{'oncotree': {code: samples}, 'grouping': {name: samples}}`` over public samples.
+
+    A node counts every sample under it, as filtering on it returns them.
+    Public samples only, and that is every sample with a standardized value:
+    private projects are not harmonized. Empty when the index cannot be read,
+    so the picker still answers, without counts.
+    """
+    from django.core.cache import cache
+
+    cached = cache.get(_PICKER_COUNTS_KEY)
+    if cached is not None:
+        return cached
+    from ..feature_index import feature_index_handle, index_access_filter
+    pipeline = [
+        {'$match': {'$and': [index_access_filter(None), {'harmonized': {'$ne': None}}]}},
+        {'$group': {'_id': '$sample_key',
+                    'path': {'$first': f'${PREFIX}cancer_type_path'},
+                    'groupings': {'$first': f'${PREFIX}groupings'}}},
+        {'$group': {'_id': {'path': '$path', 'groupings': '$groupings'}, 'samples': {'$sum': 1}}},
+    ]
+    counts = {'oncotree': {}, 'grouping': {}}
+    try:
+        combos = list(feature_index_handle.aggregate(pipeline, allowDiskUse=True))
+    except Exception:
+        logger.exception('Cancer-type picker counts could not be read')
+        return counts
+    for combo in combos:
+        for param, key in (('oncotree', 'path'), ('grouping', 'groupings')):
+            for value in dict.fromkeys(combo['_id'].get(key) or ()):
+                counts[param][value] = counts[param].get(value, 0) + combo['samples']
+    cache.set(_PICKER_COUNTS_KEY, counts, PICKER_COUNTS_TTL)
+    return counts
+
+
+def suggest_cancer_types(text, counts=None):
+    """Picker entries for *text*: every match, best first.
 
     Matched against codes, names, the rule set's synonyms and legacy labels,
-    and the search groupings. Text the harmonizer itself would read as a type
-    (``lung adenocarcinoma``, ``GBM``) ranks just below an exact code or name,
-    so what a sheet saying that would be filed under is near the top.
+    and the search groupings. What the text names exactly comes first: a code
+    or name, or text the harmonizer itself would read as a type (``lung
+    adenocarcinoma``, ``GBM``). Every other match follows by how many samples
+    it holds, so typing "sarcoma" lists Osteosarcoma before Mast Cell Sarcoma
+    although only the second has the word at the start. Nothing is left out:
+    a type with no samples is listed last, not dropped.
+
+    *counts* is ``picker_counts()`` unless given.
     """
+    if counts is None:
+        counts = picker_counts()
     resolver = _resolver()
     tree, rules = resolver.tree, resolver.rules
     folded = fold(text or '')
@@ -556,33 +635,39 @@ def suggest_cancer_types(text, limit=SUGGEST_LIMIT):
             elif target in tree.nodes:
                 offer('oncotree', target, SYNONYM_PREFIX, key)
 
-    # Within a rank: names that start with the text, then shorter names, which
-    # are the broader types (Lung Adenocarcinoma before its In Situ child).
+    # Exact first; then by samples; then, among equal counts (the types with
+    # none, above all), how the text matched, names that start with it, and
+    # shorter names, which are the broader types.
     def order(item):
         (kind, value), (rank, _matched) = item
+        held = counts.get(kind, {}).get(value, 0)
         if kind == 'grouping':
-            return (rank, False, 0, 0, value)
+            return (rank > READ, -held, rank, False, 0, 0, value)
         node = tree.nodes[value]
         name = fold(node['name'])
-        return (rank, not name.startswith(folded), len(name), node['level'], value)
+        return (rank > READ, -held, rank, not name.startswith(folded), len(name), node['level'], value)
 
-    return [_entry(kind, value, rank, matched)
-            for (kind, value), (rank, matched) in sorted(best.items(), key=order)[:limit]]
+    counted = bool(counts.get('oncotree'))
+    return [_entry(kind, value, rank, matched,
+                   counts.get(kind, {}).get(value, 0) if counted else None)
+            for (kind, value), (rank, matched) in sorted(best.items(), key=order)]
 
 
-def _entry(kind, value, rank, matched):
+def _entry(kind, value, rank, matched, count=None):
+    """One picker entry; *count* is its samples, None when they could not be counted."""
     tree = _resolver().tree
     if kind == 'grouping':
         grouping = _grouping(value)
         return {'param': 'grouping', 'value': value, 'name': grouping.get('label') or value,
                 'text': grouping_text(value), 'exact': rank <= READ,
                 'detail': _group_detail(grouping),
-                'matched': matched}
+                'matched': matched, 'count': count}
     node = tree.nodes[value]
     above = [tree.nodes[c]['name'] for c in tree.path(value)[:-1]]
     return {'param': 'oncotree', 'value': value, 'name': node['name'], 'text': node_text(value),
             'exact': rank <= READ, 'detail': ' › '.join(above) if above else 'Tissue',
-            'matched': matched if matched and fold(matched) != fold(node['name']) else None}
+            'matched': matched if matched and fold(matched) != fold(node['name']) else None,
+            'count': count}
 
 
 def _group_detail(grouping, shown=3):

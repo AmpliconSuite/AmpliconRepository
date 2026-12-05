@@ -109,29 +109,6 @@ modal's checkbox, and the panel's metadata button open the modal's section.
         </div>
     </div>
 
-    <div class="mb-3">
-        <button class="btn btn-secondary w-100" type="button" data-toggle="collapse" data-target="#{{ id_prefix }}metadataCollapse"
-            aria-expanded="false" aria-controls="{{ id_prefix }}metadataCollapse">
-            Metadata Search Options
-        </button>
-    </div>
-
-    <div class="collapse" id="{{ id_prefix }}metadataCollapse">
-        <div class="card card-body">
-            <div class="mb-3">
-                <label for="{{ id_prefix }}metadata_sample_type" class="form-label">Sample Type</label>
-                <input type="text" class="form-control" name="metadata_sample_type" id="{{ id_prefix }}metadata_sample_type"
-                    placeholder="e.g. cell line" value="{{ user_query.metadata_sample_type|default:'' }}">
-            </div>
-
-            <div class="mb-3">
-                <label for="{{ id_prefix }}metadata_cancer_tissue" class="form-label">Cancer Type or Tissue</label>
-                <input type="text" class="form-control" name="metadata_cancer_tissue" id="{{ id_prefix }}metadata_cancer_tissue"
-                    placeholder="e.g. breast|lung" value="{{ user_query.metadata_cancer_tissue|default:'' }}">
-            </div>
-        </div>
-    </div>
-
     {% comment %}
     Standardized metadata: each sample's values mapped to shared vocabularies
     (harmonize/). The names posted are the API's (/api/v1/features/samples/),
@@ -160,9 +137,9 @@ modal's checkbox, and the panel's metadata button open the modal's section.
                     <span class="cancer-chip" data-param="{{ chip.param }}" data-value="{{ chip.value }}"><input type="hidden" name="{{ chip.param }}" value="{{ chip.value }}">{{ chip.text }}<button type="button" class="cancer-chip-remove" aria-label="Remove {{ chip.text }}">&times;</button></span>
                     {% endfor %}
                     <input type="text" class="cancer-chip-input" name="cancer_type_text" id="{{ id_prefix }}cancer_type_text"
-                           placeholder="{% if hs.chips %}Add a type{% else %}e.g. lung, LUAD, glioblastoma{% endif %}">
+                           placeholder="{% if hs.chips %}Add a type{% else %}e.g. lung, LUAD, sarcoma{% endif %}">
                 </div>
-                <small class="form-text text-muted">A type includes every type under it: Lung finds lung adenocarcinoma too.</small>
+                <small class="form-text text-muted">A type includes every type under it: Lung finds lung adenocarcinoma too. Tick several in the list, or all of them.</small>
             </div>
 
             <div class="harmonized-grid">
