@@ -185,6 +185,7 @@ urlpatterns += [
     path('api/username-autocomplete/', views.username_autocomplete, name='username_autocomplete'),
     path('api/sample-suggest/', SampleSuggestView.as_view(), name='sample_suggest'),
     path('api/gene-suggest/', views.gene_suggest, name='gene_suggest'),
+    path('api/cancer-type-suggest/', views.cancer_type_suggest, name='cancer_type_suggest'),
     path('api/gene-resolve/', views.gene_resolve, name='gene_resolve'),
 
 ]

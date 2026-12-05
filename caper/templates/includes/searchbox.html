@@ -1,4 +1,5 @@
 {% load static %}
+{% load harmonized_search %}
 {% comment %}
 This form is on a page twice: the header's Advanced modal and the results
 page's side panel. header.html includes it with id_prefix="modal-" so the two
@@ -127,6 +128,90 @@ modal's checkbox, and the panel's metadata button open the modal's section.
                 <label for="{{ id_prefix }}metadata_cancer_tissue" class="form-label">Cancer Type or Tissue</label>
                 <input type="text" class="form-control" name="metadata_cancer_tissue" id="{{ id_prefix }}metadata_cancer_tissue"
                     placeholder="e.g. breast|lung" value="{{ user_query.metadata_cancer_tissue|default:'' }}">
+            </div>
+        </div>
+    </div>
+
+    {% comment %}
+    Standardized metadata: each sample's values mapped to shared vocabularies
+    (harmonize/). The names posted are the API's (/api/v1/features/samples/),
+    parsed by the same code; the options come from the vocabulary through the
+    harmonized_search_form tag. The cancer-type picker posts a chosen type as
+    ``oncotree`` or ``grouping``, and text left in it as ``cancer_type_text``.
+    {% endcomment %}
+    {% harmonized_search_form user_query as hs %}
+    <div class="mb-3">
+        <button class="btn btn-secondary w-100" type="button" data-toggle="collapse" data-target="#{{ id_prefix }}harmonizedCollapse"
+            aria-expanded="{% if hs.active %}true{% else %}false{% endif %}" aria-controls="{{ id_prefix }}harmonizedCollapse">
+            Standardized Metadata
+        </button>
+    </div>
+
+    <div class="collapse{% if hs.active %} show{% endif %}" id="{{ id_prefix }}harmonizedCollapse">
+        <div class="card card-body harmonized-fields">
+            <p class="text-muted harmonized-intro">Sample metadata mapped to shared vocabularies, with cancer types
+                on <a href="https://oncotree.mskcc.org/" target="_blank" rel="noopener noreferrer">OncoTree</a>.
+                Private projects have no standardized values, so these filters leave them out.</p>
+
+            <div class="mb-3">
+                <label class="form-label" for="{{ id_prefix }}cancer_type_text" data-cancer-label>Cancer type</label>
+                <div class="form-control cancer-chips" data-cancer-chips>
+                    {% for chip in hs.chips %}
+                    <span class="cancer-chip" data-param="{{ chip.param }}" data-value="{{ chip.value }}"><input type="hidden" name="{{ chip.param }}" value="{{ chip.value }}">{{ chip.text }}<button type="button" class="cancer-chip-remove" aria-label="Remove {{ chip.text }}">&times;</button></span>
+                    {% endfor %}
+                    <input type="text" class="cancer-chip-input" name="cancer_type_text" id="{{ id_prefix }}cancer_type_text"
+                           placeholder="{% if hs.chips %}Add a type{% else %}e.g. lung, LUAD, glioblastoma{% endif %}">
+                </div>
+                <small class="form-text text-muted">A type includes every type under it: Lung finds lung adenocarcinoma too.</small>
+            </div>
+
+            <div class="harmonized-grid">
+                {% for field in hs.fields %}
+                <div>
+                    <label class="form-label" for="{{ id_prefix }}h-{{ field.name }}">{{ field.label }}</label>
+                    <select class="form-control form-control-sm" name="{{ field.name }}" id="{{ id_prefix }}h-{{ field.name }}">
+                        <option value="">Any</option>
+                        {% for option in field.options %}<option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
+                    </select>
+                </div>
+                {% endfor %}
+                <div>
+                    <label class="form-label" for="{{ id_prefix }}h-age_min">Age (years)</label>
+                    <div class="harmonized-age">
+                        <input type="number" class="form-control form-control-sm" name="age_min" id="{{ id_prefix }}h-age_min"
+                               min="0" step="any" placeholder="from" value="{{ hs.age_min }}" aria-label="Age at least">
+                        <input type="number" class="form-control form-control-sm" name="age_max" id="{{ id_prefix }}h-age_max"
+                               min="0" step="any" placeholder="to" value="{{ hs.age_max }}" aria-label="Age at most">
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-check mt-2">
+                <input class="form-check-input" type="checkbox" name="has_os" value="true" id="{{ id_prefix }}h-has_os"{% if hs.has_os %} checked{% endif %}>
+                <label class="form-check-label" for="{{ id_prefix }}h-has_os">Has overall survival data</label>
+            </div>
+
+            <details class="mt-2"{% for field in hs.assay %}{% for option in field.options %}{% if option.selected %} open{% endif %}{% endfor %}{% endfor %}>
+                <summary>Sequencing assay</summary>
+                <div class="harmonized-grid mt-1">
+                    {% for field in hs.assay %}
+                    <div>
+                        <label class="form-label" for="{{ id_prefix }}h-{{ field.name }}">{{ field.label }}</label>
+                        <select class="form-control form-control-sm" name="{{ field.name }}" id="{{ id_prefix }}h-{{ field.name }}">
+                            <option value="">Any</option>
+                            {% for option in field.options %}<option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    {% endfor %}
+                </div>
+            </details>
+
+            <div class="mt-2">
+                <label class="form-label" for="{{ id_prefix }}h-min_confidence">{{ hs.confidence.label }}</label>
+                <select class="form-control form-control-sm" name="min_confidence" id="{{ id_prefix }}h-min_confidence">
+                    <option value="">Any value</option>
+                    {% for option in hs.confidence.options %}<option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
+                </select>
             </div>
         </div>
     </div>

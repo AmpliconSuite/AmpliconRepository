@@ -27,6 +27,11 @@ match. Reproducing that against a document store means reproducing the
 accident, and approximating it means returning different samples. The old path
 still serves those, and says so.
 
+The reverse also holds: harmonized filters (cancer type by OncoTree node, sex,
+age...) are served here only. Their values are on the index rows and nowhere a
+project document can be searched, so ``perform_search`` refuses a harmonized
+search the index cannot serve instead of answering it without the filters.
+
 ## Names are resolved against a smaller collection first
 
 DocumentDB will not use an index for a regex, anchored or not -- ``/^MY/`` was
@@ -246,7 +251,7 @@ def _metadata_query(field_paths, pattern):
 def build_index_query(genequery=None, project_name=None, classquery=None,
                       metadata_sample_name=None, metadata_sample_type=None,
                       metadata_cancer_type=None, metadata_tissue_origin=None,
-                      access=None):
+                      access=None, harmonized=None):
     """The whole search as one query, or None when nothing can match.
 
     None is returned rather than a query that matches nothing, because a name
@@ -294,6 +299,12 @@ def build_index_query(genequery=None, project_name=None, classquery=None,
         clause = _metadata_query(['metadata.Tissue_of_origin'], metadata_tissue_origin)
         if clause:
             clauses.append(clause)
+
+    if harmonized:
+        # Parsed by harmonize.query, which the API reads too: the same
+        # parameters ask the same question on both.
+        from .harmonize.query import clauses as harmonized_clauses
+        clauses.extend(harmonized_clauses(harmonized))
 
     if not clauses:
         return {}
@@ -396,7 +407,7 @@ def search_from_index(genequery=None, project_name=None, classquery=None,
                       metadata_sample_name=None, metadata_sample_type=None,
                       metadata_cancer_type=None, metadata_tissue_origin=None,
                       extra_metadata=None, include_no_amp=True, no_filter=False,
-                      user=None, gene_same_sample=False):
+                      user=None, gene_same_sample=False, harmonized=None):
     """``perform_search``, served from the feature index.
 
     Returns the same four keys with the same contents. The public/private split
@@ -425,7 +436,7 @@ def search_from_index(genequery=None, project_name=None, classquery=None,
             metadata_sample_type=metadata_sample_type,
             metadata_cancer_type=metadata_cancer_type,
             metadata_tissue_origin=metadata_tissue_origin,
-            access=access)
+            access=access, harmonized=harmonized)
         if query is not None and filters:
             query = {'$and': [query, filters]} if query else filters
         return query

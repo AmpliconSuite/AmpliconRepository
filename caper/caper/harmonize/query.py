@@ -317,3 +317,300 @@ def _finite(value):
     if isinstance(value, list):
         return [_finite(item) for item in value]
     return value
+
+
+# ── The search page ──────────────────────────────────────────────────────────
+#
+# The page offers the filters above under the same parameter names, so a search
+# there and an API call with the same parameters ask one question. What follows
+# is only what the page adds: words for the values, the cancer-type picker, and
+# what the results page says it searched for.
+
+
+class HarmonizedSearchUnavailable(Exception):
+    """A search asked for a harmonized filter that only the feature index can answer, and it cannot now."""
+
+    message = ("The standardized filters are answered from the search index, which is not "
+               "available right now. Try again in a few minutes, or search without them.")
+
+
+FIELD_LABELS = {
+    'oncotree': 'Cancer type',
+    'grouping': 'Cancer type',
+    'species': 'Species',
+    'specimen_kind': 'Specimen',
+    'disease_state': 'Disease state',
+    'sex': 'Sex',
+    'assay_strategy': 'Sequencing strategy',
+    'assay_analyte': 'Analyte',
+    'assay_resolution': 'Resolution',
+    'assay_read_type': 'Read type',
+    'pediatric': 'Age group',
+    'has_os': 'Survival data',
+    'age_min': 'Age at least',
+    'age_max': 'Age at most',
+    'min_confidence': 'Confidence',
+}
+
+# Words for enumeration values whose spelling is not already readable. Display
+# only: a value missing here is shown as itself, with underscores as spaces.
+_VALUE_WORDS = {
+    'pdx': 'PDX', 'wgs': 'WGS', 'wes': 'WES', 'targeted_panel': 'Targeted panel',
+    'genomic_dna': 'Genomic DNA', 'cell_free_dna': 'Cell-free DNA',
+    'non_malignant': 'Non-malignant', 'patient_derived_other': 'Other patient-derived',
+}
+
+# What the page offers for confidence. ``human`` is left to the API: it is the
+# sample's lowest rank over every field, so it keeps almost nothing.
+PAGE_CONFIDENCES = (('medium', 'Leave out low-confidence values'),
+                    ('high', 'High confidence only'))
+
+_BOOL_WORDS = {
+    'pediatric': {True: 'Under 18', False: '18 or older'},
+    'has_os': {True: 'Has overall survival', False: 'No overall survival'},
+}
+
+
+def value_label(value):
+    text = _VALUE_WORDS.get(value)
+    return text if text else str(value).replace('_', ' ').capitalize()
+
+
+def node_text(code):
+    """``Lung (LUNG)``: a node as the page names it."""
+    node = _resolver().tree.nodes.get(code)
+    return f"{node['name']} ({code})" if node else code
+
+
+def _grouping(name):
+    return next((g for g in _resolver().rules.groupings if g['name'] == name), None)
+
+
+def grouping_text(name):
+    grouping = _grouping(name)
+    return f"{grouping.get('label') or name} ({name})" if grouping else name
+
+
+def chips(parsed):
+    """The cancer types chosen, as the picker shows them: ``[{'param', 'value', 'text'}]``."""
+    found = [{'param': 'oncotree', 'value': code, 'text': node_text(code)}
+             for code in parsed.get('oncotree', ())]
+    found += [{'param': 'grouping', 'value': name, 'text': grouping_text(name)}
+              for name in parsed.get('grouping', ())]
+    return found
+
+
+def form_fields(parsed):
+    """The page's select boxes, each with its options and the one chosen.
+
+    Built from the enumerations, so the page cannot offer a value the filter
+    refuses or miss one it accepts. Each takes one value on the page; the API
+    takes several.
+    """
+    def select(name, options):
+        chosen = parsed.get(name)
+        chosen = chosen[0] if isinstance(chosen, list) and chosen else chosen
+        return {'name': name, 'label': FIELD_LABELS[name],
+                'options': [{'value': value if not isinstance(value, bool) else str(value).lower(),
+                             'label': label, 'selected': value == chosen}
+                            for value, label in options]}
+
+    fields = [select(name, [(v, value_label(v)) for v in ENUM_FILTERS[name][1]])
+              for name in ('specimen_kind', 'disease_state', 'sex')]
+    fields.append(select('species', [(taxon, name) for taxon, name in SPECIES.items()]))
+    fields.append(select('pediatric', [(True, _BOOL_WORDS['pediatric'][True]),
+                                       (False, _BOOL_WORDS['pediatric'][False])]))
+    assay = [select(part, [(v, value_label(v)) for v in values]) for part, values in ASSAY_PARTS.items()]
+    return {
+        'fields': fields,
+        'assay': assay,
+        'confidence': select('min_confidence', PAGE_CONFIDENCES),
+        'has_os': parsed.get('has_os') is True,
+        'age_min': _age_text(parsed.get('age_min')),
+        'age_max': _age_text(parsed.get('age_max')),
+        'chips': chips(parsed),
+        'active': bool(parsed),
+    }
+
+
+def _age_text(years):
+    return '' if years is None else f'{years:g}'
+
+
+def describe(parsed):
+    """What a search filtered on, in words: ``[{'label', 'text'}]`` in the form's order."""
+    lines = []
+    types = [f'{node_text(code)} and every type under it' for code in parsed.get('oncotree', ())]
+    types += [grouping_text(name) for name in parsed.get('grouping', ())]
+    if types:
+        lines.append({'label': 'Cancer type', 'text': ' or '.join(types)})
+    for name in ('specimen_kind', 'disease_state', 'sex'):
+        if name in parsed:
+            lines.append({'label': FIELD_LABELS[name],
+                          'text': ' or '.join(value_label(v) for v in parsed[name])})
+    if 'species' in parsed:
+        lines.append({'label': 'Species', 'text': ' or '.join(SPECIES[t] for t in parsed['species'])})
+    if 'age_min' in parsed or 'age_max' in parsed:
+        low, high = parsed.get('age_min'), parsed.get('age_max')
+        text = (f'{low:g} to {high:g} years' if low is not None and high is not None
+                else f'{low:g} years or older' if low is not None else f'{high:g} years or younger')
+        lines.append({'label': 'Age', 'text': text})
+    for name in BOOL_FILTERS:
+        if name in parsed:
+            lines.append({'label': FIELD_LABELS[name], 'text': _BOOL_WORDS[name][parsed[name]]})
+    for part in ASSAY_PARTS:
+        if part in parsed:
+            lines.append({'label': FIELD_LABELS[part],
+                          'text': ' or '.join(value_label(v) for v in parsed[part])})
+    if 'min_confidence' in parsed:
+        words = dict(PAGE_CONFIDENCES).get(parsed['min_confidence'],
+                                           f"Every value at least {parsed['min_confidence']}")
+        lines.append({'label': 'Confidence', 'text': words})
+    return lines
+
+
+# Typed text is matched as a prefix from this many characters, and inside
+# names from SUBSTRING_FROM; below that only an exact code or name is offered.
+SUGGEST_PREFIX_FROM = 2
+SUBSTRING_FROM = 4
+SUGGEST_LIMIT = 10
+
+# How an entry matched, best first. EXACT and READ are what typed text
+# resolves to when it is not picked from the list (resolve_typed).
+EXACT, READ, CODE_PREFIX, NAME_PREFIX, SYNONYM_PREFIX, INSIDE = range(6)
+
+
+def _word_prefix(folded_text, folded):
+    return folded_text.startswith(folded) or f' {folded}' in f' {folded_text}'
+
+
+def _read_as_sheet_text(text):
+    """What the harmonizer makes of *text* as a cancer-type cell: ``[(code, legacy label)]``."""
+    return [(candidate.value, candidate.legacy_label)
+            for candidate in _resolver().read_cancer_text(text) if candidate.value]
+
+
+def suggest_cancer_types(text, limit=SUGGEST_LIMIT):
+    """Picker entries for *text*, best first.
+
+    Matched against codes, names, the rule set's synonyms and legacy labels,
+    and the search groupings. Text the harmonizer itself would read as a type
+    (``lung adenocarcinoma``, ``GBM``) ranks just below an exact code or name,
+    so what a sheet saying that would be filed under is near the top.
+    """
+    resolver = _resolver()
+    tree, rules = resolver.tree, resolver.rules
+    folded = fold(text or '')
+    if not folded:
+        return []
+    best = {}
+
+    def offer(kind, value, rank, matched=None):
+        key = (kind, value)
+        if key not in best or rank < best[key][0]:
+            best[key] = (rank, matched)
+
+    legacy_groupings = {}
+    for grouping in rules.groupings:
+        for label in grouping.get('legacy_labels') or ():
+            legacy_groupings[label] = grouping['name']
+        for name in (grouping['name'], grouping.get('label') or ''):
+            fname = fold(name)
+            if fname == folded:
+                offer('grouping', grouping['name'], EXACT)
+            elif len(folded) >= SUGGEST_PREFIX_FROM and _word_prefix(fname, folded):
+                offer('grouping', grouping['name'], NAME_PREFIX)
+
+    code = tree.by_code.get(folded)
+    if code and code != ROOT:
+        offer('oncotree', code, EXACT)
+    code = tree.by_name.get(folded)
+    if code and code != ROOT:
+        offer('oncotree', code, EXACT)
+    for code, legacy in _read_as_sheet_text(text):
+        if legacy in legacy_groupings:
+            offer('grouping', legacy_groupings[legacy], READ, text.strip())
+        else:
+            offer('oncotree', code, READ, text.strip())
+
+    if len(folded) >= SUGGEST_PREFIX_FROM:
+        for code, node in tree.nodes.items():
+            if code == ROOT:
+                continue
+            fname = fold(node['name'])
+            if fold(code).startswith(folded):
+                offer('oncotree', code, CODE_PREFIX)
+            if _word_prefix(fname, folded):
+                offer('oncotree', code, NAME_PREFIX)
+            elif len(folded) >= SUBSTRING_FROM and folded in fname:
+                offer('oncotree', code, INSIDE)
+        synonyms = dict(rules.synonyms.get('cancer_type', {}))
+        synonyms.update(rules.crosswalk.get('label', {}))
+        for key, entry in synonyms.items():
+            if entry is None or not _word_prefix(key, folded):
+                continue
+            target = entry['code'] if isinstance(entry, dict) else entry
+            legacy = entry.get('legacy_label') if isinstance(entry, dict) else None
+            if legacy in legacy_groupings:
+                offer('grouping', legacy_groupings[legacy], SYNONYM_PREFIX, key)
+            elif target in tree.nodes:
+                offer('oncotree', target, SYNONYM_PREFIX, key)
+
+    # Within a rank: names that start with the text, then shorter names, which
+    # are the broader types (Lung Adenocarcinoma before its In Situ child).
+    def order(item):
+        (kind, value), (rank, _matched) = item
+        if kind == 'grouping':
+            return (rank, False, 0, 0, value)
+        node = tree.nodes[value]
+        name = fold(node['name'])
+        return (rank, not name.startswith(folded), len(name), node['level'], value)
+
+    return [_entry(kind, value, rank, matched)
+            for (kind, value), (rank, matched) in sorted(best.items(), key=order)[:limit]]
+
+
+def _entry(kind, value, rank, matched):
+    tree = _resolver().tree
+    if kind == 'grouping':
+        grouping = _grouping(value)
+        return {'param': 'grouping', 'value': value, 'name': grouping.get('label') or value,
+                'text': grouping_text(value), 'exact': rank <= READ,
+                'detail': _group_detail(grouping),
+                'matched': matched}
+    node = tree.nodes[value]
+    above = [tree.nodes[c]['name'] for c in tree.path(value)[:-1]]
+    return {'param': 'oncotree', 'value': value, 'name': node['name'], 'text': node_text(value),
+            'exact': rank <= READ, 'detail': ' › '.join(above) if above else 'Tissue',
+            'matched': matched if matched and fold(matched) != fold(node['name']) else None}
+
+
+def _group_detail(grouping, shown=3):
+    names = [node_text(code) for code in grouping.get('subtrees') or ()]
+    more = f' and {len(names) - shown} more' if len(names) > shown else ''
+    return 'Group: ' + ', '.join(names[:shown]) + more
+
+
+def resolve_typed(text):
+    """Text typed in the picker and not picked from its list: ``(entry, candidates)``.
+
+    *entry* is set when the text names one cancer type exactly, as a code, a
+    name, or text the harmonizer reads as one; or names a grouping and types
+    under it. Otherwise *entry* is None and *candidates* are what the visitor
+    can choose from: the search is not run on a guess.
+    """
+    entries = suggest_cancer_types(text)
+    exact = [e for e in entries if e['exact']]
+    groupings = [e for e in exact if e['param'] == 'grouping']
+    if len(groupings) == 1:
+        grouping = _grouping(groupings[0]['value'])
+        tree = _resolver().tree
+        inside = all(e['param'] == 'grouping' or any(
+            tree.is_ancestor_or_self(top, e['value']) for top in grouping.get('subtrees') or ())
+            for e in exact)
+        if inside:
+            return groupings[0], entries
+    codes = {e['value'] for e in exact}
+    if len(codes) == 1:
+        return exact[0], entries
+    return None, entries

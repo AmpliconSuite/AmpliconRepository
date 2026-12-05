@@ -161,6 +161,14 @@ class Resolver:
             if code is not None:
                 yield Candidate(code, 'synonym', 'high', column, raw, rule)
 
+    def read_cancer_text(self, text):
+        """What a cancer-type text cell holding *text* yields, with no tissue stated.
+
+        For the search page's picker, so typed text resolves the way the same
+        text in a sheet would.
+        """
+        return list(self._cancer_text('search', text, None))
+
     def _cancer_identifier(self, column, raw, kind):
         key = raw.strip().upper()
         if kind == 'oncotree_code':
