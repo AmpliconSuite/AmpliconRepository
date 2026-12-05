@@ -473,14 +473,17 @@ def test_mesothelioma_takes_its_node_from_the_stated_primary_site(resolver):
            'tumor_type': 'Malignant mesothelioma'}
     assert code_of(cancer(resolver, **hmf, primary_sublocation='Pleura')) == 'PLMESO'
     assert code_of(cancer(resolver, **hmf, primary_tumor_site='Peritoneum')) == 'PEMESO'
-    # No primary site, or only where a metastasis was biopsied: no node.
-    assert cancer(resolver, **hmf)['absence_reason'] == 'unmappable'
-    assert cancer(resolver, **hmf, biopsy_site='Pleura')['absence_reason'] == 'unmappable'
-    # Another tissue (a DepMap lineage of "lung") makes the label name nothing,
-    # neither a node nor a conflict, so a stated code still decides.
-    assert cancer(resolver, cancer_type='Mesothelioma', lineage='lung')['absence_reason'] == 'unmappable'
+    # No primary site, or only where a metastasis was biopsied: mesothelioma,
+    # site not stated (AR:MESO), never the biopsy site's node.
+    assert code_of(cancer(resolver, **hmf)) == 'AR:MESO'
+    assert code_of(cancer(resolver, **hmf, biopsy_site='Pleura')) == 'AR:MESO'
+    assert code_of(cancer(resolver, cancer_type='Mesothelioma', lineage='lung')) == 'AR:MESO'
+    # A stated site-specific node refines "site not stated"; it does not conflict.
     assert code_of(cancer(resolver, cancer_type='Mesothelioma', lineage='lung',
                           oncotree_code='PLEMESO')) == 'PLEMESO'
+    assert code_of(cancer(resolver, **hmf, oncotree_code='PEMESO')) == 'PEMESO'
+    # Anything else beside it still conflicts.
+    assert cancer(resolver, **hmf, oncotree_code='LUAD')['absence_reason'] == 'conflicting'
 
 
 def test_cup_as_a_primary_site_states_no_tissue(resolver):
@@ -627,3 +630,26 @@ def test_tumour_sample_types(resolver, sample_type):
 def test_plain_tissue_is_not_assumed_to_be_tumour(resolver):
     assert resolver.resolve({'sample_type': 'Tissue'})['specimen_kind']['absence_reason'] == 'unmappable'
     assert resolver.resolve({'sample_type': 'Tumor tissue'})['specimen_kind']['value'] == 'tumor_tissue'
+
+
+def test_mesothelioma_without_a_site_has_mesothelium_as_its_tissue(resolver):
+    record = resolver.resolve({'cancer_type': 'Mesothelium', 'tumor_type': 'Malignant mesothelioma'})
+    assert code_of(record['cancer_type']) == 'AR:MESO'
+    assert record['cancer_type']['value']['tissue'] == 'Mesothelium'
+    assert record['tissue']['value'] == 'AR:MESOTHELIUM'
+
+
+@pytest.mark.parametrize('label, code', [
+    ('Breast/BM', 'BREAST'), ('Lung/BM', 'LUNG'), ('Colon/BM', 'BOWEL'),
+    ('Kidney/BM', 'KIDNEY'), ('Melanoma/BM', 'MEL'), ('CNS', 'BRAIN'),
+    ('Bone neoplasm, epithelioid', 'BONE'), ('Skin Squamous cell carcinoma', 'CSCC'),
+])
+def test_labels_added_2026_12_05(resolver, label, code):
+    """Turner 2017's 'Organ/BM' is a brain metastasis of that organ's cancer."""
+    assert code_of(cancer(resolver, cancer_type=label)) == code
+
+
+def test_a_cohort_group_label_is_context_not_a_type(resolver):
+    """SAVANA files chondrosarcomas under the group "Osteosarcoma"."""
+    assert code_of(cancer(resolver, cancer_type='Chondrosarcoma',
+                          cancer_type_group='Osteosarcoma')) == 'CHS'

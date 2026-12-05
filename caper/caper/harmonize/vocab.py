@@ -114,13 +114,18 @@ class OncoTree:
 
         An entry gives ``code``, ``name``, ``parent`` and optionally ``ncit`` and
         ``main_type``; level and tissue come from the parent. Parents must come
-        first, which ``RuleSet.check_against`` verifies.
+        first, which ``RuleSet.check_against`` verifies. An entry whose parent
+        is the root is a tissue of its own (level 1, its name the tissue), for a
+        lesion no release tissue holds: mesothelioma with the site not stated
+        is mesothelium, but neither pleura nor peritoneum.
         """
         if not extension_nodes:
             return self
         nodes = dict(self.nodes)
         for entry in extension_nodes:
-            parent = nodes[entry['parent']]
+            parent = nodes.get(entry['parent'])
+            if parent is None and entry['parent'] == ROOT:
+                parent = {'level': 0, 'tissue': entry['name']}
             nodes[entry['code']] = {
                 'code': entry['code'],
                 'name': entry['name'],

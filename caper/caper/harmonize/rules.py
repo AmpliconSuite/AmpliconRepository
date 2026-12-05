@@ -41,7 +41,7 @@ import os
 from functools import lru_cache
 
 from .normalize import fold
-from .vocab import ASSAY_PARTS, DISEASE_STATES, SEXES, SPECIMEN_KINDS, VOCAB_DIR
+from .vocab import ASSAY_PARTS, DISEASE_STATES, ROOT, SEXES, SPECIMEN_KINDS, VOCAB_DIR
 
 # by_cancer_tissue keys: the cancer is solid (its tissue is not haematological).
 SOLID = 'solid'
@@ -148,6 +148,12 @@ class RuleSet:
             return entry[tissue], True
         return entry.get(OTHERWISE), True
 
+    def tissue_alternatives(self, field, folded):
+        """The nodes ``by_tissue`` gives a label for a stated tissue: what refines its ``otherwise``."""
+        entry = self.by_tissue.get(field, {}).get(folded) or {}
+        return frozenset(value for key, value in entry.items()
+                         if key != OTHERWISE and not str(key).startswith('_') and value)
+
     def cancer_qualified(self, field, folded, solid):
         """``by_cancer_tissue``'s value for a label, or None; *solid* is None when
         the sample's cancer tissue is unknown."""
@@ -187,7 +193,7 @@ class RuleSet:
             if code in seen or code in release_nodes:
                 problems.append(f'{where}: code is used twice')
             parent = node.get('parent')
-            if parent not in release_nodes and parent not in seen:
+            if parent not in release_nodes and parent not in seen and parent != ROOT:
                 problems.append(f'{where}: parent {parent} is neither a node of {tree.release} '
                                 'nor an extension node listed before it')
             seen.add(code)

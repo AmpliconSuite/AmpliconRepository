@@ -44,10 +44,16 @@ def test_text_a_sheet_would_be_read_as_resolves_the_same_way():
 
 
 def test_text_naming_several_types_is_not_searched_on_a_guess():
-    """Mesothelioma is pleural, peritoneal or testicular: the visitor picks."""
-    entry, candidates = query.resolve_typed('mesothelioma')
+    """"Sarcoma" names dozens of types and no one of them: the visitor picks."""
+    entry, candidates = query.resolve_typed('sarcoma')
     assert entry is None
-    assert {'PLMESO', 'PEMESO', 'TMESO'} <= {c['value'] for c in candidates}
+    assert {'OS', 'LMS', 'SARCNOS'} <= {c['value'] for c in candidates}
+
+
+def test_mesothelioma_searches_every_site_at_once():
+    """The MESOTHELIOMA grouping holds the three sites and site-not-stated."""
+    entry, _ = query.resolve_typed('mesothelioma')
+    assert (entry['param'], entry['value']) == ('grouping', 'MESOTHELIOMA')
 
 
 def test_unknown_text_offers_nothing():
@@ -223,7 +229,7 @@ def test_typed_text_is_searched_when_it_names_one_type(search_page):
 
 @pytest.mark.integration
 def test_ambiguous_text_runs_no_search_and_lists_the_choices(search_page):
-    context = search_page({'cancer_type_text': 'mesothelioma'})
+    context = search_page({'cancer_type_text': 'sarcoma'})
     assert context['harmonized_note']['blocking']
     assert context['harmonized_note']['candidates']
     assert context['public_sample_data'] == []

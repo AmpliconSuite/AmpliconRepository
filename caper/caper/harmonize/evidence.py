@@ -68,7 +68,10 @@ FIELD_COLUMNS = {
         Column('tumor_type', 'text'),
         Column('tumor_subtype', 'text'),
         Column('ovary_histology', 'text'),
-        Column('cancer_type_group', 'text'),
+        # A cohort's coarse grouping ("Osteosarcoma" for every bone tumour in
+        # SAVANA and Valle-Inclan 2025): it names a node that a chondrosarcoma
+        # beside it contradicts, so it is read as context, never as a type.
+        Column('cancer_type_group', 'context'),
         Column('idh_status', 'idh'),
         Column('idh', 'idh'),
         Column('primary_tumor_site', 'context'),

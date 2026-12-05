@@ -35,7 +35,7 @@ from .normalize import as_number, fold, parts
 # indexer folds it into each harmonized project's digest, as it folds in the
 # rule-set version, so the drift check reports every such project stale until
 # it is reindexed under the new code.
-RESOLVER_VERSION = 2
+RESOLVER_VERSION = 3
 
 # Fields a human decision can set. Tissue and every field read from cancer type
 # follow a decided cancer type, as they follow a resolved one.
@@ -53,9 +53,10 @@ IDH_TEXT = {'idh wildtype': 'idh_wildtype', 'idh wild type': 'idh_wildtype',
 
 
 class Candidate:
-    __slots__ = ('value', 'source', 'confidence', 'column', 'raw', 'rule', 'legacy_label')
+    __slots__ = ('value', 'source', 'confidence', 'column', 'raw', 'rule', 'legacy_label', 'refined_by')
 
-    def __init__(self, value, source, confidence, column, raw, rule, legacy_label=None):
+    def __init__(self, value, source, confidence, column, raw, rule, legacy_label=None,
+                 refined_by=frozenset()):
         self.value = value
         self.source = source
         self.confidence = confidence
@@ -63,6 +64,10 @@ class Candidate:
         self.raw = raw
         self.rule = rule
         self.legacy_label = legacy_label
+        # A by_tissue ``otherwise`` value stands for "this label, site not
+        # stated"; a candidate under one of the label's site-specific nodes
+        # refines it rather than contradicting it.
+        self.refined_by = refined_by
 
     def rank(self):
         return (SOURCE_RANK[self.source], CONFIDENCE_RANK[self.confidence])
@@ -142,8 +147,10 @@ class Resolver:
             code, qualified = self.rules.tissue_qualified('cancer_type', folded, tissue)
             if qualified:
                 if code is not None:
+                    alternatives = self.rules.tissue_alternatives('cancer_type', folded)
                     yield Candidate(code, 'synonym', 'medium', column, raw,
-                                    self.rules.rule_id('by_tissue.cancer_type', folded))
+                                    self.rules.rule_id('by_tissue.cancer_type', folded),
+                                    refined_by=alternatives - {code})
                 continue
             target = self.rules.crosswalk_entry('label', folded)
             if target is not None:
@@ -229,6 +236,7 @@ class Resolver:
             reason = 'unmappable' if (resolvable or named_nothing) else 'missing'
             return self._record(absence=reason, items=items, vocab_version=release)
 
+        candidates = [c for c in candidates if not self._refined(c, candidates)] or candidates
         deepest = max(candidates, key=lambda c: len(self.tree.path(c.value)))
         if any(not self.tree.is_ancestor_or_self(c.value, deepest.value) for c in candidates):
             return self._record(absence='conflicting', items=items, vocab_version=release)
@@ -246,6 +254,13 @@ class Resolver:
         if legacy:
             value['legacy_label'] = legacy[0]
         return self._record(value=value, candidates=supporting, vocab_version=release)
+
+    def _refined(self, candidate, candidates):
+        """Whether another candidate lies under one of the nodes that refine *candidate*."""
+        if not candidate.refined_by:
+            return False
+        return any(other is not candidate and candidate.refined_by & set(self.tree.path(other.value))
+                   for other in candidates)
 
     def decided(self, field, decision, computed):
         """The record a human decision makes of *computed*, the field's own record.
