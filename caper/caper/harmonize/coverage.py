@@ -61,7 +61,10 @@ def corpus_report():
     for manifest in manifest_handle.find({}, {'project_id': 1, 'project_name': 1, 'harmonization': 1}):
         record = manifest.get('harmonization') or {}
         status = record.get('status')
-        if status == 'not_harmonizable':
+        # Private projects are harmonized, but this report is the public
+        # corpus's, and it names projects. Before private projects were
+        # harmonized their record said not_harmonizable.
+        if status == 'not_harmonizable' or record.get('reviewable') is False:
             not_harmonizable += 1
             continue
         if status != 'ok':

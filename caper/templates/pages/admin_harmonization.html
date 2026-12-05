@@ -43,11 +43,12 @@
         <h1 style="padding-top: 50px">Metadata Harmonization</h1>
         <p class="text-muted" style="max-width:80ch">
             What the deterministic stages (identifier lookup, column reads, exact names and
-            synonyms) resolved for each harmonizable project: public or public-unlisted, current
+            synonyms) resolved for each reviewable project: public or public-unlisted, current
             versions only. Read from what the feature index recorded when it last indexed each
             project; nothing is recomputed on this page. {{ samples }} samples in
             {{ projects|length }} projects; {{ not_harmonizable }} indexed projects are private
-            and not harmonized.
+            and not counted here (their samples are harmonized for their members' searches,
+            but never reviewed).
         </p>
 
         {% if failed %}

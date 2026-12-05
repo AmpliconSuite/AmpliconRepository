@@ -778,15 +778,23 @@ backend identity and model are recorded on each answer.
 
 ## 13 · Visibility
 
-- **Harmonizable** means `public` or `hidden_public`, `current`, not soft-deleted,
-  not a version tombstone (D3).
-- A **private** project is never sent to the curator, never contributes to
-  harmonized search, facets or statistics, and has no review interface.
-- **Becoming private:** its harmonized values leave search, facets, statistics
-  and API output at the same time its rows' visibility changes. Its stored human
-  decisions are retained, inert, so that becoming public again restores them.
+- **Harmonized** means every indexed project: `current`, not soft-deleted,
+  not a version tombstone (D3), whatever its visibility. Its values sit on its
+  index rows, which every reader filters by access, so a private project's
+  members can search their own samples by cancer type and the rest; nobody
+  else sees them. (Changed 2026-12-05: until then private projects were not
+  harmonized, which left their members no cancer-type search once the
+  free-text boxes were removed from the search form.)
+- **Reviewable** means `public` or `hidden_public`. A **private** project is
+  never sent to the curator, contributes nothing to public facets, picker
+  counts or statistics, and has no review groups, seen set or review
+  interface. Human decisions recorded for its lineage still apply to its
+  values.
+- **Becoming private:** its review groups go, and its values leave every
+  non-member's search, facets, statistics and API output, at the same time
+  its rows' visibility changes. Its stored human decisions are retained.
   No curator call is made for it while private.
-- **Becoming harmonizable** enqueues it (§12).
+- **Becoming reviewable** enqueues it (§12).
 - **hidden_public** keeps its existing meaning: harmonized fields on its rows
   are visible exactly where its rows already are, and nowhere else. Its counts go
   into the statistics bucket it already goes into today.
@@ -955,7 +963,7 @@ Required properties, for projects with thousands of samples:
   `reply_to()`. A send failure is logged and retried by the worker; it never
   blocks harmonization (I5).
 - **Private projects are never emailed about** (I2), since they are never
-  harmonized.
+  reviewed.
 
 ---
 
@@ -964,7 +972,7 @@ Required properties, for projects with thousands of samples:
 | # | Must hold |
 | --- | --- |
 | I1 | Raw metadata is never modified by harmonization. Every current reader of `extra_metadata_from_csv`, `Cancer_type`, `Sample_type`, `Tissue_of_origin` and `Sample_metadata_JSON` sees what it sees today. |
-| I2 | Nothing from a private project is sent to the curator or appears in harmonized search, facets, statistics or API output. |
+| I2 | Nothing from a private project is sent to the curator or appears in review, statistics, public facets or picker counts, or in any non-member's harmonized search or API output. |
 | I3 | The curator never overwrites a `human` value. |
 | I4 | Every stored harmonized value has a §7 record, and every vocabulary value exists in the release recorded on it or, for an extension node (§5.8), in the rule-set version recorded on it. |
 | I5 | Harmonization failure never fails an upload, a reindex, a page or an API call. |
@@ -997,9 +1005,10 @@ Against a snapshot of the public corpus equivalent to §2:
    queued.
 7. TCGA samples with `days_to_death` get `overall_survival.event: true`; those
    with only follow-up get `false`; cell lines get `not_applicable`.
-8. Making a project private removes its harmonized values from search, facets,
-   statistics and API output, and a curator stub records no request containing
-   its data before or after.
+8. Making a project private removes its harmonized values from non-members'
+   search, facets and API output and from statistics, removes its review
+   groups, and a curator stub records no request containing its data before or
+   after. Its members still find its samples by harmonized filters.
 9. A human correction on a group survives re-aggregation of the project when
    the group's evidence is unchanged, and a curator re-run does not alter it.
 10. The deterministic stages alone (§8, 2–3) report, per field, how many

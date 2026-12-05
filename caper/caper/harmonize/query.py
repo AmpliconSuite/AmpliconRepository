@@ -390,7 +390,7 @@ def table_cells(flat):
     """``(sample type, cancer type, tissue)`` in words for a results-table row, None where unknown.
 
     From a row's flat harmonized values; all None for a row without them (a
-    private project, or the scan path), which the table then shows as the
+    failed harmonization, or the scan path), which the table then shows as the
     uploader wrote it.
     """
     if not flat:
@@ -531,9 +531,10 @@ def picker_counts():
     """``{'oncotree': {code: samples}, 'grouping': {name: samples}}`` over public samples.
 
     A node counts every sample under it, as filtering on it returns them.
-    Public samples only, and that is every sample with a standardized value:
-    private projects are not harmonized. Empty when the index cannot be read,
-    so the picker still answers, without counts.
+    Public samples only, for everyone: one cache entry serves every visitor,
+    so it cannot hold a count that a member's private project adds. Empty when
+    the index cannot be read, so the picker still answers, without counts.
+    Indexing a project drops the cached counts (``forget_picker_counts``).
     """
     from django.core.cache import cache
 
@@ -560,6 +561,20 @@ def picker_counts():
                 counts[param][value] = counts[param].get(value, 0) + combo['samples']
     cache.set(_PICKER_COUNTS_KEY, counts, PICKER_COUNTS_TTL)
     return counts
+
+
+def forget_picker_counts():
+    """Drop the cached counts; the next picker request recounts. Never raises.
+
+    The indexer calls this after it writes or removes a project's rows, so a
+    new upload's types are counted at once rather than within the hour.
+    """
+    from django.core.cache import cache
+
+    try:
+        cache.delete(_PICKER_COUNTS_KEY)
+    except Exception:
+        logger.exception('Cancer-type picker counts could not be dropped')
 
 
 def suggest_cancer_types(text, counts=None):

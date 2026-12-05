@@ -1068,8 +1068,8 @@ class ProjectSampleDetailView(APIView):
 
         # The sample's harmonized values with their provenance, on each of its
         # rows. Read from the sample index, which holds them for the current
-        # version of a public or hidden project only: an older version's id, or
-        # a private project, gets None.
+        # version of a project only: an older version's id gets None. Access
+        # was checked above.
         records = api_features.harmonized_records(set(keys))
         for row, key in zip(samples, keys):
             row['harmonized'] = records.get(key)
@@ -1588,8 +1588,8 @@ _SHARED_FEATURE_FILTERS = [
 ] + [
     # Harmonized sample metadata: values resolved against OncoTree and closed
     # vocabularies from whatever the submitter's sheet said, for public and
-    # hidden projects. A row of a project that is not harmonized matches none
-    # of these. Several values of one are an OR (repeat it, or join with
+    # hidden projects, and for private ones to their members. A row whose
+    # harmonization failed matches none of these. Several values of one are an OR (repeat it, or join with
     # commas); a value outside the vocabulary is a 400 naming the valid ones.
     OpenApiParameter(name, typ, OpenApiParameter.QUERY, required=False, description=text)
     for name, typ, text in (

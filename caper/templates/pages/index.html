@@ -1919,9 +1919,15 @@
                            value="metadata_sample_name" data-placeholder="Find a sample by name">
                     <label for="home-scope-metadata_sample_name">Samples</label>
 
-                    <input class="home-scope-option" type="radio" name="scope" id="home-scope-metadata_cancer_tissue"
-                           value="metadata_cancer_tissue" data-placeholder="Find a cancer type or tissue of origin">
-                    <label for="home-scope-metadata_cancer_tissue">Cancer type</label>
+                    {% comment %}
+                    Posted as cancer_type_text, the search page's picker text: it is
+                    read against OncoTree, so "glioblastoma" searches that type and
+                    everything under it, and a word naming several types ("sarcoma")
+                    lists them on the results page to pick from, or search all.
+                    {% endcomment %}
+                    <input class="home-scope-option" type="radio" name="scope" id="home-scope-cancer_type_text"
+                           value="cancer_type_text" data-placeholder="Find a cancer type, e.g. glioblastoma, lung or sarcoma">
+                    <label for="home-scope-cancer_type_text">Cancer type</label>
                 </div>
                 <input type="text" id="home-query" name="genequery"
                        placeholder="Find amplified genes, e.g. MYC or MYC&amp;EGFR"
@@ -1940,7 +1946,7 @@
                         data-tip="Searches Genes for EGFR">EGFR</button>
                 <button type="button" class="home-ex" data-scope="genequery" data-query="CDK4&amp;MDM2"
                         data-tip="Searches Genes for amplicons carrying both CDK4 and MDM2">CDK4 &amp; MDM2</button>
-                <button type="button" class="home-ex" data-scope="metadata_cancer_tissue" data-query="glioblastoma"
+                <button type="button" class="home-ex" data-scope="cancer_type_text" data-query="glioblastoma"
                         data-tip="Searches Cancer type for glioblastoma">glioblastoma</button>
                 <a href="{% url 'index' %}" id="home-advanced" class="home-advanced">Advanced</a>
             </div>

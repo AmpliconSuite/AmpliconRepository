@@ -14,7 +14,8 @@ from django.contrib.auth.models import AnonymousUser
 from django.test import RequestFactory
 
 from caper import api_features
-from caper.feature_index import index_project, unindex_project
+from caper.feature_index import feature_index_handle, index_access_filter, index_project, unindex_project
+from caper.harmonize import query
 from caper.harmonize.store import decisions_handle, record_decisions, seen_handle
 
 pytestmark = pytest.mark.integration
@@ -151,12 +152,13 @@ def test_a_value_outside_the_vocabulary_is_a_400(harmonized, qs, named):
     assert named in resp.data['error']
 
 
-def test_a_private_project_has_no_harmonized_values(harmonized):
-    """Its rows carry none, so no harmonized filter reaches them, even for a member.
+def test_a_private_project_is_searched_by_its_members_only(harmonized):
+    """Its rows carry harmonized values, and the access filter keeps them to members.
 
     Called below the view: the view resolves its user from an API token only,
     so a user set on the request would be served as anonymous.
     """
+    from django.contrib.auth.models import AnonymousUser
     from django.http import QueryDict
 
     class Member:
@@ -165,14 +167,31 @@ def test_a_private_project_has_no_harmonized_values(harmonized):
         username = 'pytest-harmonized-member'
         email = 'pytest-harmonized-member@example.org'
 
-    def names(qs):
-        body = api_features.search_feature_samples(
-            QueryDict(f"project_id={harmonized['private']['_id']}&{qs}"), Member())
-        return body['results']
+    class Stranger(Member):
+        username = 'pytest-harmonized-stranger'
+        email = 'pytest-harmonized-stranger@example.org'
 
-    assert [r['sample_name'] for r in names('classification=ecDNA')] == ['pytest_hp_luad']
-    assert names('classification=ecDNA')[0]['harmonized'] is None
-    assert names('oncotree=LUAD') == []
+    def names(qs, user):
+        body = api_features.search_feature_samples(
+            QueryDict(f"project_id={harmonized['private']['_id']}&{qs}"), user)
+        return [r['sample_name'] for r in body['results']]
+
+    assert names('oncotree=LUAD', Member()) == ['pytest_hp_luad']
+    assert names('oncotree=LUNG&sex=female', Member()) == ['pytest_hp_luad']
+    assert names('oncotree=LUAD', Stranger()) == []
+    assert names('oncotree=LUAD', AnonymousUser()) == []
+
+
+def test_picker_counts_are_public_samples_only(harmonized):
+    """One cache entry serves every visitor, so a private sample must not be in it."""
+    query.forget_picker_counts()
+    counts = query.picker_counts()
+    # The fixture's public project has one LUAD sample, its private one another;
+    # the local corpus may hold more public ones.
+    public_luad = sum(1 for row in feature_index_handle.aggregate([
+        {'$match': {'$and': [index_access_filter(None), {'harmonized.cancer_type_path': 'LUAD'}]}},
+        {'$group': {'_id': '$sample_key'}}]))
+    assert counts['oncotree']['LUAD'] == public_luad
 
 
 def test_sample_results_carry_records_without_the_decider(harmonized):

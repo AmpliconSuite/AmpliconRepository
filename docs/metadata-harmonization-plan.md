@@ -125,9 +125,9 @@ resolver and writes its output onto the rows it already writes:
 index_project(project)
   rows    = feature_rows_for_project(project)
   samples = sample_documents_for_project(project)
-  h       = harmonize_for_index(project)        # never raises; {} for a non-harmonizable project
+  h       = harmonize_for_index(project)        # never raises; every project, private included
   attach h to rows and samples; upsert this chain's harmonization_groups
-  record new samples and group keys in harmonization_seen
+  record new samples and group keys in harmonization_seen   # both: reviewable (public/hidden) only
 ```
 
 Four consequences, each of which the plan has to carry:
@@ -155,10 +155,12 @@ Four consequences, each of which the plan has to carry:
    never take a project out of gene search.
 
 **Visibility comes almost for free.** A visibility change already reindexes
-the project (`project_events.project_visibility_changed`). The resolver
-returns nothing for a project that is not harmonizable (§13), so making a
-project private rewrites its rows without harmonized values in the same
-operation — I2 holds by construction, and acceptance criterion 8 tests it.
+the project (`project_events.project_visibility_changed`). Rows carry their
+project's visibility, and every reader filters by access, so making a project
+private takes its harmonized values out of everyone else's results in the same
+operation, and drops its review groups (§13) — I2 holds by construction, and
+acceptance criterion 8 tests it. (Until 2026-12-05 private projects were not
+harmonized at all.)
 Decisions are keyed by chain and live outside the project, so they survive
 the round trip and return when the project becomes public again.
 
@@ -181,8 +183,7 @@ harmonized: {
 }
 ```
 
-`harmonized` is `null` on every row of a project that is not harmonizable, or
-whose harmonization failed.
+`harmonized` is `null` on every row of a project whose harmonization failed.
 
 The full §7 records are on the **sample document** (`sample_index`) only, as
 `harmonized.records` beside the same flat fields: a feature row would carry

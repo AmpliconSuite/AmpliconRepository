@@ -597,6 +597,35 @@ def test_the_cancer_type_picker_lists_every_match_and_takes_them_all(page):
 
 
 @pytest.mark.browser
+def test_the_home_cancer_type_box_searches_standardized_types(page):
+    """
+    The home page's Cancer type scope posts the picker's text: one type named
+    exactly is searched with everything under it; a word naming several lists
+    them to pick from, and runs no search on a guess.
+    """
+    page.goto('/')
+    page.click('label[for="home-scope-cancer_type_text"]')
+    box = page.locator('#home-query')
+    assert box.get_attribute('name') == 'cancer_type_text'
+    box.fill('osteosarcoma')
+    with page.expect_navigation(timeout=120_000):
+        page.locator('#home-search-form button[type="submit"]').click()
+    notes = page.locator('#harmonized-notes').inner_text()
+    assert 'Osteosarcoma' in notes and '(OS)' in notes, notes
+    assert [i.input_value() for i in page.locator('.search-box input[name="oncotree"]').all()] == ['OS']
+
+    page.goto('/')
+    page.click('label[for="home-scope-cancer_type_text"]')
+    page.locator('#home-query').fill('sarcoma')
+    with page.expect_navigation(timeout=120_000):
+        page.locator('#home-search-form button[type="submit"]').click()
+    notes = page.locator('#harmonized-notes')
+    assert 'could mean' in notes.inner_text()
+    assert notes.locator('.cancer-pick').count() > 50
+    assert notes.locator('.cancer-pick-all').count() == 1
+
+
+@pytest.mark.browser
 def test_the_project_filter_finds_a_gene_under_another_name(page):
     """
     A name the project's rows don't hold is resolved: the hg19 rows say

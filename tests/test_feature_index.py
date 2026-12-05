@@ -674,17 +674,18 @@ def test_provenance_records_are_on_the_sample_document_only():
 
 
 @pytest.mark.parametrize('private', ['private', True])
-def test_a_private_project_is_not_harmonized(private):
-    """I2: nothing from a private project reaches a harmonized search."""
+def test_a_private_project_is_harmonized_but_not_reviewed(private):
+    """Its members search it by harmonized values; its labels never reach review."""
     rows, documents, record = _harmonized_rows(_project(private=private))
-    assert record == {'status': 'not_harmonizable'}
-    assert rows and all(row['harmonized'] is None for row in rows)
-    assert documents and all(doc['harmonized'] is None for doc in documents)
+    assert record['status'] == 'ok' and record['reviewable'] is False
+    assert record['groups'] == 0
+    assert rows and all(row['harmonized'] is not None for row in rows)
+    assert documents and all(doc['harmonized'] is not None for doc in documents)
 
 
 def test_hidden_public_is_harmonized():
     rows, _, record = _harmonized_rows(_project(private='hidden_public'))
-    assert record['status'] == 'ok'
+    assert record['status'] == 'ok' and record['reviewable'] is True
     assert all(row['harmonized'] is not None for row in rows)
 
 
@@ -704,8 +705,8 @@ def test_a_harmonization_failure_leaves_the_rows_without_values(monkeypatch):
     assert len(rows) == 3 and all(row['harmonized'] is None for row in rows)
 
 
-def test_digest_changes_with_the_rule_set_for_a_harmonized_project_only(monkeypatch):
-    """A rule change makes every harmonized project stale, because it is; a private one is not."""
+def test_digest_changes_with_the_rule_set_for_every_project(monkeypatch):
+    """A rule change makes every project stale, private ones too: all are harmonized."""
     import caper.harmonize.rules as rules_module
 
     public, private = _project(), _project(private='private')
@@ -716,7 +717,7 @@ def test_digest_changes_with_the_rule_set_for_a_harmonized_project_only(monkeypa
 
     monkeypatch.setattr(rules_module, 'seed_rules', lambda: Edited())
     assert project_digest(public) != before[0]
-    assert project_digest(private) == before[1]
+    assert project_digest(private) != before[1]
 
 
 def test_digest_changes_with_the_resolver_version(monkeypatch):

@@ -4,11 +4,13 @@ Pure, like ``resolve``: a project document and a resolver in, plain data out.
 ``feature_index`` writes the result; ``store`` keeps the group registry and the
 seen set.
 
-A project is harmonized only if it is harmonizable: public or hidden_public.
-The indexer reaches only current, not-deleted versions, which is the rest of
-the definition. For any other project this returns nothing, so its rows carry
-``harmonized: None`` and a project made private loses its values in the same
-reindex that changes its rows' visibility.
+Every project the indexer reaches (current, not-deleted versions) is
+harmonized, private ones included: the values sit on index rows, which every
+reader filters by access, so a private project's members can search their own
+samples by them. Only a reviewable project (public or hidden_public) has review
+groups and a seen set, the reviewers' material; a project made private loses its
+groups in the same reindex that changes its rows' visibility, and keeps its
+values.
 
 Samples are read the way the read API presents them, since that is what the
 public baseline measured: per sample name, the sheet's columns from the first
@@ -28,7 +30,7 @@ from ..visibility import normalize_visibility_field
 from .evidence import FIELDS as EVIDENCE_FIELDS, ROW_FIELD_COLUMNS, extract, sample_columns
 from .vocab import ASSAY_PARTS
 
-HARMONIZABLE_VISIBILITY = ('public', 'hidden_public')
+REVIEWABLE_VISIBILITY = ('public', 'hidden_public')
 
 # Per-row fields the evidence reads, besides the sheet columns. Stored
 # documents spell keys with spaces or underscores; both are read.
@@ -42,8 +44,13 @@ HUMAN_RANK = 4
 Harmonized = namedtuple('Harmonized', 'samples groups coverage')
 
 
-def harmonizable(project):
-    return normalize_visibility_field(project.get('private')) in HARMONIZABLE_VISIBILITY
+def reviewable(project):
+    """Whether a project's samples go to review: public or hidden_public.
+
+    Private projects are harmonized too, but their labels never enter the
+    review groups, which reviewers (and, later, the curator) read across projects.
+    """
+    return normalize_visibility_field(project.get('private')) in REVIEWABLE_VISIBILITY
 
 
 def chain_of(project):
@@ -178,7 +185,7 @@ def coverage_outcome(record):
 
 
 def harmonize_project(project, resolver, decisions=None):
-    """Harmonized values, review groups and coverage for one harmonizable project.
+    """Harmonized values, review groups and coverage for one project.
 
     *decisions* is ``store.current_decisions`` for the project's lineage:
     ``{sample name: {field: decision}}``. A decision changes its sample's value,

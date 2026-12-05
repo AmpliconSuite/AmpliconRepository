@@ -1255,7 +1255,6 @@
                 {% for f in harmonized_note.filters %}{% if f.more %}
                 <details class="gene-note-more"><summary>The other {{ f.more|length }} types</summary>{{ f.more|join:"; " }}</details>
                 {% endif %}{% endfor %}
-                <span class="gene-note-id">Private projects have no standardized values and are not searched by these.</span>
             </div>
             {% endif %}
         </div>

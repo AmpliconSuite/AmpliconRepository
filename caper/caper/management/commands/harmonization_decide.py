@@ -77,8 +77,8 @@ class Command(BaseCommand):
         project = collection_handle_primary.find_one(query, feature_index.INDEX_SOURCE_PROJECTION)
         if project is None:
             raise CommandError(f'{project_id} is not an indexable project')
-        if not indexing.harmonizable(project):
-            raise CommandError(f"{project.get('project_name')!r} is not harmonized (not public or hidden)")
+        if not indexing.reviewable(project):
+            raise CommandError(f"{project.get('project_name')!r} is not reviewed (not public or hidden)")
         user = self._decider(project, options['decided_by'])
 
         field = options['field']

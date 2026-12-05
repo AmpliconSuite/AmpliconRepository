@@ -1017,7 +1017,7 @@ def harmonized_records(sample_keys):
 
     The records are the provenance of each harmonized value (source,
     confidence, the evidence it was read from), which feature rows do not
-    carry. A sample of a project that is not harmonized has none, and is
+    carry. A sample whose project's harmonization failed has none, and is
     absent from the result.
     """
     if not sample_keys:

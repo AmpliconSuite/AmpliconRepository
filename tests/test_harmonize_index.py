@@ -102,24 +102,43 @@ def test_indexing_writes_values_groups_and_seen_entries(indexed):
         assert project['_id'] not in drift[key], key
 
 
-def test_going_private_removes_values_and_groups_and_keeps_the_seen_set(indexed):
+def test_going_private_keeps_values_drops_groups_and_keeps_the_seen_set(indexed):
     """Acceptance 8, first half: in the same reindex that moves the rows' visibility."""
     project = indexed(_project('pytest harmonize B', {'pytest_h_b1': 'Lung'}))
     seen_before = seen_handle.count_documents({'version_chain_id': project['version_chain_id']})
     assert seen_before
+    assert groups_handle.count_documents({'project_id': project['_id']})
 
     index_project(dict(project, private='private'))
 
     rows = _rows(project)
-    assert rows and all(row['visibility'] == 'private' and row['harmonized'] is None for row in rows)
-    assert sample_index_handle.find_one({'project_id': project['_id']})['harmonized'] is None
+    assert rows and all(row['visibility'] == 'private' and row['harmonized']['cancer_type'] == 'LUNG'
+                        for row in rows)
+    assert sample_index_handle.find_one({'project_id': project['_id']})['harmonized']['cancer_type'] == 'LUNG'
     assert groups_handle.count_documents({'project_id': project['_id']}) == 0
     assert seen_handle.count_documents({'version_chain_id': project['version_chain_id']}) == seen_before
-    assert manifest_handle.find_one({'project_id': project['_id']})['harmonization'] == {
-        'status': 'not_harmonizable'}
+    record = manifest_handle.find_one({'project_id': project['_id']})['harmonization']
+    assert record['status'] == 'ok' and record['reviewable'] is False and record['groups'] == 0
 
     index_project(project)
     assert all(row['harmonized']['cancer_type'] == 'LUNG' for row in _rows(project))
+    assert groups_handle.count_documents({'project_id': project['_id']})
+
+
+def test_a_private_project_adds_nothing_to_the_seen_set(indexed):
+    project = indexed(_project('pytest harmonize P', {'pytest_h_p1': 'Lung'}, private='private'))
+    assert seen_handle.count_documents({'version_chain_id': project['version_chain_id']}) == 0
+    assert groups_handle.count_documents({'project_id': project['_id']}) == 0
+    assert all(row['harmonized']['cancer_type'] == 'LUNG' for row in _rows(project))
+
+
+def test_indexing_drops_the_cached_picker_counts(indexed):
+    from django.core.cache import cache
+    from caper.harmonize import query
+
+    cache.set(query._PICKER_COUNTS_KEY, {'oncotree': {'LUNG': -1}, 'grouping': {}}, 60)
+    indexed(_project('pytest harmonize C', {'pytest_h_c1': 'Lung'}))
+    assert cache.get(query._PICKER_COUNTS_KEY) is None
 
 
 def test_a_new_version_records_only_what_is_new_to_the_lineage(indexed):
