@@ -1221,6 +1221,41 @@
     <!-- Results (Right) -->
 {% if not landing %}
     <div class="results-container" >
+        {% if harmonized_note.filters or harmonized_note.typed or harmonized_note.error %}
+        {# The standardized filters, in words; views._harmonized_search_request. #}
+        <div class="gene-notes" id="harmonized-notes">
+            {% if harmonized_note.error %}
+            <div class="gene-note gene-note-ambiguous">{{ harmonized_note.error }}</div>
+            {% endif %}
+            {% with typed=harmonized_note.typed %}{% if typed %}
+            {% if typed.entry %}
+            <div class="gene-note"><b>{{ typed.text }}</b> &rarr; <b>{{ typed.entry.text }}</b>
+                <span class="gene-note-id">{{ typed.entry.detail }}</span></div>
+            {% else %}
+            <div class="gene-note gene-note-ambiguous">
+                {% if harmonized_note.candidates %}
+                <div><b>{{ typed.text }}</b> could mean several cancer types. Pick one:</div>
+                <div class="gene-pick-list">
+                    {% for c in harmonized_note.candidates %}
+                    <button type="button" class="cancer-pick" data-param="{{ c.param }}" data-value="{{ c.value }}">
+                        <b>{{ c.name }}</b> <span class="gene-note-id">{{ c.value }} &middot; {{ c.detail }}</span>
+                    </button>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <b>{{ typed.text }}</b> is not a cancer type in OncoTree or in the site's list of names for one.
+                {% endif %}
+            </div>
+            {% endif %}
+            {% endif %}{% endwith %}
+            {% if harmonized_note.filters and not harmonized_note.error %}
+            <div class="gene-note">Standardized metadata:
+                {% for f in harmonized_note.filters %}<b>{{ f.label }}</b> {{ f.text }}{% if not forloop.last %}; {% endif %}{% endfor %}.
+                <span class="gene-note-id">Private projects have no standardized values and are not searched by these.</span>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
         {% if gene_notes %}
         {# What each gene term was taken to mean; see gene_ids.gene_resolution_notes. #}
         <div class="gene-notes" id="gene-notes">
@@ -1476,8 +1511,8 @@
     .gene-note-withdrawn { color: #8a4b00; font-size: 0.9em; margin-left: 4px; }
     .gene-note-missing { color: #8a4b00; font-size: 0.9em; margin-top: 2px; }
     .gene-pick-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-    .gene-pick { border: 1px solid #9fb3c8; background: #fff; border-radius: 4px; padding: 2px 8px; cursor: pointer; text-align: left; }
-    .gene-pick:hover, .gene-pick:focus { background: #e8f0fb; }
+    .gene-pick, .cancer-pick { border: 1px solid #9fb3c8; background: #fff; border-radius: 4px; padding: 2px 8px; cursor: pointer; text-align: left; }
+    .gene-pick:hover, .gene-pick:focus, .cancer-pick:hover, .cancer-pick:focus { background: #e8f0fb; }
 </style>
 <script>
 // A pick replaces the gene chip it answers and searches again.  The chips are
@@ -1491,6 +1526,22 @@ document.querySelectorAll('.gene-pick').forEach(function (button) {
         form.querySelectorAll('input[name="gene"]').forEach(function (chip) {
             if (chip.value.trim().toUpperCase() === term) { chip.value = symbol; }
         });
+        form.submit();
+    });
+});
+// A cancer-type pick is added as the type the picker would have added, in
+// place of the text that was ambiguous.
+document.querySelectorAll('.cancer-pick').forEach(function (button) {
+    button.addEventListener('click', function () {
+        var form = document.querySelector('.search-box form#searchForm');
+        if (!form) { return; }
+        var typed = form.querySelector('input[name="cancer_type_text"]');
+        if (typed) { typed.value = ''; }
+        var chosen = document.createElement('input');
+        chosen.type = 'hidden';
+        chosen.name = button.dataset.param;
+        chosen.value = button.dataset.value;
+        form.appendChild(chosen);
         form.submit();
     });
 });

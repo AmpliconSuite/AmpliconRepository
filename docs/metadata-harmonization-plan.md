@@ -327,13 +327,27 @@ In this order, because each is cheaper to test than the next:
    path must not silently ignore them. If the index is unusable, a search that
    asked for a harmonized filter says so rather than returning unfiltered
    results.
+
+   **Built 2026-12-05:** a Standardized Metadata section in the search form
+   (header modal and results panel) posts the API's parameter names, parsed by
+   `harmonize/query.py`; its options are built from the enumerations by a
+   template tag. The cancer-type picker (`/api/cancer-type-suggest/`, in
+   memory) matches codes, names, the rule set's synonyms and legacy labels,
+   and the groupings; text not picked is searched only when it names one type
+   exactly, and otherwise the page lists the choices. `perform_search` sends a
+   harmonized search to the index and raises `HarmonizedSearchUnavailable`
+   when the index cannot serve it. `tests/test_search_harmonized.py` checks the
+   page against the API filter by filter.
 3. **Site statistics** (`site_stats.py`): the harmonized cancer-type chart at a
    chosen OncoTree level with a "Not harmonized" slice. The existing raw chart
    stays until the harmonized one is accepted.
 4. **Sample and project pages, TSV**: values with source and confidence beside
    the raw metadata; the coverage summary; prefixed columns in
    `project_metadata_download`.
-5. **`llms.txt` and the OpenAPI description** of the new fields.
+5. **`llms.txt` and the OpenAPI description** of the new fields, and the
+   user documentation (`AmpliconRepository-docs`: search and API pages) for
+   the filters, facets and per-sample records. Done last, once the shapes
+   above have stopped moving (Jens, 2026-12-05).
 
 **Done when:** acceptance 2, 3 and 8 pass against the API on dev; search UI
 and API return the same samples for the same harmonized filter on dev; the

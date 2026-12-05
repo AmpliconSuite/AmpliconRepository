@@ -524,6 +524,42 @@ def test_the_advanced_search_takes_genes_as_chips(page):
 
 
 @pytest.mark.browser
+def test_the_advanced_search_picks_cancer_types_as_chips(page):
+    """
+    A cancer type picked from the Standardized Metadata list becomes a chip
+    posted as its OncoTree code; the results page says what was searched and
+    carries the chip and the other choices back. Whether any sample matches
+    depends on the local index, so only the round trip is checked.
+    """
+    page.goto('/')
+    page.click('#home-advanced')
+    modal = page.locator('#searchModal')
+    modal.locator('button[data-target="#modal-harmonizedCollapse"]').click()
+    box = modal.locator('.cancer-chip-input')
+    box.wait_for(state='visible', timeout=5_000)
+    box.type('lung adeno', delay=20)
+    entry = page.locator('.gene-ac-list:not([hidden]) .gene-ac-item').first
+    entry.wait_for(timeout=10_000)
+    assert 'LUAD' in entry.inner_text()
+    entry.dispatch_event('mousedown')
+    assert [c.get_attribute('data-value') for c in modal.locator('.cancer-chip').all()] == ['LUAD']
+    assert box.input_value() == ''
+    modal.locator('select[name="sex"]').select_option('female')
+    with page.expect_navigation(timeout=120_000):
+        modal.locator('button[type="submit"]').click()
+    panel = page.locator('.search-box')
+    assert [i.input_value() for i in panel.locator('input[name="oncotree"]').all()] == ['LUAD']
+    assert panel.locator('select[name="sex"]').input_value() == 'female'
+    # The filters in words, or, where this server's index cannot serve them,
+    # the refusal: never results the filters were left out of.
+    notes = page.locator('#harmonized-notes').inner_text()
+    assert ('Lung Adenocarcinoma (LUAD) and every type under it' in notes
+            or 'not available right now' in notes), notes
+    panel.locator('.cancer-chip-remove').click()
+    assert panel.locator('input[name="oncotree"]').count() == 0
+
+
+@pytest.mark.browser
 def test_the_project_filter_finds_a_gene_under_another_name(page):
     """
     A name the project's rows don't hold is resolved: the hg19 rows say
