@@ -312,6 +312,15 @@ In this order, because each is cheaper to test than the next:
    their meaning. `test_facet_values_are_all_filterable` must walk the new
    facets too — the facets-versus-filter break has reached prod before, through a facet
    the test did not walk.
+
+   **Built 2026-12-05:** `harmonize/query.py` parses and checks the filters and
+   turns them into clauses, and counts the facets in one pass. The search page
+   will read the same module. `/features/samples/` results and the one-sample
+   endpoint carry the records (`decision.decided_by` removed), and search and
+   facets responses carry `vocabulary`. The project-wide sample list does not
+   carry records: they average 4.6 KB per sample on prod and would repeat on
+   every row (HMF has 9,090 rows). `tests/test_api_harmonized.py` walks every
+   harmonized facet against its filter.
 2. **Search UI** (`/search_results/`): the same filters, plus a node picker
    that shows what typed text resolved to (§15.1). Harmonized filters are
    served **by the feature-index path only**, which §15.1 permits; the pandas
