@@ -1234,11 +1234,12 @@
             {% else %}
             <div class="gene-note gene-note-ambiguous">
                 {% if harmonized_note.candidates %}
-                <div><b>{{ typed.text }}</b> could mean several cancer types. Pick one:</div>
-                <div class="gene-pick-list">
+                <div><b>{{ typed.text }}</b> could mean {{ harmonized_note.candidates|length }} cancer types. Pick one, or
+                    <button type="button" class="cancer-pick-all">search all {{ harmonized_note.candidates|length }}</button>:</div>
+                <div class="gene-pick-list cancer-pick-list">
                     {% for c in harmonized_note.candidates %}
                     <button type="button" class="cancer-pick" data-param="{{ c.param }}" data-value="{{ c.value }}">
-                        <b>{{ c.name }}</b> <span class="gene-note-id">{{ c.value }} &middot; {{ c.detail }}</span>
+                        <b>{{ c.name }}</b> <span class="gene-note-id">{{ c.value }} &middot; {{ c.detail }}{% if c.count is not None %} &middot; {{ c.count }} sample{{ c.count|pluralize }}{% endif %}</span>
                     </button>
                     {% endfor %}
                 </div>
@@ -1251,6 +1252,9 @@
             {% if harmonized_note.filters and not harmonized_note.error %}
             <div class="gene-note">Standardized metadata:
                 {% for f in harmonized_note.filters %}<b>{{ f.label }}</b> {{ f.text }}{% if not forloop.last %}; {% endif %}{% endfor %}.
+                {% for f in harmonized_note.filters %}{% if f.more %}
+                <details class="gene-note-more"><summary>The other {{ f.more|length }} types</summary>{{ f.more|join:"; " }}</details>
+                {% endif %}{% endfor %}
                 <span class="gene-note-id">Private projects have no standardized values and are not searched by these.</span>
             </div>
             {% endif %}
@@ -1368,6 +1372,7 @@
                     <button id="download-public-selected" class="btn btn-sm btn-primary" disabled>Download Selected Samples</button>
                     <span id="public-selected-count" class="selected-count">0 amplifications selected (0 samples)</span>
                 </div>
+                <div class="gs-raw-key">Sample type, cancer type and tissue are standardized (OncoTree); <span class="gs-raw">grey text</span> is as the project recorded it, with no standardized value.</div>
 
                 <div class="gs-table-wrap">
                 <div class="gs-table-placeholder" aria-hidden="true"><span class="loading-spinner"></span>Loading samples&hellip;</div>
@@ -1383,7 +1388,7 @@
                             <th>Classification</th>
                             <th>Sample Type</th>
                             <th>Cancer Type</th>
-                            <th>Tissue of Origin</th>
+                            <th>Tissue</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -1400,9 +1405,9 @@
                             <td><code>{{ sample.Feature_ID }}</code></td>
                             <td>{{ sample.All_genes|join:", " }}</td>
                             <td>{{ sample.Classification}}</td>
-                            <td>{{ sample.Sample_type}}</td>
-                            <td>{{ sample.Cancer_type}}</td>
-                            <td>{{ sample.Tissue_of_origin}}</td>
+                            <td>{% if sample.Sample_type_std %}{{ sample.Sample_type_std }}{% else %}<span class="gs-raw">{{ sample.Sample_type }}</span>{% endif %}</td>
+                            <td>{% if sample.Cancer_type_std %}{{ sample.Cancer_type_std }}{% else %}<span class="gs-raw">{{ sample.Cancer_type }}</span>{% endif %}</td>
+                            <td>{% if sample.Tissue_std %}{{ sample.Tissue_std }}{% else %}<span class="gs-raw">{{ sample.Tissue_of_origin }}</span>{% endif %}</td>
                         </tr>
                         {% endfor %}
                         {% endspaceless %}
@@ -1452,6 +1457,7 @@
                     <button id="download-private-selected" class="btn btn-sm btn-primary" disabled>Download Selected Samples</button>
                     <span id="private-selected-count" class="selected-count">0 amplifications selected (0 samples)</span>
                 </div>
+                <div class="gs-raw-key">Sample type, cancer type and tissue are standardized (OncoTree); <span class="gs-raw">grey text</span> is as the project recorded it, with no standardized value.</div>
 
                 <div class="gs-table-wrap">
                 <div class="gs-table-placeholder" aria-hidden="true"><span class="loading-spinner"></span>Loading samples&hellip;</div>
@@ -1467,7 +1473,7 @@
                             <th>Classification</th>
                             <th>Sample Type</th>
                             <th>Cancer Type</th>
-                            <th>Tissue of Origin</th>
+                            <th>Tissue</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -1484,9 +1490,9 @@
                             <td><code>{{ sample.Feature_ID }}</code></td>
                             <td>{{ sample.All_genes|join:", " }}</td>
                             <td>{{ sample.Classification}}</td>
-                            <td>{{ sample.Sample_type}}</td>
-                            <td>{{ sample.Cancer_type}}</td>
-                            <td>{{ sample.Tissue_of_origin}}</td>
+                            <td>{% if sample.Sample_type_std %}{{ sample.Sample_type_std }}{% else %}<span class="gs-raw">{{ sample.Sample_type }}</span>{% endif %}</td>
+                            <td>{% if sample.Cancer_type_std %}{{ sample.Cancer_type_std }}{% else %}<span class="gs-raw">{{ sample.Cancer_type }}</span>{% endif %}</td>
+                            <td>{% if sample.Tissue_std %}{{ sample.Tissue_std }}{% else %}<span class="gs-raw">{{ sample.Tissue_of_origin }}</span>{% endif %}</td>
                         </tr>
                         {% endfor %}
                         {% endspaceless %}
@@ -1511,6 +1517,11 @@
     .gene-note-withdrawn { color: #8a4b00; font-size: 0.9em; margin-left: 4px; }
     .gene-note-missing { color: #8a4b00; font-size: 0.9em; margin-top: 2px; }
     .gene-pick-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .cancer-pick-list { max-height: 16em; overflow-y: auto; }
+    .gs-raw { color: #777; font-style: italic; }
+    .gs-raw-key { font-size: 0.8rem; color: #555; margin: 4px 0; }
+    .cancer-pick-all { border: 0; background: none; padding: 0; color: #2b5c94; text-decoration: underline; cursor: pointer; }
+    .gene-note-more summary { cursor: pointer; font-size: 0.9em; }
     .gene-pick, .cancer-pick { border: 1px solid #9fb3c8; background: #fff; border-radius: 4px; padding: 2px 8px; cursor: pointer; text-align: left; }
     .gene-pick:hover, .gene-pick:focus, .cancer-pick:hover, .cancer-pick:focus { background: #e8f0fb; }
 </style>
@@ -1530,19 +1541,27 @@ document.querySelectorAll('.gene-pick').forEach(function (button) {
     });
 });
 // A cancer-type pick is added as the type the picker would have added, in
-// place of the text that was ambiguous.
-document.querySelectorAll('.cancer-pick').forEach(function (button) {
-    button.addEventListener('click', function () {
-        var form = document.querySelector('.search-box form#searchForm');
-        if (!form) { return; }
-        var typed = form.querySelector('input[name="cancer_type_text"]');
-        if (typed) { typed.value = ''; }
+// place of the text that was ambiguous; "search all" adds every one listed.
+function searchCancerTypes(buttons) {
+    var form = document.querySelector('.search-box form#searchForm');
+    if (!form) { return; }
+    var typed = form.querySelector('input[name="cancer_type_text"]');
+    if (typed) { typed.value = ''; }
+    buttons.forEach(function (button) {
         var chosen = document.createElement('input');
         chosen.type = 'hidden';
         chosen.name = button.dataset.param;
         chosen.value = button.dataset.value;
         form.appendChild(chosen);
-        form.submit();
+    });
+    form.submit();
+}
+document.querySelectorAll('.cancer-pick').forEach(function (button) {
+    button.addEventListener('click', function () { searchCancerTypes([button]); });
+});
+document.querySelectorAll('.cancer-pick-all').forEach(function (button) {
+    button.addEventListener('click', function () {
+        searchCancerTypes(Array.prototype.slice.call(document.querySelectorAll('.cancer-pick')));
     });
 });
 </script>

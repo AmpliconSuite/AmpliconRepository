@@ -7774,10 +7774,11 @@ def gene_suggest(request):
 
 
 def cancer_type_suggest(request):
-    """The search form's cancer-type picker: ``GET ?q=`` -> OncoTree nodes and groupings.
+    """The search form's cancer-type picker: ``GET ?q=`` -> every matching OncoTree node and grouping.
 
-    From the vocabulary held in memory (harmonize.query.suggest_cancer_types):
-    no database query, and nothing private, like gene_suggest.
+    From the vocabulary held in memory (harmonize.query.suggest_cancer_types),
+    each with its public samples from a count kept for an hour
+    (harmonize.query.picker_counts): nothing private, like gene_suggest.
     """
     query = request.GET.get('q', '')[:64]
     return JsonResponse({'query': query,

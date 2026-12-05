@@ -538,11 +538,16 @@ def test_the_advanced_search_picks_cancer_types_as_chips(page):
     box = modal.locator('.cancer-chip-input')
     box.wait_for(state='visible', timeout=5_000)
     box.type('lung adeno', delay=20)
-    entry = page.locator('.gene-ac-list:not([hidden]) .gene-ac-item').first
+    entry = page.locator('.gene-ac-list:not([hidden]) .gene-ac-item:not(.gene-ac-all)').first
     entry.wait_for(timeout=10_000)
     assert 'LUAD' in entry.inner_text()
     entry.dispatch_event('mousedown')
     assert [c.get_attribute('data-value') for c in modal.locator('.cancer-chip').all()] == ['LUAD']
+    # The list stays open, the pick ticked, so another can be added; leaving
+    # the box drops the text the pick was found with.
+    assert page.locator('.gene-ac-list:not([hidden])').count() == 1
+    assert '\u2713' in entry.inner_text()
+    modal.locator('select[name="sex"]').focus()
     assert box.input_value() == ''
     modal.locator('select[name="sex"]').select_option('female')
     with page.expect_navigation(timeout=120_000):
@@ -553,10 +558,42 @@ def test_the_advanced_search_picks_cancer_types_as_chips(page):
     # The filters in words, or, where this server's index cannot serve them,
     # the refusal: never results the filters were left out of.
     notes = page.locator('#harmonized-notes').inner_text()
-    assert ('Lung Adenocarcinoma (LUAD) and every type under it' in notes
+    assert ('Lung Adenocarcinoma (LUAD), with every type under it' in notes
             or 'not available right now' in notes), notes
     panel.locator('.cancer-chip-remove').click()
     assert panel.locator('input[name="oncotree"]').count() == 0
+
+
+@pytest.mark.browser
+def test_the_cancer_type_picker_lists_every_match_and_takes_them_all(page):
+    """
+    "sarcoma" matches 86 OncoTree types. Every one is in the list, which
+    scrolls; its first entry adds them all and, once they are all in, takes
+    them all out again; ticking one twice removes it.
+    """
+    page.goto('/')
+    page.click('#home-advanced')
+    modal = page.locator('#searchModal')
+    modal.locator('button[data-target="#modal-harmonizedCollapse"]').click()
+    box = modal.locator('.cancer-chip-input')
+    box.wait_for(state='visible', timeout=5_000)
+    box.type('sarcoma', delay=20)
+    listed = page.locator('.gene-ac-list:not([hidden]) .gene-ac-item:not(.gene-ac-all)')
+    listed.first.wait_for(timeout=10_000)
+    names = listed.all_inner_texts()
+    assert len(names) > 50
+    assert any('Osteosarcoma' in name for name in names)
+    first = listed.first
+    first.dispatch_event('mousedown')
+    first.dispatch_event('mousedown')
+    assert modal.locator('.cancer-chip').count() == 0
+    every = page.locator('.gene-ac-list:not([hidden]) .gene-ac-all')
+    assert every.inner_text().startswith(f'Add all {len(names)}')
+    every.dispatch_event('mousedown')
+    assert modal.locator('.cancer-chip').count() == len(names)
+    assert page.locator('.gene-ac-list:not([hidden]) .gene-ac-all').inner_text().startswith('Remove all')
+    page.locator('.gene-ac-list:not([hidden]) .gene-ac-all').dispatch_event('mousedown')
+    assert modal.locator('.cancer-chip').count() == 0
 
 
 @pytest.mark.browser

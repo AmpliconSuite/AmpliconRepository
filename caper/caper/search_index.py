@@ -325,14 +325,33 @@ def build_index_query(genequery=None, project_name=None, classquery=None,
 RESULT_ROW_KEYS = (
     'Sample_name', 'Feature_ID', 'Classification', 'All_genes', 'Oncogenes',
     'Sample_type', 'Cancer_type', 'Tissue_of_origin',
+    'Sample_type_std', 'Cancer_type_std', 'Tissue_std',
     'project_name', 'project_linkid', 'project_url',
 )
 
 
-def _result_row(row, project_url):
-    """One index row in the shape ``get_samples_from_features`` returns."""
+def _result_row(row, project_url, cells=None):
+    """One index row in the shape ``get_samples_from_features`` returns.
+
+    Plus the sample's standardized sample type, cancer type and tissue in words
+    (``*_std``), which the table shows in place of the uploader's text when
+    there are any. Kept apart from the uploader's keys, which the scan path
+    returns too. *cells* memoizes them per sample: a sample has one set, over
+    however many rows.
+    """
     metadata = row.get('metadata') or {}
+    key = row.get('sample_key')
+    if cells is None or key not in cells:
+        from .harmonize.query import table_cells
+        found = table_cells(row.get('harmonized'))
+        if cells is None:
+            cells = {}
+        cells[key] = found
+    sample_type_std, cancer_type_std, tissue_std = cells[key]
     return {
+        'Sample_type_std': sample_type_std,
+        'Cancer_type_std': cancer_type_std,
+        'Tissue_std': tissue_std,
         'Sample_name': row.get('sample_name'),
         'Feature_ID': row.get('feature_id'),
         'Classification': row.get('classification'),
@@ -468,11 +487,12 @@ def search_from_index(genequery=None, project_name=None, classquery=None,
             urls[project_id] = reverse('project_page',
                                        kwargs={'project_name': str(project_id)})
 
+    cells = {}
     return {
         'public_projects': _projects_for(public_rows, user_is_member_view=False),
         'private_projects': _projects_for(private_rows, user_is_member_view=True),
-        'public_sample_data': [_result_row(row, urls.get(row.get('project_id')))
+        'public_sample_data': [_result_row(row, urls.get(row.get('project_id')), cells)
                                for row in public_rows],
-        'private_sample_data': [_result_row(row, urls.get(row.get('project_id')))
+        'private_sample_data': [_result_row(row, urls.get(row.get('project_id')), cells)
                                 for row in private_rows],
     }
