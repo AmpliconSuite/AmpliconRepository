@@ -695,7 +695,7 @@ def test_a_harmonization_failure_leaves_the_rows_without_values(monkeypatch):
     class Broken:
         rules = tree = None
 
-        def resolve(self, columns):
+        def resolve(self, columns, decisions=None):
             raise RuntimeError('resolver bug')
 
     monkeypatch.setattr(fi, 'harmonization_resolver', lambda: Broken())

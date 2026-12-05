@@ -177,8 +177,12 @@ def coverage_outcome(record):
     return record['source']
 
 
-def harmonize_project(project, resolver):
+def harmonize_project(project, resolver, decisions=None):
     """Harmonized values, review groups and coverage for one harmonizable project.
+
+    *decisions* is ``store.current_decisions`` for the project's lineage:
+    ``{sample name: {field: decision}}``. A decision changes its sample's value,
+    not the sample's evidence, so groups are keyed as they would be without it.
 
     ``samples``   ``{sample name: {'flat': ..., 'records': ...}}``
     ``groups``    one dict per (field, evidence) group, with its samples and
@@ -192,11 +196,15 @@ def harmonize_project(project, resolver):
     cache, samples = {}, {}
     groups = {}
     coverage = {}
+    decisions = decisions or {}
     for name, sample in samples_of_project(project).items():
         columns = sample_columns(sample, build)
-        key = tuple(sorted(columns.items()))
+        decided = decisions.get(name) or {}
+        key = (tuple(sorted(columns.items())),
+               tuple(sorted((field, json.dumps(d, sort_keys=True, default=str))
+                            for field, d in decided.items())))
         if key not in cache:
-            records = resolver.resolve(columns)
+            records = resolver.resolve(columns, decided)
             cache[key] = (records, flat_values(records, resolver.rules), extract(columns))
         records, flat, evidence = cache[key]
         samples[name] = {'flat': flat, 'records': records}

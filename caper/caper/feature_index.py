@@ -780,7 +780,8 @@ def harmonization_inputs(project):
 
     Part of the digest. A changed rule set, vocabulary or resolver makes every
     harmonized project stale, because it is; a private project does not read
-    them, so it is not.
+    them, so it is not. So does a new or reverted human decision in the
+    project's lineage; a lineage with none adds nothing.
     """
     if not harmonize_indexing.harmonizable(project):
         return None
@@ -794,14 +795,19 @@ def harmonization_inputs(project):
         # Unreadable rules make harmonization fail, which the manifest records;
         # the digest must still be computable or the drift check fails too.
         rules = 'unreadable'
-    return {
+    chain = harmonize_indexing.chain_of(project)
+    inputs = {
         'release': RELEASE,
         'vocab': vocab_version(),
         'rules': rules,
         'resolver': RESOLVER_VERSION,
-        'chain': harmonize_indexing.chain_of(project),
+        'chain': chain,
         'build': harmonize_indexing.project_build(project),
     }
+    decisions = harmonize_store.decisions_digest(harmonize_store.current_decisions(chain))
+    if decisions is not None:
+        inputs['decisions'] = decisions
+    return inputs
 
 
 def harmonize_for_index(project):
@@ -810,7 +816,8 @@ def harmonize_for_index(project):
         return None, {'status': 'not_harmonizable'}
     try:
         resolver = harmonization_resolver()
-        harmonized = harmonize_indexing.harmonize_project(project, resolver)
+        decisions = harmonize_store.current_decisions(harmonize_indexing.chain_of(project))
+        harmonized = harmonize_indexing.harmonize_project(project, resolver, decisions)
     except Exception as error:
         logging.exception('harmonization failed for %s', project.get('_id'))
         return None, {'status': 'failed', 'stage': 'resolve', 'error': repr(error)[:500]}
@@ -822,6 +829,7 @@ def harmonize_for_index(project):
         'groups': len(harmonized.groups),
         'groups_digest': harmonize_indexing.groups_digest(harmonized.groups),
         'coverage': harmonized.coverage,
+        'decisions': sum(len(fields) for fields in decisions.values()),
     }
 
 

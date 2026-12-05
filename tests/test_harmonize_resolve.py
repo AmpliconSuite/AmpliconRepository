@@ -489,12 +489,69 @@ def test_cup_as_a_primary_site_states_no_tissue(resolver):
     assert resolver.resolve({'primary_sublocation': 'Cervix'})['tissue']['value'] == 'CERVIX'
 
 
+def test_hmf_primary_sublocations_name_their_tissue(resolver):
+    # HMF primary_sublocation values that name an organ but no OncoTree name.
+    for raw, tissue in (('Rectum', 'BOWEL'), ('Colon sigmoideum', 'BOWEL'), ('Duodenum', 'BOWEL'),
+                        ('Pyelum', 'BLADDER'), ('Urachus', 'BLADDER'), ('Salivary gland', 'HEAD_NECK'),
+                        ('Larynx', 'HEAD_NECK'), ('Nasal cavity and paranasal sinus', 'HEAD_NECK'),
+                        ('Choroid plexus', 'BRAIN')):
+        assert resolver.resolve({'primary_sublocation': raw})['tissue']['value'] == tissue, raw
+    # Perianal is anal canal or perianal skin; it is left unmapped on purpose.
+    assert resolver.resolve({'primary_sublocation': 'Perianal'})['tissue']['value'] is None
+
+
+def test_uterus_with_a_stated_cervix_is_the_cervix(resolver):
+    # HMF files cervical cancers as location Uterus, sub-location Cervix; the
+    # curated label beside it then agrees instead of conflicting.
+    out = resolver.resolve({'cancer_type': 'Uterus', 'primary_sublocation': 'Cervix',
+                            'cancer_subtype': 'Cervical carcinoma'})
+    assert out['cancer_type']['value'] is not None
+    assert out['tissue']['value'] == 'CERVIX'
+    # Without a stated cervix, Uterus is still Uterus: the rule refines, it does not erase.
+    assert code_of(cancer(resolver, cancer_type='Uterus')) == 'UTERUS'
+    assert code_of(cancer(resolver, cancer_type='Uterus', primary_sublocation='Endometrium')) == 'UTERUS'
+
+
+def _decision(value, **extra):
+    return dict({'_id': 1, 'value': value, 'basis': 'publication', 'decided_by': 'pytest',
+                 'decided_at': '2026-12-04', 'note': 'curated label', 'action': 'correct'}, **extra)
+
+
+def test_a_human_decision_outranks_disagreeing_text(resolver):
+    # HMF000823's shape: recorded primary head and neck, curated label breast.
+    columns = {'cancer_type': 'Head and neck', 'cancer_subtype': 'Breast carcinoma'}
+    assert cancer(resolver, **columns)['absence_reason'] == 'conflicting'
+    out = resolver.resolve(columns, {'cancer_type': _decision('BREAST')})
+    assert out['cancer_type']['value']['code'] == 'BREAST'
+    assert out['cancer_type']['source'] == 'human'
+    assert out['cancer_type']['review_status'] == 'corrected'
+    assert out['cancer_type']['rule'] == 'decision:publication'
+    assert out['cancer_type']['decision']['decided_by'] == 'pytest'
+    # The evidence the decision was made against stays on the record.
+    assert {e['raw_value'] for e in out['cancer_type']['evidence']} == {'Head and neck', 'Breast carcinoma'}
+    # Tissue follows the decided cancer type, as it follows a resolved one.
+    assert out['tissue']['value'] == 'BREAST' and out['tissue']['source'] == 'human'
+
+
+def test_a_decision_naming_no_code_of_the_release_does_not_apply(resolver):
+    columns = {'cancer_type': 'Lung Adenocarcinoma'}
+    out = resolver.resolve(columns, {'cancer_type': _decision('NOT_A_CODE')})
+    assert code_of(out['cancer_type']) == 'LUAD'
+    assert out['cancer_type']['source'] != 'human'
+    assert 'NOT_A_CODE' in out['cancer_type']['decision_error']
+
+
 def test_qualified_rules_are_checked():
     problems = RuleSet({
         'by_tissue': {'cancer_type': {'Mesothelioma': {'PLEURA': 'NOPE', 'PLMESO': 'PLMESO'}}},
         'by_cancer_tissue': {'specimen_kind': {'Blood': {'solid': 'plasma', 'liquid': 'biofluid'}}},
     }).check_against(oncotree())
     assert len(problems) == 4, problems
+    # ``otherwise`` is not a tissue, but its code is checked like any other.
+    problems = RuleSet({
+        'by_tissue': {'cancer_type': {'Uterus': {'CERVIX': 'CERVIX', 'otherwise': 'NOPE'}}},
+    }).check_against(oncotree())
+    assert len(problems) == 1 and 'NOPE' in problems[0], problems
 
 
 def test_enumerated_synonyms_must_name_a_value_of_their_enumeration():

@@ -15,7 +15,7 @@ from caper.feature_index import (
     sample_index_handle,
     unindex_project,
 )
-from caper.harmonize.store import groups_handle, seen_handle
+from caper.harmonize.store import decisions_handle, groups_handle, record_decisions, seen_handle
 
 pytestmark = pytest.mark.integration
 
@@ -60,8 +60,10 @@ def indexed():
     finally:
         for project in created:
             unindex_project(project['_id'])
-            # The seen set is append-only for the site; a test removes what it minted.
+            # The seen set and the decisions are append-only for the site; a test
+            # removes what it minted.
             seen_handle.delete_many({'version_chain_id': project['version_chain_id']})
+            decisions_handle.delete_many({'version_chain_id': project['version_chain_id']})
 
 
 def _rows(project):
@@ -167,3 +169,110 @@ def test_unindexing_removes_the_groups(indexed):
     assert groups_handle.count_documents({'project_id': project['_id']})
     unindex_project(project['_id'])
     assert groups_handle.count_documents({'project_id': project['_id']}) == 0
+
+
+def _decide(project, sample, value, action='correct', when=None):
+    import datetime
+    record_decisions([{
+        'version_chain_id': project['version_chain_id'], 'project_id': project['_id'],
+        'sample_name': sample, 'field': 'cancer_type', 'action': action,
+        'value': value if action == 'correct' else None, 'basis': 'publication' if action == 'correct' else None,
+        'note': 'pytest', 'decided_by': 'pytest', 'recorded_by': 'pytest',
+        'decided_at': when or datetime.datetime.utcnow()}])
+
+
+@pytest.fixture
+def stored():
+    """Store throwaway live projects in ``projects``, which the drift check reads."""
+    from caper.utils import collection_handle_primary
+    created = []
+
+    def store(project):
+        project.update(delete=False, current=True)
+        collection_handle_primary.insert_one(project)
+        created.append(project['_id'])
+        return project
+
+    try:
+        yield store
+    finally:
+        collection_handle_primary.delete_many({'_id': {'$in': created}})
+
+
+def test_a_decision_makes_the_project_stale_and_a_reindex_applies_it(indexed, stored):
+    project = indexed(stored(_project('pytest harmonize H', {'pytest_h_h1': 'Lung Adenocarcinoma',
+                                                             'pytest_h_h2': 'Lung Adenocarcinoma'})))
+    groups_before = sorted(g['group_id'] for g in groups_handle.find({'project_id': project['_id']}))
+    assert project['_id'] not in feature_index_drift()['stale']
+
+    _decide(project, 'pytest_h_h1', 'PAAD')
+    assert project['_id'] in feature_index_drift()['stale']
+    index_project(project)
+    assert project['_id'] not in feature_index_drift()['stale']
+    by_sample = {row['sample_name']: row['harmonized'] for row in _rows(project)}
+    assert by_sample['pytest_h_h1']['cancer_type'] == 'PAAD'
+    assert by_sample['pytest_h_h1']['tissue'] == 'PANCREAS'
+    assert by_sample['pytest_h_h2']['cancer_type'] == 'LUAD'
+    manifest = manifest_handle.find_one({'project_id': project['_id']})
+    assert manifest['harmonization']['decisions'] == 1
+    assert manifest['harmonization']['coverage']['cancer_type'] == {'human': 1, 'synonym/high': 1}
+    # A decision changes a value, not the evidence: the groups are the same groups.
+    assert sorted(g['group_id'] for g in groups_handle.find({'project_id': project['_id']})) == groups_before
+
+    # Undo is a new decision; the evidence decides again.
+    _decide(project, 'pytest_h_h1', None, action='revert')
+    assert project['_id'] in feature_index_drift()['stale']
+    index_project(project)
+    by_sample = {row['sample_name']: row['harmonized'] for row in _rows(project)}
+    assert by_sample['pytest_h_h1']['cancer_type'] == 'LUAD'
+    assert decisions_handle.count_documents({'version_chain_id': project['version_chain_id']}) == 2
+
+
+def test_the_most_recent_decision_stands(indexed):
+    import datetime
+    project = indexed(_project('pytest harmonize I', {'pytest_h_i1': 'Lung Adenocarcinoma'}))
+    earlier = datetime.datetime(2026, 1, 1)
+    _decide(project, 'pytest_h_i1', 'BREAST')
+    _decide(project, 'pytest_h_i1', 'PAAD', when=earlier)
+    index_project(project)
+    assert _rows(project)[0]['harmonized']['cancer_type'] == 'BREAST'
+
+
+def test_the_decide_command_checks_before_it_writes(indexed, stored, tmp_path):
+    from django.contrib.auth.models import User
+    from django.core.management import CommandError, call_command
+    from caper.utils import collection_handle_primary
+
+    project = indexed(stored(_project('pytest harmonize J', {'pytest_h_j1': 'Lung Adenocarcinoma'})))
+    admin = User.objects.create_user(username=f'pytest_decider_{ObjectId()}', is_staff=True)
+    outsider = User.objects.create_user(username=f'pytest_outsider_{ObjectId()}')
+    db = collection_handle_primary.database.name
+    good = tmp_path / 'good.tsv'
+    good.write_text('sample_name\tvalue\tbasis\tnote\npytest_h_j1\tPAAD\tpublication\tpytest\n')
+    bad = tmp_path / 'bad.tsv'
+    bad.write_text('sample_name\tvalue\tbasis\nnot_a_sample\tPAAD\tpublication\n'
+                   'pytest_h_j1\tNOT_A_CODE\thunch\n')
+    chain = {'version_chain_id': project['version_chain_id']}
+    try:
+        with pytest.raises(CommandError):
+            call_command('harmonization_decide', str(project['_id']), file=str(bad),
+                         decided_by=admin.username, expect_db=db, apply=True, no_lock='pytest')
+        with pytest.raises(CommandError):
+            call_command('harmonization_decide', str(project['_id']), file=str(good),
+                         decided_by=outsider.username, expect_db=db, apply=True, no_lock='pytest')
+        with pytest.raises(CommandError):
+            call_command('harmonization_decide', str(project['_id']), file=str(good),
+                         decided_by=admin.username, expect_db='not-this-db', apply=True, no_lock='pytest')
+        call_command('harmonization_decide', str(project['_id']), file=str(good),
+                     decided_by=admin.username, expect_db=db)
+        assert decisions_handle.count_documents(chain) == 0, 'a dry run wrote'
+
+        call_command('harmonization_decide', str(project['_id']), file=str(good),
+                     decided_by=admin.username, expect_db=db, apply=True, no_lock='pytest')
+        decision = decisions_handle.find_one(chain)
+        assert decision['value'] == 'PAAD' and decision['decided_by'] == admin.username
+        assert _rows(project)[0]['harmonized']['cancer_type'] == 'PAAD'
+    finally:
+        admin.delete()
+        outsider.delete()
+

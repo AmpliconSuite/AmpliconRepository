@@ -386,7 +386,14 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
 - **Evidence:** the `cancer_type` result's own tissue when one exists; otherwise
   `primary_tumor_site`, `organ_of_origin`, `primary_site`, `Tissue_of_origin`,
   `lineage`, `primary_sublocation` (HMF). "CUP" there states no tissue.
+  HMF sub-locations that name an organ but no OncoTree node are synonyms
+  (Rectum, Duodenum → Bowel; Pyelum, Urachus → Bladder/Urinary Tract; Salivary
+  gland, Larynx → Head and Neck; Choroid plexus → CNS/Brain). "Perianal" is
+  not: it is anal canal or perianal skin, and the histology decides.
 - For a metastasis this is the **primary** organ, not the biopsy site.
+- HMF records cervical cancers as location Uterus with sub-location Cervix;
+  "Uterus" then means Cervix, because OncoTree's Cervix is not below Uterus
+  (a `by_tissue` rule with an `otherwise` of Uterus).
 
 ### 6.3 `specimen_site`
 
@@ -677,6 +684,19 @@ earlier value, who set it and when stays readable. Undo is a new decision.
 The curator **never** replaces a `human` value, under any circumstance
 (§17, I3). Flagging a human value hands it back: the flag is itself the human
 decision that the value is no longer endorsed.
+
+### 10.6 What exists today
+
+Per-sample **Correct** and **Revert** on `cancer_type`, recorded by an admin
+with `manage.py harmonization_decide` (dry run by default, operator lock to
+write). Decisions live in `harmonization_decisions`, append-only and keyed by
+lineage; the project digest folds in each lineage's standing decisions, so a
+new decision or revert leaves the project stale until reindexed, and the
+command reindexes it. A decided cancer type sets tissue and every field that
+reads cancer type; the evidence the decision was made against stays on the
+record. A decision naming a code the release lacks does not apply and is
+reported on the record (`decision_error`). Not yet built: group scope,
+Confirm and Flag, fields other than `cancer_type`, and the review interface.
 
 ---
 

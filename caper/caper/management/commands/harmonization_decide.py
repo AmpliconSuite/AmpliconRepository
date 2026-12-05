@@ -1,0 +1,189 @@
+"""Record human decisions on harmonized values, then reindex the project.
+
+A decision sets one sample's value for a field by hand and outranks every
+source, without changing the sample's metadata: the source's own text stays as
+it was uploaded, and the decision records who made it, on what basis and why.
+It is the way to settle a sample whose sources disagree -- an HMF biopsy whose
+recorded primary site and published curation name different cancers, say --
+where no rule could choose without guessing. Decisions are kept per lineage, so
+they carry to the project's later versions.
+
+    manage.py harmonization_decide <project id> --decided-by <username> --file decisions.tsv
+    manage.py harmonization_decide <project id> --decided-by <username> --file decisions.tsv --apply
+
+The file is tab-separated with a header: ``sample_name``, ``value`` (an OncoTree
+code), ``basis`` (shown_evidence, publication, lab_records or other) and
+``note`` (required for other). Without ``--apply`` nothing is written: every
+row is checked and each sample's value now and after the decision is printed.
+``--revert`` ends the listed samples' standing decisions instead; their
+evidence decides again. With ``--apply`` the decisions are appended and the
+project is reindexed, under the operator lock.
+"""
+
+import csv
+import datetime
+import os
+
+from django.contrib.auth.models import User
+from django.core.management.base import BaseCommand, CommandError
+from django.test import RequestFactory
+
+from bson import ObjectId
+from bson.errors import InvalidId
+
+from caper import feature_index, ops_lock
+from caper.harmonize import indexing, store
+from caper.harmonize.evidence import sample_columns
+from caper.harmonize.normalize import fold
+from caper.harmonize.resolve import DECIDABLE_FIELDS
+from caper.utils import collection_handle_primary
+
+
+def _code_of(record):
+    value = record.get('value')
+    if isinstance(value, dict):
+        return value.get('code')
+    return value if value is not None else f"({record.get('absence_reason')})"
+
+
+class Command(BaseCommand):
+    help = 'Record human decisions on harmonized values for one project, then reindex it.'
+
+    def add_arguments(self, parser):
+        parser.add_argument('project_id', help='The project the decisions are made on.')
+        parser.add_argument('--file', required=True,
+                            help='Tab-separated decisions: sample_name, value, basis, note.')
+        parser.add_argument('--field', default='cancer_type', choices=DECIDABLE_FIELDS)
+        parser.add_argument('--decided-by', required=True,
+                            help='Username of the person accountable for the decisions: '
+                                 'an admin, or a member of the project.')
+        parser.add_argument('--revert', action='store_true',
+                            help='End the listed samples\' standing decisions instead.')
+        parser.add_argument('--expect-db', required=True,
+                            help='The database name this must run against (caper, caper-dev).')
+        parser.add_argument('--apply', action='store_true',
+                            help='Write the decisions and reindex. Without it, check and report only.')
+        ops_lock.add_no_lock_argument(parser)
+
+    def handle(self, *args, **options):
+        db = collection_handle_primary.database
+        if db.name != options['expect_db']:
+            raise CommandError(f"connected to {db.name!r}, expected {options['expect_db']!r}")
+        try:
+            project_id = ObjectId(options['project_id'])
+        except (InvalidId, TypeError):
+            raise CommandError(f"not a project id: {options['project_id']!r}")
+        query = dict(feature_index.indexable_projects_query(), _id=project_id)
+        project = collection_handle_primary.find_one(query, feature_index.INDEX_SOURCE_PROJECTION)
+        if project is None:
+            raise CommandError(f'{project_id} is not an indexable project')
+        if not indexing.harmonizable(project):
+            raise CommandError(f"{project.get('project_name')!r} is not harmonized (not public or hidden)")
+        user = self._decider(project, options['decided_by'])
+
+        field = options['field']
+        rows = self._read(options['file'], options['revert'])
+        samples = indexing.samples_of_project(project)
+        resolver = feature_index.harmonization_resolver()
+        chain = indexing.chain_of(project)
+        standing = store.current_decisions(chain)
+        build = indexing.project_build(project)
+
+        problems = []
+        for row in rows:
+            name = row['sample_name']
+            if name not in samples:
+                problems.append(f'{name}: not a sample of this project')
+                continue
+            if options['revert']:
+                if field not in standing.get(name, {}):
+                    problems.append(f'{name}: has no standing {field} decision to revert')
+                continue
+            if resolver.tree.by_code.get(fold(row['value'])) is None:
+                problems.append(f"{name}: {row['value']!r} is not a code of {resolver.tree.release}")
+            if row['basis'] not in store.DECISION_BASES:
+                problems.append(f"{name}: basis {row['basis']!r} is not one of {', '.join(store.DECISION_BASES)}")
+            elif row['basis'] == 'other' and not row['note']:
+                problems.append(f'{name}: basis other needs a note')
+        names = [row['sample_name'] for row in rows]
+        repeated = sorted({n for n in names if names.count(n) > 1})
+        if repeated:
+            problems.append(f"listed more than once: {', '.join(repeated)}")
+        if problems:
+            for problem in problems:
+                self.stderr.write(problem)
+            raise CommandError(f'{len(problems)} problem(s); nothing written')
+
+        now = datetime.datetime.utcnow()
+        recorded_by = os.environ.get('OPS_LOCK_HOLDER') or 'manage.py harmonization_decide'
+        decisions = []
+        for row in rows:
+            decision = {
+                'version_chain_id': chain,
+                'project_id': project_id,
+                'sample_name': row['sample_name'],
+                'field': field,
+                'action': 'revert' if options['revert'] else 'correct',
+                'value': None if options['revert'] else resolver.tree.by_code[fold(row['value'])],
+                'basis': None if options['revert'] else row['basis'],
+                'note': row['note'] or None,
+                'decided_by': user.username,
+                'recorded_by': recorded_by,
+                'decided_at': now,
+            }
+            decisions.append(decision)
+
+        self.stdout.write(f"{project.get('project_name')} ({project_id}), lineage {chain}, database {db.name}")
+        self.stdout.write(f"{len(decisions)} {'revert' if options['revert'] else 'decision'}(s) on {field}, "
+                          f"decided by {user.username}")
+        for decision in decisions:
+            name = decision['sample_name']
+            columns = sample_columns(samples[name], build)
+            before = resolver.resolve(columns, standing.get(name))
+            after_decisions = {k: v for k, v in (standing.get(name) or {}).items() if k != field}
+            if decision['action'] == 'correct':
+                after_decisions[field] = decision
+            after = resolver.resolve(columns, after_decisions)
+            self.stdout.write(
+                f"  {name}: {field} {_code_of(before[field])} -> {_code_of(after[field])}, "
+                f"tissue {_code_of(before['tissue'])} -> {_code_of(after['tissue'])}"
+                + (f"  [{after[field]['decision_error']}]" if after[field].get('decision_error') else ''))
+
+        if not options['apply']:
+            self.stdout.write('dry run: nothing written (add --apply)')
+            return
+        ops_lock.require(db, 'manage.py harmonization_decide', options['no_lock'])
+        written = store.record_decisions(decisions)
+        self.stdout.write(f'{written} decision(s) recorded')
+        rows_written = feature_index.reindex_from_source(project_id)
+        self.stdout.write(f'reindexed: {rows_written} rows')
+
+    @staticmethod
+    def _decider(project, username):
+        """The user accountable for the decisions: an admin, or a member of the project."""
+        from caper.views import is_user_a_project_member
+
+        try:
+            user = User.objects.get(username=username)
+        except User.DoesNotExist:
+            raise CommandError(f'no user {username!r}')
+        request = RequestFactory().get('/')
+        request.user = user
+        if not (user.is_staff or is_user_a_project_member(project, request)):
+            raise CommandError(f'{username!r} is neither an admin nor a member of this project')
+        return user
+
+    @staticmethod
+    def _read(path, revert):
+        wanted = ('sample_name',) if revert else ('sample_name', 'value', 'basis')
+        with open(path, newline='', encoding='utf-8') as handle:
+            reader = csv.DictReader(handle, delimiter='\t')
+            missing = [c for c in wanted if c not in (reader.fieldnames or [])]
+            if missing:
+                raise CommandError(f"{path}: missing column(s) {', '.join(missing)}")
+            rows = [{key: (row.get(key) or '').strip() for key in ('sample_name', 'value', 'basis', 'note')}
+                    for row in reader]
+        rows = [row for row in rows if row['sample_name']]
+        if not rows:
+            raise CommandError(f'{path}: no decisions')
+        return rows

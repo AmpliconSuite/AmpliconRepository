@@ -21,7 +21,10 @@ Tables:
                           without it goes instead (``GB`` needs IDH-wildtype)
 ``legacy_upgrades``       legacy label + stated evidence -> post-2021 node
 ``by_tissue[field]``      folded text whose node depends on the tissue the
-                          sample's own columns state ("Mesothelioma" + pleura)
+                          sample's own columns state ("Mesothelioma" + pleura);
+                          ``otherwise`` is the node for any other or no stated
+                          tissue ("Uterus" is Uterus unless Cervix is stated),
+                          and without it the label alone names no node
 ``by_cancer_tissue[field]`` folded text whose value holds only for a sample
                           whose cancer is solid ("Blood" is then the normal)
 ``groupings``             named unions of subtrees and legacy labels (GBM,
@@ -42,6 +45,8 @@ from .vocab import ASSAY_PARTS, DISEASE_STATES, SEXES, SPECIMEN_KINDS, VOCAB_DIR
 
 # by_cancer_tissue keys: the cancer is solid (its tissue is not haematological).
 SOLID = 'solid'
+# by_tissue: the node for a label when the stated tissue is none the entry lists.
+OTHERWISE = 'otherwise'
 
 SEED_PATH = os.path.join(VOCAB_DIR, 'seed_rules.json')
 
@@ -134,11 +139,14 @@ class RuleSet:
 
     def tissue_qualified(self, field, folded, tissue):
         """``(value, True)`` for a label that ``by_tissue`` qualifies, ``(None, True)``
-        when it qualifies the label but not for *tissue*, ``(None, False)`` otherwise."""
+        when it qualifies the label but names no node for *tissue*, ``(None, False)``
+        for a label it does not qualify."""
         entry = self.by_tissue.get(field, {}).get(folded)
         if entry is None:
             return None, False
-        return entry.get(tissue) if tissue else None, True
+        if tissue and tissue in entry:
+            return entry[tissue], True
+        return entry.get(OTHERWISE), True
 
     def cancer_qualified(self, field, folded, solid):
         """``by_cancer_tissue``'s value for a label, or None; *solid* is None when
@@ -203,7 +211,7 @@ class RuleSet:
                 for tissue, code in entry.items():
                     if tissue.startswith('_'):
                         continue
-                    if tissue not in tissues:
+                    if tissue != OTHERWISE and tissue not in tissues:
                         problems.append(f'by_tissue.{field}[{key}]: {tissue} is not a tissue of {tree.release}')
                     check(f'by_tissue.{field}[{key}]', code)
         for field, table in self.by_cancer_tissue.items():
