@@ -30,6 +30,9 @@ urlpatterns = i18n_patterns(
     # Change the admin prefix here to use an alternate URL for the
     # admin interface, which would be marginally more secure.
     
+    # Sends the admin's own login form to allauth's, so that every password
+    # login gets allauth's failed-login limit. Must come before the include.
+    path("admin/login/", account_views.admin_login, name="admin_login_redirect"),
     path("admin/", include(admin.site.urls)),
 )
 
