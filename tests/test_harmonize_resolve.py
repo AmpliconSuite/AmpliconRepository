@@ -356,7 +356,45 @@ def test_disease_state(resolver):
     assert state(primary_or_metastasis='Primary', sample_type='Metastasis')['absence_reason'] == 'conflicting'
     # "Tumor" says nothing about disease state: missing, not unmappable.
     assert state(sample_type='Tumor')['absence_reason'] == 'missing'
-    assert state(tumor_status='Additional Primary')['absence_reason'] == 'unmappable'
+    assert state(tumor_status='Synchronous')['absence_reason'] == 'unmappable'
+
+
+def test_a_second_separate_cancer_is_its_own_disease_state(resolver):
+    # HCMI writes GDC's "Additional Primary" for a new, unrelated primary tumour.
+    for raw in ('Additional Primary', 'Additional - New Primary', 'Second malignancy'):
+        assert resolver.resolve({'tumor_status': raw})['disease_state']['value'] == 'second_malignancy'
+
+
+@pytest.mark.parametrize('name, state', [
+    ('TCGA-3B-A9HI-01A-11D-A810-36', 'primary'),
+    ('TCGA-02-2483-01A-01D-1494-08_MN_10A-01D-1494', 'primary'),  # tumour first, its normal after
+    ('TCGA-AB-1234-02A', 'recurrent'),
+    ('TCGA-AB-1234-03A', 'primary'),
+    ('TCGA-AB-1234-05A', 'second_malignancy'),
+    ('TCGA-AB-1234-06B', 'metastatic'),
+    ('tcga-ab-1234-11a', 'non_malignant'),
+])
+def test_a_tcga_barcode_states_the_disease_state(resolver, name, state):
+    record = resolver.resolve(sample_columns({'metadata': {}}, name=name))['disease_state']
+    assert (record['value'], record['confidence'], record['source']) == (state, 'high', 'id_lookup')
+
+
+def test_a_tcga_barcode_is_read_from_a_barcode_column_and_keys_groups_by_its_digits():
+    def key(name, **metadata):
+        return group_key('c', extract(sample_columns({'metadata': metadata}, name=name))['disease_state'])
+    assert key('S1', original_sample_name='TCGA-AB-1234-06A') == key('S2', provider_sample_name='TCGA-CD-5678-06B')
+    assert key('TCGA-AB-1234-01A') != key('TCGA-AB-1234-06A')
+    # Cell lines (50), xenografts (60) and names that only look alike say nothing.
+    assert sample_columns({'metadata': {}}, name='TCGA-AB-1234-50A').get('tcga_barcode_sample_type') == '50'
+    assert sample_columns({'metadata': {}}, name='TARGET-10-PAKHZT-03A') == {}
+    assert sample_columns({'metadata': {}}, name='MYTCGA-AB-1234-01A') == {}
+
+
+def test_a_tcga_barcode_disagreeing_with_the_sheet_is_conflicting(resolver):
+    columns = sample_columns({'metadata': {'sample_type': 'Primary Tumor'}}, name='TCGA-AB-1234-06A')
+    assert resolver.resolve(columns)['disease_state']['absence_reason'] == 'conflicting'
+    unknown = resolver.resolve(sample_columns({'metadata': {}}, name='TCGA-AB-1234-50A'))['disease_state']
+    assert unknown['value'] is None
 
 
 # ── species, sex, age, survival ─────────────────────────────────────────────

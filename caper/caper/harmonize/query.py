@@ -361,7 +361,7 @@ FIELD_LABELS = {
 _VALUE_WORDS = {
     'pdx': 'PDX', 'wgs': 'WGS', 'wes': 'WES', 'targeted_panel': 'Targeted panel',
     'genomic_dna': 'Genomic DNA', 'cell_free_dna': 'Cell-free DNA',
-    'non_malignant': 'Non-malignant', 'patient_derived_other': 'Other patient-derived',
+    'non_malignant': 'Non-malignant', 'second_malignancy': 'Second malignancy', 'patient_derived_other': 'Other patient-derived',
 }
 
 # What the page offers for confidence. ``human`` is left to the API: it is the

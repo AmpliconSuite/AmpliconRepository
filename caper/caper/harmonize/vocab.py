@@ -19,6 +19,7 @@ import csv
 import gzip
 import json
 import os
+import re
 from functools import lru_cache
 
 from .normalize import fold
@@ -32,7 +33,29 @@ ROOT = 'TISSUE'
 # Closed enumerations. Adding a value is a spec change, not an admin edit.
 SPECIMEN_KINDS = ('tumor_tissue', 'normal_tissue', 'biofluid', 'cell_line', 'pdx', 'organoid',
                   'patient_derived_other', 'engineered_model', 'other')
-DISEASE_STATES = ('primary', 'metastatic', 'recurrent', 'non_malignant')
+DISEASE_STATES = ('primary', 'metastatic', 'recurrent', 'second_malignancy', 'non_malignant')
+
+# A TCGA aliquot barcode (TCGA-02-2483-01A-...) states its sample type in the
+# two digits after the participant (GDC "Sample Type Codes"). TCGA's barcoding
+# is reliable enough to read at high confidence. Codes not listed here (cell
+# lines, xenografts, controls) say nothing about the disease state.
+TCGA_BARCODE = re.compile(r'^TCGA-[A-Z0-9]{2}-[A-Z0-9]{4}-(\d{2})', re.IGNORECASE)
+TCGA_SAMPLE_TYPE_STATES = {
+    '01': 'primary',            # Primary Solid Tumor
+    '02': 'recurrent',          # Recurrent Solid Tumor
+    '03': 'primary',            # Primary Blood Derived Cancer - Peripheral Blood
+    '04': 'recurrent',          # Recurrent Blood Derived Cancer - Bone Marrow
+    '05': 'second_malignancy',  # Additional - New Primary
+    '06': 'metastatic',         # Metastatic
+    '07': 'metastatic',         # Additional Metastatic
+    '09': 'primary',            # Primary Blood Derived Cancer - Bone Marrow
+    '10': 'non_malignant',      # Blood Derived Normal
+    '11': 'non_malignant',      # Solid Tissue Normal
+    '12': 'non_malignant',      # Buccal Cell Normal
+    '13': 'non_malignant',      # EBV Immortalized Normal
+    '14': 'non_malignant',      # Bone Marrow Normal
+    '40': 'recurrent',          # Recurrent Blood Derived Cancer - Peripheral Blood
+}
 SEXES = ('female', 'male')
 SPECIMEN_SITES_EXTRA = ('blood', 'bone_marrow', 'lymph_node',
                         'urine', 'ascites', 'pleural_effusion', 'pericardial_effusion')

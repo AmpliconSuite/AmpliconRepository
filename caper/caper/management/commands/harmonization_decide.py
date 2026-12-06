@@ -138,7 +138,7 @@ class Command(BaseCommand):
                           f"decided by {user.username}")
         for decision in decisions:
             name = decision['sample_name']
-            columns = sample_columns(samples[name], build)
+            columns = sample_columns(samples[name], build, name)
             before = resolver.resolve(columns, standing.get(name))
             after_decisions = {k: v for k, v in (standing.get(name) or {}).items() if k != field}
             if decision['action'] == 'correct':

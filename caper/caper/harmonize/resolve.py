@@ -403,9 +403,16 @@ class Resolver:
         return self._single_valued(evidence, candidates, refines=vocab.SPECIMEN_KIND_REFINES)
 
     def disease_state(self, evidence):
-        candidates = [c for column, raw, _ in evidence.items
-                      for c in self._enum_candidates('disease_state', column, raw,
-                                                     vocab.DISEASE_STATES)]
+        candidates = []
+        for column, raw, kind in evidence.items:
+            if kind == 'tcga_sample_type':
+                state = vocab.TCGA_SAMPLE_TYPE_STATES.get(raw)
+                if state is not None:
+                    candidates.append(Candidate(state, 'id_lookup', 'high', column, raw,
+                                                f'tcga_barcode:{raw}'))
+                continue
+            candidates.extend(self._enum_candidates('disease_state', column, raw,
+                                                    vocab.DISEASE_STATES))
         return self._single_valued(evidence, candidates)
 
     def sex(self, evidence):

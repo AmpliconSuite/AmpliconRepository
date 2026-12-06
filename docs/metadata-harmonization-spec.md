@@ -300,7 +300,8 @@ drift apart.
   | | `other` | None of the above; a note is required | — |
   | `disease_state` | `primary` | From the original tumour at its site of origin, before any recurrence; pre-invasive lesions (e.g. DCIS) count here. For a model, derived from such a tumour | A biopsy from an organ other than the primary's |
   | | `metastatic` | From a site the cancer spread to, lymph-node metastases included, or a model derived from one. A biopsy site that differs from the primary organ is evidence | Locally advanced disease at the primary site |
-  | | `recurrent` | From tumour that returned after treatment or remission (e.g. GLASS `R1`/`R2`) | A second, unrelated primary |
+  | | `recurrent` | From tumour that returned after treatment or remission (e.g. GLASS `R1`/`R2`) | A second, unrelated primary (→ `second_malignancy`) |
+  | | `second_malignancy` | From a second, separate cancer in the same patient (a new primary, e.g. a meningioma after medulloblastoma; GDC "Additional - New Primary") | A recurrence or metastasis of the first cancer |
   | | `non_malignant` | Stated benign or non-neoplastic | Pre-invasive or in-situ lesions (→ `primary`) |
   | `sex` | `female` / `male` | As recorded for the donor (for a model, the donor of the original tumour) | Anything inferred from sequence data; the curator does not infer sex |
   | `assay_strategy` | `wgs` | The whole genome was sequenced, at any depth (low-pass included), from bulk DNA or from single cells | Exome or gene-panel capture (→ `wes`, `targeted_panel`) |
@@ -432,10 +433,17 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
 
 ### 6.6 `disease_state`
 
-- **Value:** one of `primary`, `metastatic`, `recurrent`, `non_malignant`.
-- **Evidence:** `primary_or_metastasis`, `tumor_status`,
+- **Value:** one of `primary`, `metastatic`, `recurrent`, `second_malignancy`,
+  `non_malignant`.
+- **Evidence:** the sample-type digits of a TCGA barcode, read from the sample
+  name or a barcode column (`tcga_sample_name`, `original_sample_name`,
+  `provider_sample_name`, `sample_name_alias`) at high confidence: `01`, `03`,
+  `09` → primary; `02`, `04`, `40` → recurrent; `05` → second_malignancy; `06`,
+  `07` → metastatic; `10`–`14` → non_malignant; other codes say nothing. Then
+  `primary_or_metastasis`, `tumor_status`,
   `tm_sample_type_original` (GLASS `TP` → primary, `R1`/`R2` → recurrent),
-  `Sample_type` / `sample_type`.
+  `Sample_type` / `sample_type`. A barcode that disagrees with the sheet is
+  conflicting, like any two disagreeing columns.
 - Single-valued. A raw value naming more than one state ("Metastatic |
   Primary") is not silently resolved: it is left unset at low confidence and
   queued for review.

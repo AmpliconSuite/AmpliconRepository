@@ -20,6 +20,15 @@ names, so they count as those columns, not as further evidence.
 from collections import namedtuple
 
 from .normalize import as_text, fold
+from .vocab import TCGA_BARCODE
+
+# Not a sheet column: the sample-type digits of the sample's TCGA barcode. Only
+# the digits enter the group key, so a TCGA project is a handful of groups, not
+# one per sample.
+TCGA_SAMPLE_TYPE_COLUMN = 'tcga_barcode_sample_type'
+# Sheet columns that carry a TCGA barcode when the sample name does not.
+TCGA_BARCODE_COLUMNS = ('tcga_sample_name', 'original_sample_name', 'provider_sample_name',
+                        'sample_name_alias')
 
 Column = namedtuple('Column', 'name kind')
 
@@ -47,6 +56,8 @@ Column = namedtuple('Column', 'name kind')
 #   number         a number, in the unit the column name states
 #   reference      the reference genome build
 #   tool           the reconstruction tool the aggregator recorded for the sample
+#   tcga_sample_type  the sample-type digits of a TCGA barcode (01, 06), derived
+#                  from the sample name or a barcode column, not a sheet column
 FIELD_COLUMNS = {
     'cancer_type': (
         Column('oncotree_code', 'oncotree_code'),
@@ -111,6 +122,7 @@ FIELD_COLUMNS = {
         Column('stripped_cell_line_name', 'model_name'),
     ),
     'disease_state': (
+        Column(TCGA_SAMPLE_TYPE_COLUMN, 'tcga_sample_type'),
         Column('primary_or_metastasis', 'text'),
         Column('tumor_status', 'text'),
         Column('tm_sample_type_original', 'text'),
@@ -194,19 +206,20 @@ class Evidence(namedtuple('Evidence', 'field items')):
         return [(column, raw) for column, raw, kind in self.items if kind in kinds]
 
 
-def sample_columns(sample, reference_build=None):
+def sample_columns(sample, reference_build=None, name=None):
     """A sample's evidence columns, lower-cased, blank values dropped.
 
     *sample* is ``{'metadata': {sheet column: value}, 'Cancer_type': ..., ...}``:
     one sample's sheet row plus its per-row fields, however the caller read
     them. A sheet column wins over the per-row copy of it. The reconstruction
     tool comes from the sample's feature rows, which all name the same one.
+    *name* is the sample's name on the site, read only for a TCGA barcode.
     """
     columns = {}
-    for name, value in (sample.get('metadata') or {}).items():
+    for column, value in (sample.get('metadata') or {}).items():
         text = as_text(value)
         if text is not None:
-            columns.setdefault(str(name).strip().lower(), text)
+            columns.setdefault(str(column).strip().lower(), text)
     for field, column in ROW_FIELD_COLUMNS.items():
         text = as_text(sample.get(field))
         if text is not None:
@@ -219,7 +232,19 @@ def sample_columns(sample, reference_build=None):
     tool = as_text(sample.get('Reconstruction_tool') or sample.get('Reconstruction tool'))
     if tool is not None and fold(tool) != 'not provided':
         columns.setdefault('reconstruction_tool', tool)
+    code = tcga_sample_type(name, columns)
+    if code is not None:
+        columns[TCGA_SAMPLE_TYPE_COLUMN] = code
     return columns
+
+
+def tcga_sample_type(name, columns):
+    """The sample-type digits of the sample's TCGA barcode, from its name or a barcode column."""
+    for text in (as_text(name),) + tuple(columns.get(c) for c in TCGA_BARCODE_COLUMNS):
+        match = TCGA_BARCODE.match(text or '')
+        if match:
+            return match.group(1)
+    return None
 
 
 def extract(columns):

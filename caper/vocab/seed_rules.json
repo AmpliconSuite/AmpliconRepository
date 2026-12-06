@@ -398,7 +398,10 @@
       "TP": "primary",
       "R1": "recurrent",
       "R2": "recurrent",
-      "Metastatic tumor biopsy": "metastatic"
+      "Metastatic tumor biopsy": "metastatic",
+      "Additional - New Primary": "second_malignancy",
+      "Additional Primary": "second_malignancy",
+      "Second malignancy": "second_malignancy"
     },
     "sex": {},
     "species": {
