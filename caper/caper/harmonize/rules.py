@@ -35,14 +35,20 @@ Tables:
 ``groupings``             named unions of subtrees and legacy labels (GBM,
                           precursor lesions)
 ``criteria_notes``        per-node notes shown beside the evidence
+``sample_identities``     reviewed identities of samples whose names are their
+                          only metadata (an established line's name, a study's
+                          sample barcode), one row per exact sample name; the
+                          seed keeps them in ``sample_identities.tsv``
 ``extension_nodes``       lesions the release has no node for (Barrett
                           esophagus, chondroma), each under a release node; codes
                           carry the ``AR:`` prefix, which no OncoTree code uses
 """
 
+import csv
 import hashlib
 import json
 import os
+import re
 from functools import lru_cache
 
 from .normalize import fold
@@ -54,6 +60,12 @@ SOLID = 'solid'
 OTHERWISE = 'otherwise'
 
 SEED_PATH = os.path.join(VOCAB_DIR, 'seed_rules.json')
+IDENTITIES_PATH = os.path.join(VOCAB_DIR, 'sample_identities.tsv')
+
+# What a sample identity row may state, field by field.
+IDENTITY_FIELDS = ('cellosaurus_id', 'line_name', 'specimen_kind', 'oncotree_code', 'disease_state', 'sex')
+IDENTITY_CONFIDENCES = ('high', 'medium', 'low')
+_CELLOSAURUS_ID = re.compile(r'^CVCL_[A-Z0-9]{4}$')
 
 # Namespaces whose keys are identifiers, compared upper-cased rather than folded.
 IDENTIFIER_NAMESPACES = ('tcga_study', 'doid', 'ncit')
@@ -130,6 +142,8 @@ class RuleSet:
             for field, table in document.get('by_cancer_tissue', {}).items()
             if not field.startswith('_')
         }
+        self.sample_identities = _folded_table(
+            'sample_identities', {row['sample_name']: row for row in document.get('sample_identities', [])})
         self.groupings = document.get('groupings', [])
         self.criteria_notes = document.get('criteria_notes', {})
         self.extension_nodes = [node for node in document.get('extension_nodes', [])
@@ -167,6 +181,10 @@ class RuleSet:
             return None
         codes = {entry[site] for site in sites if site in entry}
         return codes.pop() if len(codes) == 1 else None
+
+    def identity(self, folded):
+        """The reviewed identity row for a folded sample name, or None."""
+        return self.sample_identities.get(folded)
 
     def tissue_alternatives(self, field, folded):
         """The nodes ``by_tissue`` gives a label for a stated tissue: what refines its ``otherwise``."""
@@ -244,6 +262,19 @@ class RuleSet:
             for key, entry in table.items():
                 for site, code in entry.items():
                     check(f'by_site.{field}[{key}][{site}]', code)
+        for key, row in self.sample_identities.items():
+            where = f'sample_identities[{row.get("sample_name")}]'
+            check(where, row.get('oncotree_code') or None)
+            for field, allowed in (('specimen_kind', SPECIMEN_KINDS), ('disease_state', DISEASE_STATES),
+                                   ('sex', SEXES), ('confidence', IDENTITY_CONFIDENCES)):
+                if row.get(field) and row[field] not in allowed:
+                    problems.append(f'{where}: {field} {row[field]!r} is not one of {allowed}')
+            if row.get('cellosaurus_id') and not _CELLOSAURUS_ID.match(row['cellosaurus_id']):
+                problems.append(f"{where}: {row['cellosaurus_id']!r} is not a Cellosaurus accession")
+            if not row.get('confidence'):
+                problems.append(f'{where}: no confidence')
+            if not any(row.get(field) for field in IDENTITY_FIELDS):
+                problems.append(f'{where}: states nothing')
         for field, table in self.by_cancer_tissue.items():
             allowed = ENUMERATED_SYNONYMS.get(field)
             for key, entry in table.items():
@@ -266,7 +297,19 @@ class RuleSet:
         return problems
 
 
+def read_identities(path=IDENTITIES_PATH):
+    """The rows of a sample identity table; '#' lines are comments."""
+    with open(path, newline='') as handle:
+        lines = [line for line in handle if not line.startswith('#')]
+    return [{k: (v or '').strip() for k, v in row.items()}
+            for row in csv.DictReader(lines, delimiter='\t')]
+
+
 @lru_cache(maxsize=1)
 def seed_rules():
+    """The committed rule set. The identity table is part of its document, so
+    the rule-set version changes when a row does."""
     with open(SEED_PATH) as handle:
-        return RuleSet(json.load(handle))
+        document = json.load(handle)
+    document['sample_identities'] = read_identities()
+    return RuleSet(document)

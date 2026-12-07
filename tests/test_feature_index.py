@@ -694,7 +694,9 @@ def test_a_harmonization_failure_leaves_the_rows_without_values(monkeypatch):
     import caper.feature_index as fi
 
     class Broken:
-        rules = tree = None
+        class rules:   # indexing reads the rule set's identity table before resolving
+            sample_identities = {}
+        tree = None
 
         def resolve(self, columns, decisions=None):
             raise RuntimeError('resolver bug')

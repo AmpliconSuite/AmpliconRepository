@@ -248,6 +248,25 @@ RRID). Cellosaurus supplies species, donor sex and age, the NCIt disease, and
 problematic-line flags. Lookups are cached locally with a fetch date; the site
 does not call Cellosaurus at request time.
 
+Many samples carry no metadata at all, only a name: an established line's name
+(`PC3DM_mono`, `GBM39EC`), or a study's own barcode (`HF-3177-01-01D`, an ENA
+`SAMEA…` accession). The reviewed **sample identity table**
+(`caper/vocab/sample_identities.tsv`) gives each such name its identity: one
+row per exact sample name, with the Cellosaurus accession where the line has
+one, the line's name, specimen kind, OncoTree code, disease state and sex, a
+confidence, and the public source each row rests on. The table is part of the
+rule set (its version changes when a row does) and is checked against the
+pinned release like any other rule. A name is matched only exactly (after
+folding), never by prefix or similarity: a short name can be a different line
+(a sample named `155` would match Cellosaurus' unrelated fibroblast line
+Ctrl 155). The resolver reads a row as identifier-backed evidence
+(`id_lookup`) at the row's confidence; a sheet column that disagrees with it
+makes the field conflicting rather than overriding it. Rows are curated by
+hand from Cellosaurus and the source papers. Where Cellosaurus flags a line
+as misidentified or contaminated, the row states no sex. A line taken from a
+patient treated before resection states no disease state, since the resection
+may have been of a recurrence.
+
 ### 5.5 NCBI Taxonomy
 
 Species is an NCBI Taxonomy ID with its name (`9606` Homo sapiens, `10090` Mus
@@ -431,8 +450,8 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
   patient-derived model; absent for patient tissue.
 - **Evidence:** `RRID`, `DepMap_ID`, `cell_line_name`,
   `stripped_cell_line_name`, `Sanger_Model_ID`, `case_id`/`associated_model_ids`
-  (HCMI); sample and project names for well-known lines (e.g. COLO320DM,
-  HCC827, GBM39) only through the curator, at curator confidence.
+  (HCMI); a sample's name only through the reviewed sample identity table
+  (§5.4), at the row's confidence.
 - `name` is the submitter's own name for the line, verbatim (D9). Where
   `cellosaurus_id` resolves, the Cellosaurus record also supplies evidence for
   `cancer_type`, `species`, `sex` and `age`, and its problematic-line flag is

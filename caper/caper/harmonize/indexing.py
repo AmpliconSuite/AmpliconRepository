@@ -205,7 +205,7 @@ def harmonize_project(project, resolver, decisions=None):
     coverage = {}
     decisions = decisions or {}
     for name, sample in samples_of_project(project).items():
-        columns = sample_columns(sample, build, name)
+        columns = sample_columns(sample, build, name, resolver.rules.sample_identities)
         decided = decisions.get(name) or {}
         key = (tuple(sorted(columns.items())),
                tuple(sorted((field, json.dumps(d, sort_keys=True, default=str))

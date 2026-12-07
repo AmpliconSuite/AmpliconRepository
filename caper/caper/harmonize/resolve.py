@@ -234,6 +234,16 @@ class Resolver:
             items += [(column, raw) for column, raw, _ in tissue_evidence.items]
         return frozenset(folded for _, raw in items for folded in parts(raw))
 
+    def _identity_candidates(self, field, items):
+        """Candidates from the reviewed identity row of a sample named in the rule set's table."""
+        for column, raw, kind in items:
+            if kind != 'identity':
+                continue
+            row = self.rules.identity(fold(raw))
+            if row and row.get(field):
+                yield Candidate(row[field], 'id_lookup', row.get('confidence') or 'high', column, raw,
+                                self.rules.rule_id('sample_identities', fold(raw)))
+
     def cancer_type(self, evidence, tissue_evidence=None):
         items = evidence.items
         resolvable = [i for i in items if i[2] not in ('context', 'idh')]
@@ -242,7 +252,9 @@ class Resolver:
         sites = self._stated_sites(evidence, tissue_evidence)
         candidates, named_nothing = [], False
         for column, raw, kind in resolvable:
-            if kind == 'text':
+            if kind == 'identity':
+                found = list(self._identity_candidates('oncotree_code', [(column, raw, kind)]))
+            elif kind == 'text':
                 found = list(self._cancer_text(column, raw, tissue, sites))
             else:
                 found = [c for c in [self._cancer_identifier(column, raw, kind)] if c]
@@ -408,7 +420,9 @@ class Resolver:
         solid = None if code is None else code not in vocab.HAEMATOLOGICAL_TISSUES
         candidates, forms = [], []
         for column, raw, kind in evidence.items:
-            if kind == 'model_present':
+            if kind == 'identity':
+                candidates.extend(self._identity_candidates('specimen_kind', [(column, raw, kind)]))
+            elif kind == 'model_present':
                 candidates.append(Candidate('cell_line', 'id_lookup', 'high', column, raw,
                                             'model_identity'))
             else:
@@ -425,6 +439,9 @@ class Resolver:
     def disease_state(self, evidence):
         candidates = []
         for column, raw, kind in evidence.items:
+            if kind == 'identity':
+                candidates.extend(self._identity_candidates('disease_state', [(column, raw, kind)]))
+                continue
             if kind == 'tcga_sample_type':
                 state = vocab.TCGA_SAMPLE_TYPE_STATES.get(raw)
                 if state is not None:
@@ -436,8 +453,9 @@ class Resolver:
         return self._single_valued(evidence, candidates)
 
     def sex(self, evidence):
-        candidates = [c for column, raw, _ in evidence.items
-                      for c in self._enum_candidates('sex', column, raw, vocab.SEXES)]
+        candidates = list(self._identity_candidates('sex', evidence.items))
+        candidates += [c for column, raw, kind in evidence.items if kind != 'identity'
+                       for c in self._enum_candidates('sex', column, raw, vocab.SEXES)]
         return self._single_valued(evidence, candidates)
 
     def assay_part(self, part, evidence):
@@ -481,11 +499,21 @@ class Resolver:
         names = evidence.of_kind('model_name')
         value = {'name': names[0][1] if names else None, 'cellosaurus_id': None,
                  'depmap_id': None, 'other_ids': {}}
-        used = []
+        used, identified = [], []
+        for column, raw in evidence.of_kind('identity'):
+            # A reviewed identity names the line, and its Cellosaurus record when it has one.
+            row = self.rules.identity(fold(raw)) or {}
+            if row.get('line_name') or row.get('cellosaurus_id'):
+                value['name'] = value['name'] or row.get('line_name') or None
+                if row.get('cellosaurus_id'):
+                    ids.setdefault('rrid', row['cellosaurus_id'])
+                identified.append(Candidate('model', 'id_lookup', row.get('confidence') or 'high', column, raw,
+                                            self.rules.rule_id('sample_identities', fold(raw))))
         rrid = ids.get('rrid', '').strip().upper()
         if CELLOSAURUS_ID.match(rrid):
             value['cellosaurus_id'] = rrid
-            used.append(('rrid', ids['rrid']))
+            if 'rrid' in dict(evidence.of_kind('model_id')):
+                used.append(('rrid', ids['rrid']))
         depmap = ids.get('depmap_id', '').strip().upper()
         if DEPMAP_ID.match(depmap):
             value['depmap_id'] = depmap
@@ -493,9 +521,9 @@ class Resolver:
         if ids.get('sanger_model_id'):
             value['other_ids']['sanger_model_id'] = ids['sanger_model_id']
             used.append(('sanger_model_id', ids['sanger_model_id']))
-        if used:
-            candidates = [Candidate('model', 'id_lookup', 'high', column, raw, 'model_identity')
-                          for column, raw in used + names[:1]]
+        if used or identified:
+            candidates = identified + [Candidate('model', 'id_lookup', 'high', column, raw, 'model_identity')
+                                       for column, raw in used + names[:1]]
             return self._record(value=value, candidates=candidates)
         if specimen_kind['value'] in vocab.PATIENT_SPECIMEN_KINDS:
             return self._record(absence='not_applicable', items=evidence.items)

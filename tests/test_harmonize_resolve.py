@@ -711,3 +711,80 @@ def test_a_cohort_group_label_is_context_not_a_type(resolver):
     """SAVANA files chondrosarcomas under the group "Osteosarcoma"."""
     assert code_of(cancer(resolver, cancer_type='Chondrosarcoma',
                           cancer_type_group='Osteosarcoma')) == 'CHS'
+
+
+# ── reviewed sample identities ──────────────────────────────────────────────
+
+def _identity_resolver(*rows):
+    base = dict(seed_rules().document)
+    base['sample_identities'] = list(rows)
+    return Resolver(oncotree(), RuleSet(base))
+
+
+def _identity(name, **fields):
+    row = {'sample_name': name, 'cellosaurus_id': '', 'line_name': '', 'specimen_kind': '',
+           'oncotree_code': '', 'disease_state': '', 'sex': '', 'confidence': 'high', 'source': 'test'}
+    row.update(fields)
+    return row
+
+
+def test_a_named_sample_takes_its_reviewed_identity():
+    resolver = _identity_resolver(_identity('PC3DM_mono', cellosaurus_id='CVCL_0035', line_name='PC-3',
+                                            specimen_kind='cell_line', oncotree_code='PRAD',
+                                            disease_state='metastatic', sex='male'))
+    columns = sample_columns({'metadata': {}}, None, 'PC3DM_mono', resolver.rules.sample_identities)
+    out = resolver.resolve(columns)
+    assert code_of(out['cancer_type']) == 'PRAD'
+    assert out['tissue']['value'] == 'PROSTATE'
+    assert out['specimen_kind']['value'] == 'cell_line'
+    assert out['disease_state']['value'] == 'metastatic'
+    assert out['sex']['value'] == 'male'
+    assert out['model']['value']['cellosaurus_id'] == 'CVCL_0035'
+    assert out['model']['value']['name'] == 'PC-3'
+    # The value records the identity row it came from.
+    assert out['cancer_type']['rule'].startswith('sample_identities:pc3dm mono@')
+
+
+def test_a_name_the_table_lacks_adds_no_evidence():
+    resolver = _identity_resolver(_identity('GBM39', specimen_kind='cell_line'))
+    columns = sample_columns({'metadata': {}}, None, 'GBM39_other', resolver.rules.sample_identities)
+    assert 'sample_identity' not in columns
+    assert resolver.resolve(columns)['specimen_kind']['absence_reason'] == 'missing'
+
+
+def test_an_identity_keeps_its_confidence_and_the_idh_rule():
+    resolver = _identity_resolver(_identity('T001_primary_DNA', oncotree_code='OPHSC', confidence='medium'),
+                                  _identity('GBM39', oncotree_code='GB', line_name='GBM39',
+                                            specimen_kind='cell_line'))
+    ids = resolver.rules.sample_identities
+    t = resolver.resolve(sample_columns({'metadata': {}}, None, 'T001_primary_DNA', ids))
+    assert code_of(t['cancer_type']) == 'OPHSC' and t['cancer_type']['confidence'] == 'medium'
+    # Glioblastoma with no IDH status stated goes where every other one does.
+    g = resolver.resolve(sample_columns({'metadata': {}}, None, 'GBM39', ids))
+    assert code_of(g['cancer_type']) == 'ADIFG'
+    assert g['model']['value'] == {'name': 'GBM39', 'cellosaurus_id': None, 'depmap_id': None, 'other_ids': {}}
+
+
+def test_an_identity_that_disagrees_with_the_sheet_is_conflicting():
+    resolver = _identity_resolver(_identity('SF268', sex='female', specimen_kind='cell_line'))
+    columns = sample_columns({'metadata': {'sex': 'Male'}}, None, 'SF268', resolver.rules.sample_identities)
+    assert resolver.resolve(columns)['sex']['absence_reason'] == 'conflicting'
+
+
+def test_identity_rows_are_checked_against_the_release():
+    problems = RuleSet({'sample_identities': [
+        _identity('a', oncotree_code='NOTACODE'),
+        _identity('b', specimen_kind='cell line'),
+        _identity('c', cellosaurus_id='CVCL_12'),
+        _identity('d'),
+    ]}).check_against(oncotree())
+    assert any('NOTACODE' in p for p in problems)
+    assert any("'cell line'" in p for p in problems)
+    assert any('CVCL_12' in p for p in problems)
+    assert any('[d]: states nothing' in p for p in problems)
+
+
+def test_the_identity_table_is_part_of_the_rule_set_version():
+    base = dict(seed_rules().document)
+    changed = dict(base, sample_identities=base['sample_identities'][:-1])
+    assert RuleSet(changed).version != seed_rules().version

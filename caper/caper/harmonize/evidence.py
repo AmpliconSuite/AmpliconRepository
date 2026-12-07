@@ -30,6 +30,11 @@ TCGA_SAMPLE_TYPE_COLUMN = 'tcga_barcode_sample_type'
 TCGA_BARCODE_COLUMNS = ('tcga_sample_name', 'original_sample_name', 'provider_sample_name',
                         'sample_name_alias')
 
+# Not a sheet column: the sample's own name, present only when the rule set's
+# reviewed identity table has a row for it (an established line's name, a
+# study's sample barcode). Each such sample is a group of its own.
+SAMPLE_IDENTITY_COLUMN = 'sample_identity'
+
 Column = namedtuple('Column', 'name kind')
 
 # Kinds:
@@ -58,8 +63,11 @@ Column = namedtuple('Column', 'name kind')
 #   tool           the reconstruction tool the aggregator recorded for the sample
 #   tcga_sample_type  the sample-type digits of a TCGA barcode (01, 06), derived
 #                  from the sample name or a barcode column, not a sheet column
+#   identity       the sample's name, read through the rule set's reviewed
+#                  sample identity table; not a sheet column
 FIELD_COLUMNS = {
     'cancer_type': (
+        Column(SAMPLE_IDENTITY_COLUMN, 'identity'),
         Column('oncotree_code', 'oncotree_code'),
         Column('cellosaurus_ncit_id', 'ncit'),
         Column('ncit_id', 'ncit'),
@@ -109,6 +117,7 @@ FIELD_COLUMNS = {
         Column('sample_type', 'hint'),
     ),
     'specimen_kind': (
+        Column(SAMPLE_IDENTITY_COLUMN, 'identity'),
         Column('rrid', 'model_present'),
         Column('depmap_id', 'model_present'),
         Column('sanger_model_id', 'model_present'),
@@ -117,6 +126,7 @@ FIELD_COLUMNS = {
         Column('growth_pattern', 'model_form'),
     ),
     'model': (
+        Column(SAMPLE_IDENTITY_COLUMN, 'identity'),
         Column('rrid', 'model_id'),
         Column('depmap_id', 'model_id'),
         Column('sanger_model_id', 'model_id'),
@@ -124,6 +134,7 @@ FIELD_COLUMNS = {
         Column('stripped_cell_line_name', 'model_name'),
     ),
     'disease_state': (
+        Column(SAMPLE_IDENTITY_COLUMN, 'identity'),
         Column(TCGA_SAMPLE_TYPE_COLUMN, 'tcga_sample_type'),
         Column('primary_or_metastasis', 'text'),
         Column('tumor_status', 'text'),
@@ -136,6 +147,7 @@ FIELD_COLUMNS = {
         Column('reference_build', 'reference'),
     ),
     'sex': (
+        Column(SAMPLE_IDENTITY_COLUMN, 'identity'),
         Column('sex', 'text'),
         Column('patient_sex', 'text'),
         Column('gender', 'text'),
@@ -208,14 +220,16 @@ class Evidence(namedtuple('Evidence', 'field items')):
         return [(column, raw) for column, raw, kind in self.items if kind in kinds]
 
 
-def sample_columns(sample, reference_build=None, name=None):
+def sample_columns(sample, reference_build=None, name=None, identities=()):
     """A sample's evidence columns, lower-cased, blank values dropped.
 
     *sample* is ``{'metadata': {sheet column: value}, 'Cancer_type': ..., ...}``:
     one sample's sheet row plus its per-row fields, however the caller read
     them. A sheet column wins over the per-row copy of it. The reconstruction
     tool comes from the sample's feature rows, which all name the same one.
-    *name* is the sample's name on the site, read only for a TCGA barcode.
+    *name* is the sample's name on the site, read for a TCGA barcode and, when
+    *identities* (folded names, ``RuleSet.sample_identities``) holds it, as the
+    sample's reviewed identity.
     """
     columns = {}
     for column, value in (sample.get('metadata') or {}).items():
@@ -237,6 +251,8 @@ def sample_columns(sample, reference_build=None, name=None):
     code = tcga_sample_type(name, columns)
     if code is not None:
         columns[TCGA_SAMPLE_TYPE_COLUMN] = code
+    if name is not None and fold(name) in identities:
+        columns[SAMPLE_IDENTITY_COLUMN] = str(name)
     return columns
 
 

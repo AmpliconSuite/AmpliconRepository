@@ -1,0 +1,193 @@
+# Reviewed identities of samples whose names are their only metadata (#708).
+# One row per exact sample name; see the harmonization spec. Sources are public.
+sample_name	cellosaurus_id	line_name	specimen_kind	oncotree_code	disease_state	sex	confidence	source
+BT474	CVCL_0179	BT-474	cell_line	IDC	primary	female	high	Cellosaurus CVCL_0179; cancer type and state as the CCLE project
+CA718		CA718	cell_line	GB			high	Turner et al. Nature 2017 Source Data Fig 1: GBM, prior nilotinib
+CCFSTTG1	CVCL_1118	CCF-STTG1	cell_line	DIFG	primary	female	high	Cellosaurus CVCL_1118; cancer type and state as the DepMap project
+CHP212	CVCL_1125	CHP-212	cell_line	NBL	primary	male	high	Cellosaurus CVCL_1125; cancer type and state as the CCLE project
+COLO205	CVCL_0218	COLO 205	cell_line	COAD	metastatic	male	high	Cellosaurus CVCL_0218
+COLO320DM	CVCL_0219	COLO 320DM	cell_line	COAD	primary	female	high	Cellosaurus CVCL_0219
+COLO320DM_Hung2021	CVCL_0219	COLO 320DM	cell_line	COAD	primary	female	high	Cellosaurus CVCL_0219
+COLO320DM_LC	CVCL_0219	COLO 320DM	cell_line	COAD	primary	female	high	Cellosaurus CVCL_0219
+COLO320DM_mono	CVCL_0219	COLO 320DM	cell_line	COAD	primary	female	high	Cellosaurus CVCL_0219
+COLO320HSR	CVCL_0220	COLO 320HSR	cell_line	COAD	primary	female	high	Cellosaurus CVCL_0220
+D458	CVCL_1161	D458 Med	cell_line	MBLG3		male	high	Cellosaurus CVCL_1161
+DLD1	CVCL_0248	DLD-1	cell_line	COAD	primary	male	high	Cellosaurus CVCL_0248; cancer type and state as the DepMap project
+DMS114	CVCL_1174	DMS 114	cell_line	SCLC	primary	male	high	Cellosaurus CVCL_1174; cancer type and state as the CCLE project
+DMS273	CVCL_1176	DMS 273	cell_line	SCLC	metastatic	female	high	Cellosaurus CVCL_1176; cancer type and state as the CCLE project
+DU145	CVCL_0105	DU145	cell_line	PRAD	metastatic	male	high	Cellosaurus CVCL_0105; cancer type and state as the CCLE project
+EKVX	CVCL_1195	EKVX	cell_line	LUAD	primary	male	high	Cellosaurus CVCL_1195; cancer type and state as the DepMap project
+GBM39		GBM39	cell_line	GB			high	Turner et al. Nature 2017 Source Data Fig 1: GBM, prior radiotherapy; grown as a cell line
+GBM39_Wu2019		GBM39	cell_line	GB			high	Turner et al. Nature 2017 Source Data Fig 1: GBM, prior radiotherapy; grown as a cell line
+GBM39EC		GBM39	cell_line	GB			high	Turner et al. Nature 2017 Source Data Fig 1: GBM, prior radiotherapy; grown as a cell line
+GBM39EC_mono		GBM39	cell_line	GB			high	Turner et al. Nature 2017 Source Data Fig 1: GBM, prior radiotherapy; grown as a cell line
+GBM39ec_Wu2019		GBM39	cell_line	GB			high	Turner et al. Nature 2017 Source Data Fig 1: GBM, prior radiotherapy; grown as a cell line
+GBM39HSR		GBM39	cell_line	GB			high	Turner et al. Nature 2017 Source Data Fig 1: GBM, prior radiotherapy; grown as a cell line
+GBM39HSR_Wu2019		GBM39	cell_line	GB			high	Turner et al. Nature 2017 Source Data Fig 1: GBM, prior radiotherapy; grown as a cell line
+GBM6	CVCL_DG62	GBM6	cell_line	GB	primary		high	Cellosaurus CVCL_DG62
+GSC11	CVCL_DR55	GSC11	cell_line	GB	primary		high	Cellosaurus CVCL_DR55
+H1437	CVCL_1472	NCI-H1437	cell_line	LUAD	metastatic	male	high	Cellosaurus CVCL_1472; cancer type and state as the CCLE project
+H1437_ul	CVCL_1472	NCI-H1437	cell_line	LUAD	metastatic	male	high	Cellosaurus CVCL_1472; cancer type and state as the CCLE project
+H1792	CVCL_1495	NCI-H1792	cell_line	LUAD	metastatic	male	high	Cellosaurus CVCL_1495; cancer type and state as the CCLE project
+H2009	CVCL_1514	NCI-H2009	cell_line	LUAD	metastatic	female	high	Cellosaurus CVCL_1514; cancer type and state as the DepMap project
+H2170	CVCL_1535	NCI-H2170	cell_line	LUSC	primary	male	high	Cellosaurus CVCL_1535; cancer type and state as the CCLE project
+H23	CVCL_1547	NCI-H23	cell_line	LUAD	primary	male	high	Cellosaurus CVCL_1547; cancer type and state as the CCLE project
+H322M	CVCL_1557	NCI-H322M	cell_line	LUAD	primary	male	high	Cellosaurus CVCL_1557
+H460	CVCL_0459	NCI-H460	cell_line	LCLC	metastatic	male	high	Cellosaurus CVCL_0459; cancer type and state as the CCLE project
+H520	CVCL_1566	NCI-H520	cell_line	LUSC	primary	male	high	Cellosaurus CVCL_1566; cancer type and state as the CCLE project
+H522	CVCL_1567	NCI-H522	cell_line	LUAD	primary	male	high	Cellosaurus CVCL_1567; cancer type and state as the CCLE project
+H524	CVCL_1568	NCI-H524	cell_line	SCLC	metastatic	male	high	Cellosaurus CVCL_1568; cancer type and state as the CCLE project
+H716	CVCL_1581	NCI-H716	cell_line	COADREAD	metastatic	male	high	Cellosaurus CVCL_1581; cancer type and state as the DepMap project
+HARA	CVCL_2914	HARA [Human squamous cell lung carcinoma]	cell_line	LUSC	metastatic	male	high	Cellosaurus CVCL_2914; cancer type and state as the CCLE project
+HCC1395	CVCL_1249	HCC1395	cell_line	BREAST	primary	female	high	Cellosaurus CVCL_1249; cancer type and state as the DepMap project
+HCC1569	CVCL_1255	HCC1569	cell_line	BREAST	primary	female	high	Cellosaurus CVCL_1255; cancer type and state as the CCLE project
+HCC1937	CVCL_0290	HCC1937	cell_line	BREAST	primary	female	high	Cellosaurus CVCL_0290; cancer type and state as the CCLE project
+HCC1937_ul	CVCL_0290	HCC1937	cell_line	BREAST	primary	female	high	Cellosaurus CVCL_0290; cancer type and state as the CCLE project
+HCC1954	CVCL_1259	HCC1954	cell_line	BREAST	primary	female	high	Cellosaurus CVCL_1259; cancer type and state as the CCLE project
+HCC38	CVCL_1267	HCC38	cell_line	BREAST	primary	female	high	Cellosaurus CVCL_1267; cancer type and state as the CCLE project
+HCC827	CVCL_2063	HCC827	cell_line	LUAD	primary	female	high	Cellosaurus CVCL_2063; cancer type and state as the CCLE project
+HF-2354-61-09D			cell_line	GB	primary	male	high	deCarvalho et al. Nat Genet 2018, supplementary file 3 (sampleMap) and Supplementary Table 1
+HF-2927-60-19D			pdx	GB	primary	female	high	deCarvalho et al. Nat Genet 2018, supplementary file 3 (sampleMap) and Supplementary Table 1
+HF-3016-61-12D			cell_line	GB	primary	male	high	deCarvalho et al. Nat Genet 2018, supplementary file 3 (sampleMap) and Supplementary Table 1
+HF-3035-01-06D			tumor_tissue	GB	primary	female	high	deCarvalho et al. Nat Genet 2018, supplementary file 3 (sampleMap) and Supplementary Table 1
+HF-3055-61-15D			cell_line	GB	primary	male	high	deCarvalho et al. Nat Genet 2018, supplementary file 3 (sampleMap) and Supplementary Table 1
+HF-3077-01-08D			tumor_tissue	GB	primary	female	high	deCarvalho et al. Nat Genet 2018, supplementary file 3 (sampleMap) and Supplementary Table 1
+HF-3177-01-01D			tumor_tissue	GB	recurrent	male	high	deCarvalho et al. Nat Genet 2018, supplementary file 3 (sampleMap) and Supplementary Table 1
+HF-3178-60-01D			pdx	GB	primary	male	high	deCarvalho et al. Nat Genet 2018, supplementary file 3 (sampleMap) and Supplementary Table 1
+HF-3253-01-01D			tumor_tissue	GB	primary	female	high	deCarvalho et al. Nat Genet 2018, supplementary file 3 (sampleMap) and Supplementary Table 1
+HGC27	CVCL_1279	HGC-27	cell_line	STAD	metastatic		high	Cellosaurus CVCL_1279; cancer type and state as the CCLE project
+HK296		HK296	cell_line	GB			high	Turner et al. Nature 2017 Source Data Fig 1: GBM, prior XRT/TMZ/bevacizumab
+HK301		HK301	cell_line	GB	primary		high	Turner et al. Nature 2017 Source Data Fig 1: GBM, P, no prior treatment
+HK359		HK359	cell_line	GB			high	Turner et al. Nature 2017 Source Data Fig 1: GBM, prior TMZ/XRT/CCNU/CPT-11/carboplatin/bevacizumab
+HL-60	CVCL_0002	HL-60	cell_line	AML	primary	female	high	Cellosaurus CVCL_0002
+HMS001_hg38viral	CVCL_UH26	HMS001	cell_line	OPHSC	primary	male	high	Cellosaurus CVCL_UH26; Nakagawa et al. Nat Commun 2025: HPV16+ oropharyngeal SCC line
+HOP62	CVCL_1285	HOP-62	cell_line	LUAD	primary	female	high	Cellosaurus CVCL_1285; cancer type and state as the DepMap project
+IMR-5_75	CVCL_M473	IMR-5/75	cell_line	NBL	metastatic	male	high	Cellosaurus CVCL_M473
+IMR575	CVCL_M473	IMR-5/75	cell_line	NBL	metastatic	male	high	Cellosaurus CVCL_M473
+KATOIII	CVCL_0371	KATO III	cell_line	STAD	metastatic	male	high	Cellosaurus CVCL_0371; cancer type and state as the CCLE project
+MB002	CVCL_VU79	MB002	cell_line	MBLG3	primary		high	Cellosaurus CVCL_VU79
+MB411FH		Med-411FH	cell_line	MBLG3	primary		high	Turner et al. Nature 2017 Source Data Fig 1: medulloblastoma, P; group 3, MYC-amplified
+MCF7	CVCL_0031	MCF-7	cell_line	IDC	metastatic	female	high	Cellosaurus CVCL_0031; cancer type and state as the CCLE project
+NCIH2170	CVCL_1535	NCI-H2170	cell_line	LUSC	primary	male	high	Cellosaurus CVCL_1535; cancer type and state as the CCLE project
+NCIH69	CVCL_1579	NCI-H69	cell_line	SCLC	metastatic	male	high	Cellosaurus CVCL_1579; cancer type and state as the CCLE project
+Noksi	CVCL_BW57	NOK-SI	cell_line		non_malignant		high	Cellosaurus CVCL_BW57; Nakagawa et al. Nat Commun 2025: HPV-negative control; Cellosaurus flags NOK-SI as a HaCaT derivative; Problematic cell line: Contaminated (Cellosaurus)
+OE19	CVCL_1622	OE19	cell_line	ESCA	primary	male	high	Cellosaurus CVCL_1622; cancer type and state as the CCLE project
+OVCAR3	CVCL_0465	OVCAR-3	cell_line	HGSOC	metastatic	female	high	Cellosaurus CVCL_0465
+OVCAR5	CVCL_1628	OVCAR-5	cell_line	HGSOC	metastatic		high	Cellosaurus CVCL_1628; cancer type and state as the DepMap project; Problematic cell line: Possibly misclassified (Cellosaurus)
+OVCAR8	CVCL_1629	OVCAR-8	cell_line	HGSOC	primary	female	high	Cellosaurus CVCL_1629; cancer type and state as the CCLE project
+PC3	CVCL_0035	PC-3	cell_line	PRAD	metastatic	male	high	Cellosaurus CVCL_0035; cancer type and state as the CCLE project
+PC3_DM5	CVCL_0035	PC-3	cell_line	PRAD	metastatic	male	high	Cellosaurus CVCL_0035; cancer type and state as the CCLE project; monoclonal isolate of PC-3
+PC3_HSR18D	CVCL_0035	PC-3	cell_line	PRAD	metastatic	male	high	Cellosaurus CVCL_0035; cancer type and state as the CCLE project; monoclonal isolate of PC-3
+PC3DM_mono	CVCL_0035	PC-3	cell_line	PRAD	metastatic	male	high	Cellosaurus CVCL_0035; cancer type and state as the CCLE project; monoclonal isolate of PC-3
+PC3HSR_mono	CVCL_0035	PC-3	cell_line	PRAD	metastatic	male	high	Cellosaurus CVCL_0035; cancer type and state as the CCLE project; monoclonal isolate of PC-3
+PC9	CVCL_B260	PC-9	cell_line	LUAD	metastatic	male	high	Cellosaurus CVCL_B260
+PDX004_F3			pdx	OPHSC	primary	male	high	Nakagawa et al. Nat Commun 2025: PDX from a resected primary HPV+ oropharyngeal SCC
+PDX_A_cell			patient_derived_other	OPHSC	primary	male	high	Nakagawa et al. Nat Commun 2025: short-term culture of the PDX_A tumour
+PDX_A_F3_DNA			pdx	OPHSC	primary	male	high	Nakagawa et al. Nat Commun 2025: PDX from a resected primary HPV+ oropharyngeal SCC
+PDX_C_F3_DNA			pdx	OPHSC	primary	male	high	Nakagawa et al. Nat Commun 2025: PDX from a resected primary HPV+ oropharyngeal SCC
+RCMB56		RCMB56		MBLSHH	primary		high	Chapman et al. Nat Genet 2023: SHH medulloblastoma primary tumour, also an orthotopic PDX
+RPMI8226	CVCL_0014	RPMI-8226	cell_line	PCM	primary	male	high	Cellosaurus CVCL_0014; cancer type and state as the CCLE project
+RT112	CVCL_1670	RT-112	cell_line	BLADDER	primary	female	high	Cellosaurus CVCL_1670; cancer type and state as the CCLE project
+SAMEA104693039	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693039 = PD29424b; paper figures; naive parental clone
+SAMEA104693040	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693040 = PD29424a; paper figures
+SAMEA104693042	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693042 = PD29424d; paper figures
+SAMEA104693045	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693045 = PD29424g; paper figures
+SAMEA104693046	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693046 = PD29424h; paper figures
+SAMEA104693048	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693048 = PD29424j; paper figures
+SAMEA104693052	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693052 = PD29424n; paper figures
+SAMEA104693057	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693057 = PD29425b; paper figures; naive parental clone
+SAMEA104693060	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693060 = PD29425d; paper figures
+SAMEA104693063	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693063 = PD29425g; paper figures
+SAMEA104693066	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693066 = PD29425j; paper figures
+SAMEA104693068	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693068 = PD29425l; paper figures
+SAMEA104693069	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693069 = PD29426b; paper figures; naive parental clone
+SAMEA104693070	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693070 = PD29426a; paper figures
+SAMEA104693071	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693071 = PD29426c; paper figures
+SAMEA104693072	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693072 = PD29426d; paper figures
+SAMEA104693075	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693075 = PD29427b; paper figures; naive parental clone
+SAMEA104693078	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693078 = PD29427d; paper figures
+SAMEA104693082	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693082 = PD29427h; paper figures
+SAMEA104693085	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693085 = PD29427k; paper figures
+SAMEA104693090	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693090 = PD29427p; paper figures
+SAMEA104693096	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693096 = PD29428b; paper figures; naive parental clone
+SAMEA104693098	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693098 = PD29428c; paper figures
+SAMEA104693100	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693100 = PD29428e; paper figures
+SAMEA104693101	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693101 = PD29428f; paper figures
+SAMEA104693106	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693106 = PD29429e; paper figures
+SAMEA104693107	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693107 = PD29429f; paper figures
+SAMEA104693108	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693108 = PD29429g; paper figures
+SAMEA104693109	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693109 = PD29429h; paper figures
+SAMEA104693111	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693111 = PD29429j; paper figures
+SAMEA104693119	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693119 = PD29426g; paper figures
+SAMEA104693120	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693120 = PD29426h; paper figures
+SAMEA104693121	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693121 = PD29429r; paper figures
+SAMEA104693122	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693122 = PD29429s; paper figures
+SAMEA104693123	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693123 = PD29429t; paper figures
+SAMEA104693124	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693124 = PD29429u; paper figures
+SAMEA104693125	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693125 = PD29429j2; paper figures
+SAMEA104693126	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693126 = PD29429i2; paper figures
+SAMEA5842721	CVCL_0320	HT-29	cell_line	COAD	primary	female	high	Cellosaurus CVCL_0320; cancer type and state as the CCLE project; Shoshani et al. Nature 2021; ENA SAMEA5842721 = PD45711a; paper figures
+SAMEA5842722	CVCL_0320	HT-29	cell_line	COAD	primary	female	high	Cellosaurus CVCL_0320; cancer type and state as the CCLE project; Shoshani et al. Nature 2021; ENA SAMEA5842722 = PD45712a; paper figures
+SAMEA5842723	CVCL_0320	HT-29	cell_line	COAD	primary	female	high	Cellosaurus CVCL_0320; cancer type and state as the CCLE project; Shoshani et al. Nature 2021; ENA SAMEA5842723 = PD45713a; paper figures
+SAMEA5842724	CVCL_0320	HT-29	cell_line	COAD	primary	female	high	Cellosaurus CVCL_0320; cancer type and state as the CCLE project; Shoshani et al. Nature 2021; ENA SAMEA5842724 = PD45714a; paper figures
+SAMEA5842725			cell_line	COAD		female	medium	Shoshani et al. Nature 2021; ENA SAMEA5842725 = PD45715a; ENA phenotype Colon + female; inside the HT-29 PD run; line not settled: HT-29 or COLO 320DM
+SAMEA5842726			cell_line	COAD		female	medium	Shoshani et al. Nature 2021; ENA SAMEA5842726 = PD45716a; ENA phenotype Colon + female; inside the HT-29 PD run; line not settled: HT-29 or COLO 320DM
+SAMEA5842727	CVCL_0320	HT-29	cell_line	COAD	primary	female	high	Cellosaurus CVCL_0320; cancer type and state as the CCLE project; Shoshani et al. Nature 2021; ENA SAMEA5842727 = PD45717a; paper figures
+SAMEA5842728	CVCL_0320	HT-29	cell_line	COAD	primary	female	high	Cellosaurus CVCL_0320; cancer type and state as the CCLE project; Shoshani et al. Nature 2021; ENA SAMEA5842728 = PD45718a; paper figures
+SAMEA5842729			cell_line	COAD		female	medium	Shoshani et al. Nature 2021; ENA SAMEA5842729 = PD45719a; ENA phenotype Colon + female; inside the HT-29 PD run; line not settled: HT-29 or COLO 320DM
+SAMEA5842731			cell_line	COAD		female	medium	Shoshani et al. Nature 2021; ENA SAMEA5842731 = PD45721a; ENA phenotype Colon + female; inside the HT-29 PD run; line not settled: HT-29 or COLO 320DM
+SAMEA5842734	CVCL_0063	HEK293T	cell_line		non_malignant	female	high	Cellosaurus CVCL_0063; Shoshani et al. Nature 2021; ENA SAMEA5842734 = PD45725b; paper figures
+SAMEA5842735	CVCL_0063	HEK293T	cell_line		non_malignant	female	high	Cellosaurus CVCL_0063; Shoshani et al. Nature 2021; ENA SAMEA5842735 = PD45726b; ENA phenotype Embryonic Kidney; paper uses 293T
+SAMEA5842736	CVCL_0063	HEK293T	cell_line		non_malignant	female	high	Cellosaurus CVCL_0063; Shoshani et al. Nature 2021; ENA SAMEA5842736 = PD45727b; paper figures
+SAMEA5842737	CVCL_0063	HEK293T	cell_line		non_malignant	female	high	Cellosaurus CVCL_0063; Shoshani et al. Nature 2021; ENA SAMEA5842737 = PD45728b; paper figures
+SAMEA5842738	CVCL_0063	HEK293T	cell_line		non_malignant	female	high	Cellosaurus CVCL_0063; Shoshani et al. Nature 2021; ENA SAMEA5842738 = PD45729b; ENA phenotype Embryonic Kidney; paper uses 293T
+SAMEA5842741	CVCL_0063	HEK293T	cell_line		non_malignant	female	high	Cellosaurus CVCL_0063; Shoshani et al. Nature 2021; ENA SAMEA5842741 = PD45732b; ENA phenotype Embryonic Kidney; paper uses 293T
+SAMEA5842748	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA5842748 = PD45739a; ENA phenotype Cervix (ArrayExpress-Phenotype); study is HeLa MTX resistance
+SAMEA5842749	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA5842749 = PD45740a; ENA phenotype Cervix (ArrayExpress-Phenotype); study is HeLa MTX resistance
+SAMEA5842750	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA5842750 = PD45741a; ENA phenotype Cervix (ArrayExpress-Phenotype); study is HeLa MTX resistance
+SAMEA5842751	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA5842751 = PD45742a; ENA phenotype Cervix (ArrayExpress-Phenotype); study is HeLa MTX resistance
+SAMEA5842752	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA5842752 = PD45743a; ENA phenotype Cervix (ArrayExpress-Phenotype); study is HeLa MTX resistance
+SAMEA5842756	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA5842756 = PD45747a; ENA phenotype Cervix (ArrayExpress-Phenotype); study is HeLa MTX resistance
+SAMEA5842758	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA5842758 = PD45749a; ENA phenotype Cervix (ArrayExpress-Phenotype); study is HeLa MTX resistance
+SAMEA5842761	CVCL_0248	DLD-1	cell_line	COAD	primary	male	medium	Cellosaurus CVCL_0248; cancer type and state as the DepMap project; Shoshani et al. Nature 2021; ENA SAMEA5842761 = PD45752a; ENA phenotype Colon + male; DLD-1 is the only male colon line in Methods
+SAMEA5842762	CVCL_0248	DLD-1	cell_line	COAD	primary	male	medium	Cellosaurus CVCL_0248; cancer type and state as the DepMap project; Shoshani et al. Nature 2021; ENA SAMEA5842762 = PD45753a; ENA phenotype Colon + male; DLD-1 is the only male colon line in Methods
+SAMEA5842763	CVCL_0248	DLD-1	cell_line	COAD	primary	male	medium	Cellosaurus CVCL_0248; cancer type and state as the DepMap project; Shoshani et al. Nature 2021; ENA SAMEA5842763 = PD45754a; ENA phenotype Colon + male; DLD-1 is the only male colon line in Methods
+SAMEA5842764	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA5842764 = PD45755a; ENA phenotype Cervix (ArrayExpress-Phenotype); study is HeLa MTX resistance
+SAMEA5842765	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA5842765 = PD45756a; ENA phenotype Cervix (ArrayExpress-Phenotype); study is HeLa MTX resistance
+SAMEA5842766	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA5842766 = PD45757a; ENA phenotype Cervix (ArrayExpress-Phenotype); study is HeLa MTX resistance
+SAMEA5842767	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA5842767 = PD45758a; ENA phenotype Cervix (ArrayExpress-Phenotype); study is HeLa MTX resistance
+SAMEA5842768	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA5842768 = PD45759a; paper figures
+SAMEA5842769	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA5842769 = PD45760a; paper figures
+SAMEA6127082			tumor_tissue	BOWEL	metastatic	female	high	Shoshani et al. Nature 2021; ENA SAMEA6127082 = PD46552a; paper figures; patient CRC tumour: patient 2 metastasis (post-treatment) (metastatic colorectal cancer, Supplementary Table 1)
+SAMEA6127083			tumor_tissue	BOWEL	primary	female	high	Shoshani et al. Nature 2021; ENA SAMEA6127083 = PD46552c; paper figures; patient CRC tumour: patient 2 primary (pre-treatment) (metastatic colorectal cancer, Supplementary Table 1)
+SAMEA6127084			tumor_tissue	BOWEL	metastatic	female	high	Shoshani et al. Nature 2021; ENA SAMEA6127084 = PD46552d; paper figures; patient CRC tumour: patient 2 metastasis (metastatic colorectal cancer, Supplementary Table 1)
+SAMEA6127085			tumor_tissue	BOWEL	primary	female	high	Shoshani et al. Nature 2021; ENA SAMEA6127085 = PD46553a; paper figures; patient CRC tumour: patient 1 primary (pre-treatment) (metastatic colorectal cancer, Supplementary Table 1)
+SAMEA6127086			tumor_tissue	BOWEL	metastatic	female	high	Shoshani et al. Nature 2021; ENA SAMEA6127086 = PD46553c; paper figures; patient CRC tumour: patient 1 metastasis (post-treatment) (metastatic colorectal cancer, Supplementary Table 1)
+SCC090_GRCh38_viral	CVCL_1899	UPCI-SCC-090	cell_line	OPHSC	primary	male	high	Cellosaurus CVCL_1899; UPCI:SCC090, HPV16+ base-of-tongue SCC (Pang et al. Clin Cancer Res 2021)
+SCC154_combined	CVCL_2230	UPCI-SCC-154	cell_line	OPHSC	primary	male	high	Cellosaurus CVCL_2230; Nakagawa et al. Nat Commun 2025: HPV16+ line, ATCC CRL-3241
+SCLC21H	CVCL_0024	SCLC-21H	cell_line	SCLC	metastatic	male	high	Cellosaurus CVCL_0024; cancer type and state as the CCLE project
+SF268	CVCL_1689	SF268	cell_line	DIFG	primary		high	Cellosaurus CVCL_1689; cancer type and state as the DepMap project; Problematic cell line: Possibly misidentified (Cellosaurus)
+SF295	CVCL_1690	SF295	cell_line	GB	primary	female	high	Cellosaurus CVCL_1690; cancer type and state as the CCLE project
+SJSA1	CVCL_1697	SJSA-1	cell_line	OS	primary	male	high	Cellosaurus CVCL_1697; cancer type and state as the DepMap project
+SKBR3	CVCL_0033	SK-BR-3	cell_line	BREAST	metastatic	female	high	Cellosaurus CVCL_0033; cancer type and state as the DepMap project
+SKMEL2	CVCL_0069	SK-MEL-2	cell_line	MEL	metastatic	male	high	Cellosaurus CVCL_0069; cancer type and state as the CCLE project
+SKMEL28	CVCL_0526	SK-MEL-28	cell_line	SKCM	primary	male	high	Cellosaurus CVCL_0526
+SKOV3	CVCL_0532	SK-OV-3	cell_line	SOC	metastatic	female	high	Cellosaurus CVCL_0532; cancer type and state as the CCLE project
+SN12C	CVCL_1705	SN12C	cell_line	RCC	primary	male	high	Cellosaurus CVCL_1705
+SNU16	CVCL_0076	SNU-16	cell_line	STAD	metastatic	female	high	Cellosaurus CVCL_0076; cancer type and state as the CCLE project
+SW620	CVCL_0547	SW620	cell_line	COAD	metastatic	male	high	Cellosaurus CVCL_0547; cancer type and state as the DepMap project
+T001_primary_DNA			tumor_tissue	OPHSC	primary		medium	Nakagawa et al. Nat Commun 2025: surgical HPV+ oropharyngeal SCC; naming follows the primary-tumour cohort of Pang et al. Clin Cancer Res 2021
+T002_primary_DNA			tumor_tissue	OPHSC	primary		medium	Nakagawa et al. Nat Commun 2025: surgical HPV+ oropharyngeal SCC; naming follows the primary-tumour cohort of Pang et al. Clin Cancer Res 2021
+T003_primary_DNA			tumor_tissue	OPHSC	primary		medium	Nakagawa et al. Nat Commun 2025: surgical HPV+ oropharyngeal SCC; naming follows the primary-tumour cohort of Pang et al. Clin Cancer Res 2021
+T004_primary_DNA			tumor_tissue	OPHSC	primary		medium	Nakagawa et al. Nat Commun 2025: surgical HPV+ oropharyngeal SCC; naming follows the primary-tumour cohort of Pang et al. Clin Cancer Res 2021
+T006_primary			tumor_tissue	OPHSC	primary		medium	Nakagawa et al. Nat Commun 2025: surgical HPV+ oropharyngeal SCC; naming follows the primary-tumour cohort of Pang et al. Clin Cancer Res 2021
+T007_primary			tumor_tissue	OPHSC	primary		medium	Nakagawa et al. Nat Commun 2025: surgical HPV+ oropharyngeal SCC; naming follows the primary-tumour cohort of Pang et al. Clin Cancer Res 2021
+T008_primary			tumor_tissue	OPHSC	primary		medium	Nakagawa et al. Nat Commun 2025: surgical HPV+ oropharyngeal SCC; naming follows the primary-tumour cohort of Pang et al. Clin Cancer Res 2021
+T009_primary			tumor_tissue	OPHSC	primary		medium	Nakagawa et al. Nat Commun 2025: surgical HPV+ oropharyngeal SCC; naming follows the primary-tumour cohort of Pang et al. Clin Cancer Res 2021
+THP1	CVCL_0006	THP-1	cell_line	AML	primary	male	high	Cellosaurus CVCL_0006; cancer type and state as the CCLE project
+TR14	CVCL_B474	TR14	cell_line	NBL	primary	male	high	Cellosaurus CVCL_B474
+TR14_Hung2021	CVCL_B474	TR14	cell_line	NBL	primary	male	high	Cellosaurus CVCL_B474
+UACC1598	CVCL_4040	UACC-1598	cell_line	SOC	primary	female	high	Cellosaurus CVCL_4040
+UACC812	CVCL_1781	UACC-812	cell_line	IDC	primary	female	high	Cellosaurus CVCL_1781; cancer type and state as the CCLE project
+UCSD-002.5			tumor_tissue	BOWEL	primary		high	Turner et al. Nature 2017 Source Data Fig 1: colon cancer, P, cancer tissue
+UCSD-002.7			tumor_tissue	PANCREAS	primary		high	Turner et al. Nature 2017 Source Data Fig 1: pancreatic cancer, P, cancer tissue
