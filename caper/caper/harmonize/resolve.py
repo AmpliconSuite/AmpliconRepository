@@ -41,6 +41,10 @@ RESOLVER_VERSION = 3
 # follow a decided cancer type, as they follow a resolved one.
 DECIDABLE_FIELDS = ('cancer_type',)
 
+# Cancer-type context columns that name the primary site, read by ``by_site``.
+SITE_CONTEXT_COLUMNS = ('primary_tumor_site', 'primary_site', 'organ_of_origin', 'tissue_of_origin',
+                        'tumor_site', 'primary_sublocation')
+
 SOURCE_RANK = {'id_lookup': 0, 'column': 1, 'synonym': 2}
 CONFIDENCE_RANK = {'high': 0, 'medium': 1, 'low': 2}
 
@@ -142,8 +146,13 @@ class Resolver:
             return self.rules.rule_id('extension_nodes', code)
         return f'{rule}@{self.tree.release}'
 
-    def _cancer_text(self, column, raw, tissue):
+    def _cancer_text(self, column, raw, tissue, sites=frozenset()):
         for folded in parts(raw):
+            code = self.rules.site_qualified('cancer_type', folded, sites)
+            if code is not None:
+                yield Candidate(code, 'synonym', 'medium', column, raw,
+                                self.rules.rule_id('by_site.cancer_type', folded))
+                continue
             code, qualified = self.rules.tissue_qualified('cancer_type', folded, tissue)
             if qualified:
                 if code is not None:
@@ -215,15 +224,26 @@ class Resolver:
                   for c in self._tissue_candidates('tissue', column, raw)}
         return stated.pop() if len(stated) == 1 else None
 
+    @staticmethod
+    def _stated_sites(evidence, tissue_evidence):
+        """Every primary site a sample's site columns state, folded: the cancer-type
+        context columns that name a site, and the tissue columns."""
+        items = [(column, raw) for column, raw, kind in evidence.items
+                 if kind == 'context' and column in SITE_CONTEXT_COLUMNS]
+        if tissue_evidence is not None:
+            items += [(column, raw) for column, raw, _ in tissue_evidence.items]
+        return frozenset(folded for _, raw in items for folded in parts(raw))
+
     def cancer_type(self, evidence, tissue_evidence=None):
         items = evidence.items
         resolvable = [i for i in items if i[2] not in ('context', 'idh')]
         idh = self._stated_idh(evidence)
         tissue = self._stated_tissue(tissue_evidence) if tissue_evidence is not None else None
+        sites = self._stated_sites(evidence, tissue_evidence)
         candidates, named_nothing = [], False
         for column, raw, kind in resolvable:
             if kind == 'text':
-                found = list(self._cancer_text(column, raw, tissue))
+                found = list(self._cancer_text(column, raw, tissue, sites))
             else:
                 found = [c for c in [self._cancer_identifier(column, raw, kind)] if c]
             for candidate in found:

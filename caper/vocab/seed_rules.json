@@ -63,6 +63,14 @@
     "GBM": {"from": "ADIFG", "idh_wildtype": "GB", "idh_mutant": "ASTR"}
   },
 
+  "by_site": {
+    "cancer_type": {
+      "_why": "Urothelial carcinoma is one label for several OncoTree nodes below the Bladder/Urinary Tract tissue, told apart only by the primary site. CUGA (Lv et al., Cancer Discov 2025) writes it in tumor_site: 605 of its 1,402 samples say Pelvis or Ureter, which are upper-tract tumours; HMF writes it in primary_sublocation (Pyelum is the renal pelvis). Measured on prod's public corpus, 2026-12-05 snapshot. 'Pelvis' qualifies only a urothelial label, where it can only mean the renal pelvis.",
+      "Urothelial carcinoma": {"Bladder": "BLCA", "Urinary bladder": "BLCA", "Pelvis": "UTUC", "Renal pelvis": "UTUC", "Pyelum": "UTUC", "Ureter": "UTUC", "Upper urinary tract": "UTUC", "Urethra": "UCU", "Urachus": "URCA"},
+      "Urothelial carcinoma, other": {"Bladder": "BLCA", "Urinary bladder": "BLCA", "Pelvis": "UTUC", "Renal pelvis": "UTUC", "Pyelum": "UTUC", "Ureter": "UTUC", "Upper urinary tract": "UTUC", "Urethra": "UCU", "Urachus": "URCA"}
+    }
+  },
+
   "by_tissue": {
     "cancer_type": {
       "_why": "OncoTree has pleural, peritoneal and testicular mesothelioma and no node above them below the root. The tissue must come from the sample's own primary-site columns (HMF primary_sublocation, a DepMap lineage), never from where a metastasis was biopsied; with none stated the sample is AR:MESO, mesothelioma with the site not stated, so it is still found by cancer type (Jens, 2026-12-05). HMF writes 'Mesothelium' as the primary location of its mesotheliomas.",
@@ -401,7 +409,10 @@
       "Metastatic tumor biopsy": "metastatic",
       "Additional - New Primary": "second_malignancy",
       "Additional Primary": "second_malignancy",
-      "Second malignancy": "second_malignancy"
+      "Second malignancy": "second_malignancy",
+      "Progressive": "recurrent",
+      "Progression": "recurrent",
+      "Relapse": "recurrent"
     },
     "sex": {},
     "species": {

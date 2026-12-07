@@ -25,6 +25,11 @@ Tables:
                           ``otherwise`` is the node for any other or no stated
                           tissue ("Uterus" is Uterus unless Cervix is stated),
                           and without it the label alone names no node
+``by_site[field]``        folded text whose node depends on the primary site
+                          a sample's own site columns name, below the tissue
+                          level ("Urothelial carcinoma" + renal pelvis is upper
+                          tract); a label with no listed site stated, or with
+                          two that disagree, falls through to the other tables
 ``by_cancer_tissue[field]`` folded text whose value holds only for a sample
                           whose cancer is solid ("Blood" is then the normal)
 ``groupings``             named unions of subtrees and legacy labels (GBM,
@@ -115,6 +120,11 @@ class RuleSet:
             field: _folded_table(f'by_tissue.{field}', table)
             for field, table in document.get('by_tissue', {}).items() if not field.startswith('_')
         }
+        self.by_site = {
+            field: {label: _folded_table(f'by_site.{field}[{label}]', sites)
+                    for label, sites in _folded_table(f'by_site.{field}', table).items()}
+            for field, table in document.get('by_site', {}).items() if not field.startswith('_')
+        }
         self.by_cancer_tissue = {
             field: _folded_table(f'by_cancer_tissue.{field}', table)
             for field, table in document.get('by_cancer_tissue', {}).items()
@@ -147,6 +157,16 @@ class RuleSet:
         if tissue and tissue in entry:
             return entry[tissue], True
         return entry.get(OTHERWISE), True
+
+    def site_qualified(self, field, folded, sites):
+        """``by_site``'s node for a label given the folded sites a sample states,
+        or None when the label has no entry, no listed site is stated, or the
+        stated sites name different nodes."""
+        entry = self.by_site.get(field, {}).get(folded)
+        if not entry:
+            return None
+        codes = {entry[site] for site in sites if site in entry}
+        return codes.pop() if len(codes) == 1 else None
 
     def tissue_alternatives(self, field, folded):
         """The nodes ``by_tissue`` gives a label for a stated tissue: what refines its ``otherwise``."""
@@ -220,6 +240,10 @@ class RuleSet:
                     if tissue != OTHERWISE and tissue not in tissues:
                         problems.append(f'by_tissue.{field}[{key}]: {tissue} is not a tissue of {tree.release}')
                     check(f'by_tissue.{field}[{key}]', code)
+        for field, table in self.by_site.items():
+            for key, entry in table.items():
+                for site, code in entry.items():
+                    check(f'by_site.{field}[{key}][{site}]', code)
         for field, table in self.by_cancer_tissue.items():
             allowed = ENUMERATED_SYNONYMS.get(field)
             for key, entry in table.items():

@@ -300,7 +300,7 @@ drift apart.
   | | `other` | None of the above; a note is required | — |
   | `disease_state` | `primary` | From the original tumour at its site of origin, before any recurrence; pre-invasive lesions (e.g. DCIS) count here. For a model, derived from such a tumour | A biopsy from an organ other than the primary's |
   | | `metastatic` | From a site the cancer spread to, lymph-node metastases included, or a model derived from one. A biopsy site that differs from the primary organ is evidence | Locally advanced disease at the primary site |
-  | | `recurrent` | From tumour that returned after treatment or remission (e.g. GLASS `R1`/`R2`) | A second, unrelated primary (→ `second_malignancy`) |
+  | | `recurrent` | Shown as "Recurrent or progressive". From tumour sampled after initial diagnosis because the disease came back or kept growing: recurrence, relapse, or progression (e.g. GLASS `R1`/`R2`; the pediatric brain-tumour cohorts' "Progressive", which they keep apart from "Recurrence" but sites use loosely) | A second, unrelated primary (→ `second_malignancy`) |
   | | `second_malignancy` | From a second, separate cancer in the same patient (a new primary, e.g. a meningioma after medulloblastoma; GDC "Additional - New Primary") | A recurrence or metastasis of the first cancer |
   | | `non_malignant` | Stated benign or non-neoplastic | Pre-invasive or in-situ lesions (→ `primary`) |
   | `sex` | `female` / `male` | As recorded for the donor (for a model, the donor of the original tumour) | Anything inferred from sequence data; the curator does not infer sex |
@@ -395,6 +395,13 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
 - HMF records cervical cancers as location Uterus with sub-location Cervix;
   "Uterus" then means Cervix, because OncoTree's Cervix is not below Uterus
   (a `by_tissue` rule with an `otherwise` of Uterus).
+- Some cancer types split below the tissue by primary site alone. Urothelial
+  carcinoma is Bladder Urothelial Carcinoma (BLCA) in the bladder, Upper Tract
+  Urothelial Carcinoma (UTUC) in the renal pelvis or ureter, and Urethral
+  Urothelial Carcinoma (UCU) in the urethra. A `by_site` rule reads the site
+  from the sample's primary-site columns (CUGA `tumor_site`, HMF
+  `primary_sublocation`); with no site, or two that disagree, the sample stays
+  at Bladder/Urinary Tract.
 
 ### 6.3 `specimen_site`
 

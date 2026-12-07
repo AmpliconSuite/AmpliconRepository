@@ -87,6 +87,8 @@ FIELD_COLUMNS = {
         Column('idh', 'idh'),
         Column('primary_tumor_site', 'context'),
         Column('primary_site', 'context'),
+        Column('tumor_site', 'context'),
+        Column('primary_sublocation', 'context'),
         Column('organ_of_origin', 'context'),
         Column('tissue_of_origin', 'context'),
         Column('lineage', 'context'),

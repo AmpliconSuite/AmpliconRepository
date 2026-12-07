@@ -524,6 +524,26 @@ def test_mesothelioma_takes_its_node_from_the_stated_primary_site(resolver):
     assert cancer(resolver, **hmf, oncotree_code='LUAD')['absence_reason'] == 'conflicting'
 
 
+def test_urothelial_carcinoma_takes_its_node_from_the_stated_primary_site(resolver):
+    # CUGA writes the site in tumor_site, HMF in primary_sublocation.
+    assert code_of(cancer(resolver, cancer_type='Urothelial carcinoma', tumor_site='Bladder')) == 'BLCA'
+    assert code_of(cancer(resolver, cancer_type='Urothelial carcinoma', tumor_site='Pelvis')) == 'UTUC'
+    assert code_of(cancer(resolver, cancer_type='Urothelial carcinoma', tumor_site='Ureter')) == 'UTUC'
+    hmf = {'cancer_type': 'Urothelial tract', 'cancer_subtype': 'Urothelial carcinoma, other'}
+    assert code_of(cancer(resolver, **hmf, primary_sublocation='Pyelum')) == 'UTUC'
+    assert code_of(cancer(resolver, **hmf, primary_sublocation='Urethra')) == 'UCU'
+    # No site, or two that name different nodes: the tissue-level node, as before.
+    assert code_of(cancer(resolver, cancer_type='Urothelial carcinoma')) == 'BLADDER'
+    assert code_of(cancer(resolver, **hmf, primary_sublocation='Pyelum and Urethra')) == 'BLADDER'
+    # Where a metastasis was biopsied is not the primary site.
+    assert code_of(cancer(resolver, cancer_type='Urothelial carcinoma', biopsy_site='Ureter')) == 'BLADDER'
+
+
+def test_progression_is_read_as_recurrent_or_progressive(resolver):
+    for raw in ('Progressive', 'Progression', 'Relapse'):
+        assert resolver.resolve({'tumor_status': raw})['disease_state']['value'] == 'recurrent'
+
+
 def test_cup_as_a_primary_site_states_no_tissue(resolver):
     tissue = resolver.resolve({'primary_sublocation': 'CUP'})['tissue']
     assert tissue['value'] is None and tissue['absence_reason'] == 'unmappable'
