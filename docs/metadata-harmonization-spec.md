@@ -156,7 +156,7 @@ this.
 | D15 | **Pediatric means under 18** (§6.8). |
 | D16 | **A rule change never overrides a human correction; it sends affected confirmations back to review** and emails the owners (§9.4, §16.1). |
 | D17 | **The criteria for giving a sample a label are defined and shown in the interface** at the point of decision, and the curator is held to the same criteria (§5.7). |
-| D18 | **The sequencing assay is harmonized**, in four parts: strategy, analyte, resolution and read type (§6.10). **Strategy, analyte and resolution have a site value.** AmpliconSuite analyses bulk WGS of genomic DNA and the site hosts nothing else (2026-12-07), so a part no column states takes `wgs`, `genomic_dna` or `bulk` (source `site_default`, high). A stated value wins. Read type has no site value, since the site hosts short and long reads: an unstated read type stays `missing`. When the site takes a second value for a part, that part loses its site value. |
+| D18 | **The sequencing assay is harmonized**, in four parts: strategy, analyte, resolution and read type (§6.10). **Strategy, analyte and resolution have a site value.** AmpliconSuite analyses bulk WGS of genomic DNA and the site hosts nothing else (2026-12-07), so a part no column states takes `wgs`, `genomic_dna` or `bulk` (source `site_default`, high). A stated value wins. Read type has no site value, since the site hosts short and long reads; but a sample whose aggregation recorded no reconstruction tool (before 2026-07-15) is short reads, because every such sample was an AmpliconArchitect run (rule `site_assay.no_tool_recorded`). When the site takes a second value for a part, that part loses its site value. |
 
 ---
 
@@ -546,12 +546,13 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
   or that is stated only in words naming no value ("PromethION"), takes the
   value every sample on the site has: `wgs`, `genomic_dna`, `bulk` (source
   `site_default`, confidence `high`, rule `site_assay.<part>`). Values that
-  disagree stay `conflicting`. A read type nothing states is `missing`; a
-  project usually shares one, so its unstated samples form one review group,
-  and one decision covers them.
+  disagree stay `conflicting`. A read type nothing states, on a sample whose
+  aggregation recorded no tool, is `short_read` (rule
+  `site_assay.no_tool_recorded`).
 - The aggregator writes AmpliconArchitect as the tool unless it finds a CoRAL
   signal in the sample's files, and aggregations before 2026-07-15 write no
-  tool; those samples get no read type from it.
+  tool. Every sample with no tool was an AmpliconArchitect run (4,319 public
+  samples, confirmed 2026-12-07), so those get `short_read` from `site_default`.
 - SRA's `AMPLICON` strategy (PCR-amplicon sequencing) is not a synonym: on this
   site the word means a focal amplification, so it goes to review.
 
@@ -1086,8 +1087,8 @@ Against a snapshot of the public corpus equivalent to §2:
     curator request for a group contains the criteria at that version.
 16. Rodriguez-Fos 2023's samples get `assay_strategy: wgs` and
     `assay_read_type: short_read`; every CoRAL sample gets `assay_read_type:
-    long_read`; a sample with no assay evidence is `wgs`, `genomic_dna` and
-    `bulk` from `site_default`, with read type `missing`.
+    long_read`; a sample with no assay evidence and no recorded tool is
+    `wgs`, `genomic_dna`, `bulk` and `short_read` from `site_default`.
 
 ---
 

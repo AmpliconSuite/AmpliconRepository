@@ -469,9 +469,11 @@ SITE = {'assay_strategy': 'wgs', 'assay_analyte': 'genomic_dna', 'assay_resoluti
 
 
 def test_an_unstated_assay_part_takes_the_value_every_sample_has(resolver):
-    # Nothing stated: strategy, analyte and resolution are the site's, read type stays missing.
+    # Nothing stated, no tool recorded: an aggregation from before the tool was
+    # recorded, all of them AmpliconArchitect runs, so short reads.
     out = resolver.resolve(sample_columns({'metadata': {}, 'Cancer_type': 'Lung'}))
-    assert assay(resolver, {'metadata': {}, 'Cancer_type': 'Lung'}) == {**SITE, 'assay_read_type': 'missing'}
+    assert assay(resolver, {'metadata': {}, 'Cancer_type': 'Lung'}) == {**SITE, 'assay_read_type': 'short_read'}
+    assert out['assay_read_type']['rule'] == 'site_assay.no_tool_recorded'
     record = out['assay_analyte']
     assert (record['source'], record['confidence'], record['rule']) == (
         'site_default', 'high', 'site_assay.assay_analyte')
@@ -494,9 +496,10 @@ def test_words_that_name_no_assay_part_leave_the_site_value(resolver):
     parts = assay(resolver, {'metadata': {'library_strategy': 'WGS', 'instrument_model': 'PromethION',
                                           'sequencing_platform': 'OXFORD_NANOPORE'}})
     assert parts == {**SITE, 'assay_read_type': 'long_read'}
-    # SRA's AMPLICON strategy names nothing; read type, which has no site value, reports it.
-    parts = assay(resolver, {'metadata': {'library_strategy': 'AMPLICON'}})
-    assert parts == {**SITE, 'assay_read_type': 'unmappable'}
+    # SRA's AMPLICON strategy names nothing; read type comes from the tool, not from it.
+    parts = assay(resolver, {'metadata': {'library_strategy': 'AMPLICON'},
+                             'Reconstruction tool': 'AmpliconArchitect'})
+    assert parts == {**SITE, 'assay_read_type': 'short_read'}
 
 
 def test_assay_values_that_disagree_stay_conflicting(resolver):
@@ -512,9 +515,11 @@ def test_the_reconstruction_tool_states_the_read_type(resolver):
     assert coral['assay_strategy']['source'] == 'site_default'
     assert assay(resolver, {'metadata': {}, 'Reconstruction tool': 'AmpliconArchitect'})[
         'assay_read_type'] == 'short_read'
-    # What the aggregator writes when it has no record is no evidence.
-    assert assay(resolver, {'metadata': {}, 'Reconstruction tool': 'Not Provided'})[
-        'assay_read_type'] == 'missing'
+    # The aggregator's placeholder is no tool: short reads, as for an aggregation
+    # that predates the tool.
+    placeholder = resolver.resolve(sample_columns({'metadata': {}, 'Reconstruction tool': 'Not Provided'}))
+    assert (placeholder['assay_read_type']['value'], placeholder['assay_read_type']['rule']) == (
+        'short_read', 'site_assay.no_tool_recorded')
     # A sheet that disagrees with the tool is a conflict, not a tie-break.
     assert assay(resolver, {'metadata': {'platform': 'ILLUMINA'}, 'Reconstruction tool': 'CoRAL'})[
         'assay_read_type'] == 'conflicting'

@@ -509,8 +509,10 @@ class Resolver:
         What a column states, and otherwise what is true of every sample on the
         site (``vocab.SITE_ASSAY``): a part no column states, or states only in
         words that name no value ("PromethION"), takes the site's value. Values
-        that disagree stay ``conflicting``. Read type has no site value, so an
-        unstated read type is ``missing``.
+        that disagree stay ``conflicting``. Read type has no site value: the
+        site hosts short and long reads. A read type nothing states is short
+        reads when the aggregation recorded no tool (``vocab.READ_TYPE_WITHOUT_TOOL``);
+        a recorded tool that is neither AmpliconArchitect nor CoRAL leaves it ``unmappable``.
         """
         candidates, names_nothing = [], False
         for column, raw, kind in evidence.items:
@@ -528,16 +530,20 @@ class Resolver:
                 names_nothing = True
         if not candidates:
             if part in vocab.SITE_ASSAY:
-                return self._site_value(part, evidence.items)
+                return self._site_value(part, evidence.items, vocab.SITE_ASSAY[part],
+                                        f'site_assay.{part}')
+            if part == 'assay_read_type' and not any(kind == 'tool' for *_, kind in evidence.items):
+                return self._site_value(part, evidence.items, vocab.READ_TYPE_WITHOUT_TOOL,
+                                        'site_assay.no_tool_recorded')
             # The columns are shared by the four parts: "WGS" says nothing about
             # the analyte, so for the analyte it is no evidence, not unmappable.
             reason = 'unmappable' if names_nothing else 'missing'
             return self._record(absence=reason, items=evidence.items)
         return self._single_valued(evidence, candidates)
 
-    def _site_value(self, part, items):
-        record = self._record(value=vocab.SITE_ASSAY[part], items=items)
-        record.update(source='site_default', confidence='high', rule=f'site_assay.{part}')
+    def _site_value(self, part, items, value, rule):
+        record = self._record(value=value, items=items)
+        record.update(source='site_default', confidence='high', rule=rule)
         return record
 
     def _names_an_assay_part(self, column, raw):

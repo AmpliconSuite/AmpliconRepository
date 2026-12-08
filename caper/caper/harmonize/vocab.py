@@ -92,6 +92,13 @@ READ_TYPE_OF_TOOL = {'ampliconarchitect': 'short_read', 'coral': 'long_read'}
 # reads. When the site takes a second value for a part, remove that part.
 SITE_ASSAY = {'assay_strategy': 'wgs', 'assay_analyte': 'genomic_dna', 'assay_resolution': 'bulk'}
 
+# The read type of a sample whose aggregation recorded no reconstruction tool.
+# Aggregations before 2026-07-15 record none, and every such sample on the site
+# was reconstructed by AmpliconArchitect from short reads (confirmed
+# 2026-12-07: 4,319 public samples in 10 projects). The placeholder "Not
+# Provided" counts as no tool: no public sample has it (prod, 2026-12-05).
+READ_TYPE_WITHOUT_TOOL = 'short_read'
+
 # A stated form refines "a patient-derived model of unstated form": they are
 # the same claim at two levels of detail, not a disagreement.
 SPECIMEN_KIND_REFINES = {
