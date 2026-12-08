@@ -156,6 +156,65 @@
         <h2>Sample: <span style="font-weight: 200">{{ sample_name }}</span></h2>
         <h4>Project:  <a href="{% url 'project_page' project_name=project.linkid %}" style="font-weight: 200">{{ project.project_name }}</a></h4>
         <h4>Reference build: <span style="font-weight: 200">{{ reference_genome }}</span></h4>
+        {% if standardized %}
+        {% comment %}
+        The sample's standardized values, each with where it came from. The
+        uploaded metadata below is unchanged and stays one click away: these
+        are read from it (or decided by a reviewer), never written over it.
+        {% endcomment %}
+        <details class="std-meta">
+            <summary class="std-meta-title">Standardized metadata
+                <span class="std-meta-count">({{ standardized|length }} field{{ standardized|length|pluralize }})</span>
+                <span class="std-meta-hint" title="Values mapped to shared vocabularies (OncoTree for cancer types) so samples from different projects can be searched together. The metadata as uploaded is under View Metadata.">&#9432;</span>
+            </summary>
+            <table class="std-meta-table">
+                <tbody>
+                {% for row in standardized %}
+                <tr class="{% if row.tentative %}std-tentative{% endif %}{% if row.value is None %} std-absent{% endif %}">
+                    <th scope="row"{% if row.help %} title="{{ row.help }}"{% endif %}>{{ row.label }}{% if row.help %} <span class="std-meta-hint">&#9432;</span>{% endif %}</th>
+                    <td>
+                        {% if row.value is None %}
+                        <span class="std-absent-text">{{ row.absent }}</span>
+                        {% else %}
+                        {{ row.value }}
+                        {% if row.decided %}<span class="std-badge std-badge-decided" title="A reviewer set this value">reviewed</span>{% endif %}
+                        {% if row.tentative %}<span class="std-badge std-badge-low" title="Low confidence: treat as a guess">low confidence</span>
+                        {% elif row.confidence == 'medium' %}<span class="std-badge std-badge-medium" title="Medium confidence: not an exact name or identifier, e.g. a curated synonym">medium confidence</span>{% endif %}
+                        {% endif %}
+                        {% if row.evidence_changed %}
+                        <div class="std-changed">The metadata this was decided on has changed since: it was {{ row.decided_on|default:"(nothing)" }}; it is now {{ row.now|default:"(nothing)" }}. The reviewed value still applies.</div>
+                        {% endif %}
+                    </td>
+                    <td class="std-source">{{ row.source }}{% if row.note %} &mdash; {{ row.note }}{% endif %}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% if standardized_not_stated %}
+            <div class="std-not-stated">Not stated: {{ standardized_not_stated|join:", " }}</div>
+            {% endif %}
+        </details>
+        <style>
+            .std-meta { margin: 10px 0 12px; max-width: 980px; }
+            .std-meta-title { font-weight: 600; font-size: 1.05rem; margin-bottom: 4px; cursor: pointer; }
+            .std-meta-count { color: #6c757d; font-weight: normal; font-size: 0.9rem; }
+            .std-meta-hint { color: #6c757d; cursor: help; font-weight: normal; }
+            .std-meta-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+            .std-meta-table th, .std-meta-table td { padding: 3px 10px 3px 0; vertical-align: top;
+                border-bottom: 1px solid #ececea; text-align: left; }
+            .std-meta-table th { font-weight: 600; white-space: nowrap; width: 1%; padding-right: 18px; }
+            .std-source { color: #5f5e5a; font-size: 0.85rem; }
+            .std-absent-text { color: #8a8a85; font-style: italic; }
+            .std-badge { display: inline-block; font-size: 0.72rem; line-height: 1.3; padding: 0 6px;
+                border-radius: 8px; margin-left: 6px; vertical-align: 1px; white-space: nowrap; }
+            .std-badge-decided { background: #e3eefb; color: #1a4f8f; }
+            .std-badge-medium { background: #f0f0ee; color: #52514e; }
+            .std-badge-low { background: #fdf0d5; color: #7a5200; }
+            .std-tentative td:first-of-type { color: #7a5200; }
+            .std-changed { margin-top: 2px; font-size: 0.82rem; color: #8a3b12; }
+            .std-not-stated { color: #6c757d; font-size: 0.85rem; margin-top: 4px; }
+        </style>
+        {% endif %}
         <button class="btn btn-primary" type="button" data-toggle="collapse" data-target="#collapseExample" aria-expanded="false" aria-controls="collapseExample"><a style="color: white">View Metadata</a></button>
         <div class="collapse" id="collapseExample" style="padding-top:10px">
             <div class="card card-body">

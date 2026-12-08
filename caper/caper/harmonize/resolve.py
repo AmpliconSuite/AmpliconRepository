@@ -39,16 +39,29 @@ RESOLVER_VERSION = 3
 
 # Fields a human decision can set. Tissue and every field read from cancer type
 # follow a decided cancer type, as they follow a resolved one.
-DECIDABLE_FIELDS = ('cancer_type', 'disease_state', 'assay_analyte')
+DECIDABLE_FIELDS = ('cancer_type', 'specimen_kind', 'disease_state', 'assay_analyte')
 
 # Decidable fields whose value is one of a closed set.
-DECIDED_ENUMS = {'disease_state': vocab.DISEASE_STATES,
+DECIDED_ENUMS = {'specimen_kind': vocab.SPECIMEN_KINDS,
+                 'disease_state': vocab.DISEASE_STATES,
                  'assay_analyte': vocab.ASSAY_PARTS['assay_analyte']}
 
 # How sure a decision may say its person is. A decision that states none is a
 # plain human value; one that states a confidence carries it, so a filter on
 # confidence treats it as that confidence rather than above every source.
 DECISION_CONFIDENCES = ('high', 'medium', 'low')
+
+# The sample name a decision about every sample of a project is stored under.
+# Such a decision carries ``scope: 'project'`` and fills a field the sample's own
+# metadata leaves without a value; a sample's own decision outranks it. No
+# sample is named this: the decide command refuses a project that has one.
+PROJECT_WIDE = '*'
+
+
+def sample_decisions(current, sample_name):
+    """``{field: decision}`` standing for one sample: the project's, then the sample's own over them."""
+    return {**current.get(PROJECT_WIDE, {}), **current.get(sample_name, {})}
+
 
 # Cancer-type context columns that name the primary site, read by ``by_site``.
 SITE_CONTEXT_COLUMNS = ('primary_tumor_site', 'primary_site', 'organ_of_origin', 'tissue_of_origin',
@@ -99,6 +112,12 @@ class Candidate:
 
 def _evidence_list(items):
     return [{'column': column, 'raw_value': raw} for column, raw, *_ in items]
+
+
+def evidence_key(evidence):
+    """An evidence list as a comparable value: its (column, raw value) pairs, order ignored."""
+    return sorted((str(item.get('column')), str(item.get('raw_value')))
+                  for item in evidence or [])
 
 
 class Resolver:
@@ -337,6 +356,11 @@ class Resolver:
         """
         if field not in DECIDABLE_FIELDS:
             return dict(computed, decision_error=f'{field} cannot be decided')
+        project_wide = decision.get('scope') == 'project'
+        if project_wide and computed.get('value') is not None:
+            # A statement about the whole project fills what the sample's own
+            # metadata leaves empty; what the sample states, it keeps.
+            return computed
         value, error = self.decision_value(field, decision.get('value'))
         if error:
             return dict(computed, decision_error=error)
@@ -349,12 +373,22 @@ class Resolver:
             'absence_reason': None,
             'source': 'human',
             'confidence': confidence,
-            'rule': f"decision:{decision.get('basis')}",
+            'rule': f"{'project_decision' if project_wide else 'decision'}:{decision.get('basis')}",
             'vocab_version': self.tree.release if field == 'cancer_type' else computed.get('vocab_version'),
             'review_status': 'corrected',
             'decision': {key: decision.get(key)
                          for key in ('decided_by', 'decided_at', 'basis', 'note')},
         })
+        # A decision that recorded the evidence it was made on is checked
+        # against the evidence now: an owner who edits the metadata after a
+        # decision may have corrected what the decision corrected, or said
+        # something it overrides. Either way it keeps applying, but is shown
+        # as made on different text. A decision without that record (every
+        # one recorded before the record was kept) cannot be checked.
+        made_on = None if project_wide else decision.get('evidence')
+        if made_on is not None and evidence_key(made_on) != evidence_key(computed.get('evidence')):
+            record['evidence_changed'] = True
+            record['decided_on'] = [dict(item) for item in made_on]
         return record
 
     def decision_value(self, field, stated):
@@ -696,6 +730,10 @@ class Resolver:
         out['tissue'] = self.tissue(evidence['tissue'], out['cancer_type'])
         out['specimen_site'] = self.specimen_site(evidence['specimen_site'])
         out['specimen_kind'] = self.specimen_kind(evidence['specimen_kind'], out['tissue'])
+        if 'specimen_kind' in decisions:
+            # Before the model and survival, which read the specimen kind.
+            out['specimen_kind'] = self.decided('specimen_kind', decisions['specimen_kind'],
+                                                out['specimen_kind'])
         out['model'] = self.model(evidence['model'], out['specimen_kind'])
         out['disease_state'] = self.disease_state(evidence['disease_state'])
         if 'disease_state' in decisions:
