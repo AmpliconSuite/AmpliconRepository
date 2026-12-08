@@ -95,7 +95,8 @@ def source_text(record):
     evidence = record.get('evidence') or []
     rule = str(record.get('rule') or '')
     if source == 'human':
-        text = f"Decided by a reviewer from {_BASIS_WORDS.get(record.get('basis'), 'other information')}"
+        scope = ' for every sample in this project' if rule.startswith('project_decision:') else ''
+        text = f"Decided by a reviewer{scope} from {_BASIS_WORDS.get(record.get('basis'), 'other information')}"
         if record.get('decided_at'):
             text += f" on {record['decided_at']:%Y-%m-%d}" if hasattr(record['decided_at'], 'strftime') \
                 else f" on {str(record['decided_at'])[:10]}"

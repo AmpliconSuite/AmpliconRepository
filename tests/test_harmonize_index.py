@@ -455,3 +455,37 @@ def test_the_metadata_download_appends_standardized_columns(indexed):
     assert standard['cancer_types'] == [{'name': 'Lung Adenocarcinoma (LUAD)', 'code': 'LUAD', 'count': 1,
                                          'searchable': True}]
     assert {f['label']: f['share'] for f in standard['fields']}['Cancer type'] == 100.0
+
+
+def test_a_whole_project_decision_fills_every_sample_that_states_nothing(indexed, stored, tmp_path):
+    from django.contrib.auth.models import User
+    from django.core.management import CommandError, call_command
+    from caper.utils import collection_handle_primary
+
+    raw = _project('pytest harmonize W', {'pytest_h_w1': 'Lung Adenocarcinoma', 'pytest_h_w2': 'Lung Adenocarcinoma'})
+    raw['runs']['pytest_h_w2'][0]['Sample_type'] = 'Cell line'
+    project = indexed(stored(raw))
+    admin = User.objects.create_user(username=f'pytest_decider_{ObjectId()}', is_staff=True)
+    db = collection_handle_primary.database.name
+    chain = {'version_chain_id': project['version_chain_id']}
+    good = tmp_path / 'good.tsv'
+    good.write_text('sample_name\tvalue\tbasis\tnote\n*\ttumor_tissue\tpublication\tsurgical resections\n')
+    bad = tmp_path / 'bad.tsv'
+    bad.write_text('sample_name\tvalue\tbasis\tnote\n*\ttumour\tpublication\tpytest\n')
+    try:
+        with pytest.raises(CommandError):
+            call_command('harmonization_decide', str(project['_id']), file=str(bad), field='specimen_kind',
+                         decided_by=admin.username, expect_db=db, apply=True, no_lock='pytest')
+        call_command('harmonization_decide', str(project['_id']), file=str(good), field='specimen_kind',
+                     decided_by=admin.username, expect_db=db, apply=True, no_lock='pytest')
+        decision = decisions_handle.find_one(chain)
+        assert (decision['sample_name'], decision['scope'], decision['evidence']) == ('*', 'project', [])
+        kinds = {r['sample_name']: r['harmonized']['specimen_kind'] for r in _rows(project)}
+        assert kinds == {'pytest_h_w1': 'tumor_tissue', 'pytest_h_w2': 'cell_line'}
+        # A revert of the whole-project row ends it.
+        call_command('harmonization_decide', str(project['_id']), file=str(good), field='specimen_kind',
+                     decided_by=admin.username, expect_db=db, apply=True, revert=True, no_lock='pytest')
+        kinds = {r['sample_name']: r['harmonized']['specimen_kind'] for r in _rows(project)}
+        assert kinds['pytest_h_w1'] is None and kinds['pytest_h_w2'] == 'cell_line'
+    finally:
+        admin.delete()

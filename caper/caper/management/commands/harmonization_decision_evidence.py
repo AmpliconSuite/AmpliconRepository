@@ -36,6 +36,7 @@ from bson.errors import InvalidId
 from caper import feature_index, ops_lock
 from caper.harmonize import indexing, store
 from caper.harmonize.evidence import sample_columns
+from caper.harmonize.resolve import sample_decisions
 from caper.utils import collection_handle_primary
 
 
@@ -97,7 +98,7 @@ class Command(BaseCommand):
                 skipped.extend((name, field, 'not a sample of this version') for field in lacking)
                 continue
             columns = sample_columns(samples[name], build, name, resolver.rules.sample_identities)
-            records = resolver.resolve(columns, standing[name])
+            records = resolver.resolve(columns, sample_decisions(standing, name))
             for field, doc in sorted(lacking.items()):
                 if doc.get('project_id') != project_id:
                     skipped.append((name, field, 'made on an earlier version'))

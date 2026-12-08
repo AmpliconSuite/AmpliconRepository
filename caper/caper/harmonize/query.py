@@ -366,7 +366,7 @@ FIELD_LABELS = {
     'progression_free_survival': 'Progression-free survival',
     'species': 'Species',
     'specimen_kind': 'Specimen',
-    'disease_state': 'Primary or metastatic',
+    'disease_state': 'Tumour sampled',
     'sex': 'Sex',
     'assay_strategy': 'Sequencing strategy',
     'assay_analyte': 'Analyte',
@@ -387,8 +387,10 @@ FIELD_HELP = {
     'specimen_kind': ('What was sequenced: tumour tissue, normal tissue, a body fluid (such as '
                       'urine or ascites), or a model grown from a tumour (cell line, PDX, organoid).'),
     'specimen_site': 'Where in the body the specimen was taken from: for a metastasis, the site of the metastasis.',
-    'disease_state': ('Whether the tumour sampled was the primary tumour, a metastasis, or a '
-                      'recurrence after treatment; or non-malignant.'),
+    'disease_state': ('Which tumour the sample was taken from: the primary tumour, a metastasis, '
+                      'or a recurrence after treatment. This describes the lesion, not the patient: '
+                      'a biopsy of the primary tumour of a patient whose cancer has spread is a primary '
+                      'tumour sample.'),
     'model': 'The named cell line or other model, with its Cellosaurus and DepMap identifiers.',
     'pediatric': 'Under 18 or not, from the age recorded.',
     'assay_strategy': 'Whole-genome, whole-exome or targeted sequencing.',
@@ -403,6 +405,7 @@ _VALUE_WORDS = {
     'pdx': 'PDX', 'wgs': 'WGS', 'wes': 'WES', 'targeted_panel': 'Targeted panel',
     'not_stated': 'Not stated',
     'genomic_dna': 'Genomic DNA', 'cell_free_dna': 'Cell-free DNA',
+    'primary': 'Primary tumour', 'metastatic': 'Metastasis',
     'non_malignant': 'Non-malignant', 'second_malignancy': 'Second malignancy', 'recurrent': 'Recurrent or progressive', 'patient_derived_other': 'Other patient-derived',
 }
 

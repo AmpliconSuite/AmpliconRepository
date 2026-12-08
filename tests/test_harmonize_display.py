@@ -132,3 +132,36 @@ def test_every_field_has_a_shared_label():
     assert all(label == query.FIELD_LABELS[field] for field, label in display.FIELDS)
     assert dict(display.FIELDS)['specimen_kind'] == 'Specimen'
     assert set(query.FIELD_HELP) <= set(dict(display.FIELDS))
+
+
+def test_a_whole_project_decision_fills_only_what_the_sample_leaves_empty(resolver):
+    from caper.harmonize.resolve import PROJECT_WIDE, sample_decisions
+    project_wide = _decision('tumor_tissue', scope='project')
+    standing = {PROJECT_WIDE: {'specimen_kind': project_wide}}
+    # Nothing stated: the project's statement fills it, and is worded as one.
+    records = resolver.resolve({'cancer_type': 'Lung Adenocarcinoma'}, sample_decisions(standing, 's1'))
+    assert records['specimen_kind']['value'] == 'tumor_tissue'
+    assert records['specimen_kind']['rule'] == 'project_decision:publication'
+    # Patient tissue: no model, and the model reads the decided kind.
+    assert records['model']['absence_reason'] == 'not_applicable'
+    rows, _ = _rows_by_field(records)
+    assert rows['specimen_kind']['source'].startswith(
+        'Decided by a reviewer for every sample in this project from the publication')
+    assert not rows['specimen_kind']['evidence_changed']
+    # Stated in the sample's own metadata: the sample keeps it.
+    records = resolver.resolve({'cancer_type': 'Lung Adenocarcinoma', 'sample_type': 'Cell line'},
+                               sample_decisions(standing, 's2'))
+    assert records['specimen_kind']['value'] == 'cell_line'
+    assert records['specimen_kind']['source'] != 'human'
+    # A sample's own decision outranks the project's.
+    standing['s3'] = {'specimen_kind': _decision('organoid')}
+    records = resolver.resolve({'cancer_type': 'Lung Adenocarcinoma'}, sample_decisions(standing, 's3'))
+    assert records['specimen_kind']['value'] == 'organoid'
+    assert records['specimen_kind']['rule'] == 'decision:publication'
+
+
+def test_tumour_sampled_names_the_lesion():
+    from caper.harmonize import query
+    assert query.FIELD_LABELS['disease_state'] == 'Tumour sampled'
+    assert query.value_label('metastatic') == 'Metastasis'
+    assert query.value_label('primary') == 'Primary tumour'

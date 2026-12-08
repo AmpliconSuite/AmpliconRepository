@@ -702,6 +702,13 @@ requires a logged-in user, and records who made it.
 A decision targets either **a group** (every sample in it) or **one sample**.
 Both are project-scoped.
 
+A third scope states a fact about **every sample of a project**: that a
+cohort's samples are all tumour tissue, say, when its sheet never says so. It
+only fills a field the sample's own metadata leaves without a value; a value
+the metadata states stands, and so does any decision on the sample itself,
+whenever made. It is not part of "most recent wins" (§10.3): it ranks below
+both. The page words it as decided for every sample in the project.
+
 ### 10.3 Most recent wins (D5)
 
 A sample's human value for a field is the **most recent human decision that
@@ -731,21 +738,24 @@ decision that the value is no longer endorsed.
 
 ### 10.6 What exists today
 
-Per-sample **Correct** and **Revert** on `cancer_type`, `disease_state` and
-`assay_analyte`, recorded by an admin with `manage.py harmonization_decide` (dry run by
+Per-sample and whole-project **Correct** and **Revert** on `cancer_type`,
+`specimen_kind`, `disease_state` and `assay_analyte`, recorded by an admin with `manage.py harmonization_decide` (dry run by
 default, operator lock to write). Decisions live in `harmonization_decisions`, append-only and keyed by
 lineage; the project digest folds in each lineage's standing decisions, so a
 new decision or revert leaves the project stale until reindexed, and the
 command reindexes it. A decided cancer type sets tissue and every field that
 reads cancer type; the evidence the decision was made against stays on the
 record. A decision naming a code the release lacks does not apply and is
-reported on the record (`decision_error`); so does a disease state or
-analyte outside the field's values. A decision may state a confidence (`high`, `medium`,
+reported on the record (`decision_error`); so does a specimen kind, disease state or
+analyte outside the field's values. A whole-project decision is a row whose
+sample name is `*`, stored with `scope: project` and rule `project_decision:<basis>`
+on the records it fills (§10.2); a decided specimen kind is applied before the
+model and survival fields, which read it. A decision may state a confidence (`high`, `medium`,
 `low`) when the person deciding is not certain -- urine sediment read as the
 primary tumour, say. Its value is still `source: human`, but it carries that
 confidence, and the confidence filter ranks it there instead of above every
 source. Not yet built: group scope, Confirm and Flag, fields other than
-those three, and the review interface.
+those four, and the review interface.
 
 A decision keeps the field's evidence as it stood when it was made
 (`evidence` on the decision document). Indexing compares it with the evidence

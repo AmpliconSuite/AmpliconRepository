@@ -15,8 +15,11 @@ The file is tab-separated with a header: ``sample_name``, ``value``, ``basis``
 (shown_evidence, publication, lab_records or other), ``note`` (required for
 other) and, optionally, ``confidence`` (high, medium or low; blank for a plain
 human value). ``--field`` names the field decided: ``cancer_type`` (the
-default; the value is an OncoTree code), ``disease_state`` (one of the disease
-states) or ``assay_analyte`` (one of the analytes). Without ``--apply`` nothing is written: every
+default; the value is an OncoTree code), ``specimen_kind`` (one of the specimen
+kinds), ``disease_state`` (one of the disease states) or ``assay_analyte`` (one
+of the analytes). A row whose sample_name is ``*`` is a decision about every
+sample of the project: it fills the field wherever a sample's own metadata gives
+no value, and a sample's own decision outranks it. Without ``--apply`` nothing is written: every
 row is checked and each sample's value now and after the decision is printed.
 ``--revert`` ends the listed samples' standing decisions instead; their
 evidence decides again. With ``--apply`` the decisions are appended and the
@@ -40,7 +43,8 @@ from caper import feature_index, ops_lock
 from caper.harmonize import indexing, store
 from caper.harmonize.evidence import sample_columns
 from caper.harmonize.normalize import fold
-from caper.harmonize.resolve import DECIDABLE_FIELDS, DECISION_CONFIDENCES
+from caper.harmonize.resolve import (DECIDABLE_FIELDS, DECISION_CONFIDENCES, PROJECT_WIDE,
+                                     sample_decisions)
 from caper.utils import collection_handle_primary
 
 
@@ -96,9 +100,11 @@ class Command(BaseCommand):
         build = indexing.project_build(project)
 
         problems = []
+        if PROJECT_WIDE in samples:
+            problems.append(f'a sample is named {PROJECT_WIDE!r}, which marks a decision about the whole project')
         for row in rows:
             name = row['sample_name']
-            if name not in samples:
+            if name != PROJECT_WIDE and name not in samples:
                 problems.append(f'{name}: not a sample of this project')
                 continue
             if options['revert']:
@@ -126,10 +132,13 @@ class Command(BaseCommand):
 
         now = datetime.datetime.utcnow()
         recorded_by = os.environ.get('OPS_LOCK_HOLDER') or 'manage.py harmonization_decide'
-        columns_of = {row['sample_name']: sample_columns(samples[row['sample_name']], build, row['sample_name'],
-                                                         resolver.rules.sample_identities)
-                      for row in rows}
-        before_of = {name: resolver.resolve(columns, standing.get(name)) for name, columns in columns_of.items()}
+        # A whole-project row is shown against every sample; a sample row against its own.
+        whole = any(row['sample_name'] == PROJECT_WIDE for row in rows)
+        shown = sorted(samples) if whole else [row['sample_name'] for row in rows]
+        columns_of = {name: sample_columns(samples[name], build, name, resolver.rules.sample_identities)
+                      for name in shown}
+        before_of = {name: resolver.resolve(columns, sample_decisions(standing, name))
+                     for name, columns in columns_of.items()}
         decisions = []
         for row in rows:
             decision = {
@@ -146,7 +155,11 @@ class Command(BaseCommand):
                 'recorded_by': recorded_by,
                 'decided_at': now,
             }
-            if not options['revert']:
+            if row['sample_name'] == PROJECT_WIDE:
+                decision['scope'] = 'project'
+                if not options['revert']:
+                    decision['evidence'] = []
+            elif not options['revert']:
                 # The text the decision was made on, so that a later edit to
                 # the sample's metadata shows the decision as made on other text.
                 decision['evidence'] = before_of[row['sample_name']][field].get('evidence') or []
@@ -155,18 +168,29 @@ class Command(BaseCommand):
         self.stdout.write(f"{project.get('project_name')} ({project_id}), lineage {chain}, database {db.name}")
         self.stdout.write(f"{len(decisions)} {'revert' if options['revert'] else 'decision'}(s) on {field}, "
                           f"decided by {user.username}")
+        after_standing = {name: dict(fields) for name, fields in standing.items()}
         for decision in decisions:
-            name = decision['sample_name']
-            columns, before = columns_of[name], before_of[name]
-            after_decisions = {k: v for k, v in (standing.get(name) or {}).items() if k != field}
+            fields = after_standing.setdefault(decision['sample_name'], {})
+            fields.pop(field, None)
             if decision['action'] == 'correct':
-                after_decisions[field] = decision
-            after = resolver.resolve(columns, after_decisions)
+                fields[field] = decision
+        moves = {}
+        for name in shown:
+            before = before_of[name]
+            after = resolver.resolve(columns_of[name], sample_decisions(after_standing, name))
             tissue = (f", tissue {_code_of(before['tissue'])} -> {_code_of(after['tissue'])}"
                       if field == 'cancer_type' else '')
-            self.stdout.write(
-                f"  {name}: {field} {_code_of(before[field])} -> {_code_of(after[field])}{tissue}"
-                + (f"  [{after[field]['decision_error']}]" if after[field].get('decision_error') else ''))
+            line = (f"{field} {_code_of(before[field])} -> {_code_of(after[field])}{tissue}"
+                    + (f"  [{after[field]['decision_error']}]" if after[field].get('decision_error') else ''))
+            moves.setdefault(line, []).append(name)
+        if whole:
+            # Every sample is shown: one line per outcome, with its count.
+            for line, names in sorted(moves.items(), key=lambda item: -len(item[1])):
+                self.stdout.write(f"  {len(names)} sample(s): {line}  (e.g. {', '.join(names[:3])})")
+        else:
+            for line, names in moves.items():
+                for name in names:
+                    self.stdout.write(f'  {name}: {line}')
 
         if not options['apply']:
             self.stdout.write('dry run: nothing written (add --apply)')
