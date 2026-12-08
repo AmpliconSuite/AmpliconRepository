@@ -101,6 +101,12 @@ def _evidence_list(items):
     return [{'column': column, 'raw_value': raw} for column, raw, *_ in items]
 
 
+def evidence_key(evidence):
+    """An evidence list as a comparable value: its (column, raw value) pairs, order ignored."""
+    return sorted((str(item.get('column')), str(item.get('raw_value')))
+                  for item in evidence or [])
+
+
 class Resolver:
     """One OncoTree release and one rule set, applied to any number of samples."""
 
@@ -355,6 +361,16 @@ class Resolver:
             'decision': {key: decision.get(key)
                          for key in ('decided_by', 'decided_at', 'basis', 'note')},
         })
+        # A decision that recorded the evidence it was made on is checked
+        # against the evidence now: an owner who edits the metadata after a
+        # decision may have corrected what the decision corrected, or said
+        # something it overrides. Either way it keeps applying, but is shown
+        # as made on different text. A decision without that record (every
+        # one recorded before the record was kept) cannot be checked.
+        made_on = decision.get('evidence')
+        if made_on is not None and evidence_key(made_on) != evidence_key(computed.get('evidence')):
+            record['evidence_changed'] = True
+            record['decided_on'] = [dict(item) for item in made_on]
         return record
 
     def decision_value(self, field, stated):

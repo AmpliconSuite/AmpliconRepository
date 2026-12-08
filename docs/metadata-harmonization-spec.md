@@ -747,6 +747,17 @@ confidence, and the confidence filter ranks it there instead of above every
 source. Not yet built: group scope, Confirm and Flag, fields other than
 those three, and the review interface.
 
+A decision keeps the field's evidence as it stood when it was made
+(`evidence` on the decision document). Indexing compares it with the evidence
+now: when an owner has edited the sample's metadata since, the decision still
+applies, and the record carries `evidence_changed: true` and `decided_on`
+(the evidence the decision was made on), which the sample page shows beside
+the text as it now reads. Decisions recorded before 2026-12-09 had no such
+record; `manage.py harmonization_decision_evidence` fills it in from the
+current metadata, but only for a decision made on the project's current
+version after the project last changed (its `date`), and lists the rest. It
+changes no decision id, so it leaves no project stale.
+
 ---
 
 ## 11 · Curator contract
@@ -911,6 +922,21 @@ without a value. Private projects contribute nothing harmonized.
   source) and, for owners and admins, the entry to review.
 - The metadata TSV download (`project_metadata_download`) gains the harmonized
   values as additional, clearly prefixed columns; existing columns are unchanged.
+
+Built (2026-12-09): the sample page lists each field with a value, and each
+field whose text did not match or disagreed, with its source in words and a
+confidence mark; fields nothing stated share one "Not stated" line, and a
+field that does not apply (a model for patient tissue) is left out. The
+project page's metadata summary shows standardized cancer types by default,
+with the uploaded text one click away, and the share of samples standardized
+for eight fields; a type links to a search of the project by OncoTree code.
+The TSV appends, after every uploaded column, `std_<field>` columns in the
+API's values (codes, enumeration values) and one `std_<field>_source` per
+field: `source/confidence` (`synonym/medium`, `id_lookup/high`, `human`), or
+why there is no value (`missing`, `unmappable`, `conflicting`,
+`not_applicable`). Should a sheet already have a column of one of those names
+the prefix becomes `amprepo_std_`. A version the index does not hold (a
+superseded one) downloads without them.
 
 ### 15.4 API
 

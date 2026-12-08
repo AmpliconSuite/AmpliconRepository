@@ -20,7 +20,9 @@ states) or ``assay_analyte`` (one of the analytes). Without ``--apply`` nothing 
 row is checked and each sample's value now and after the decision is printed.
 ``--revert`` ends the listed samples' standing decisions instead; their
 evidence decides again. With ``--apply`` the decisions are appended and the
-project is reindexed, under the operator lock.
+project is reindexed, under the operator lock. Each decision keeps the
+evidence it was made on, so that the sample page can show a decision whose
+sample's metadata was edited afterwards.
 """
 
 import csv
@@ -124,6 +126,10 @@ class Command(BaseCommand):
 
         now = datetime.datetime.utcnow()
         recorded_by = os.environ.get('OPS_LOCK_HOLDER') or 'manage.py harmonization_decide'
+        columns_of = {row['sample_name']: sample_columns(samples[row['sample_name']], build, row['sample_name'],
+                                                         resolver.rules.sample_identities)
+                      for row in rows}
+        before_of = {name: resolver.resolve(columns, standing.get(name)) for name, columns in columns_of.items()}
         decisions = []
         for row in rows:
             decision = {
@@ -140,6 +146,10 @@ class Command(BaseCommand):
                 'recorded_by': recorded_by,
                 'decided_at': now,
             }
+            if not options['revert']:
+                # The text the decision was made on, so that a later edit to
+                # the sample's metadata shows the decision as made on other text.
+                decision['evidence'] = before_of[row['sample_name']][field].get('evidence') or []
             decisions.append(decision)
 
         self.stdout.write(f"{project.get('project_name')} ({project_id}), lineage {chain}, database {db.name}")
@@ -147,8 +157,7 @@ class Command(BaseCommand):
                           f"decided by {user.username}")
         for decision in decisions:
             name = decision['sample_name']
-            columns = sample_columns(samples[name], build, name, resolver.rules.sample_identities)
-            before = resolver.resolve(columns, standing.get(name))
+            columns, before = columns_of[name], before_of[name]
             after_decisions = {k: v for k, v in (standing.get(name) or {}).items() if k != field}
             if decision['action'] == 'correct':
                 after_decisions[field] = decision

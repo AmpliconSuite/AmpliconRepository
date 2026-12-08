@@ -349,3 +349,109 @@ def test_the_decide_command_decides_disease_state_with_a_confidence(indexed, sto
         assert harmonized['min_confidence_rank'] == 2
     finally:
         admin.delete()
+
+
+def test_a_decision_keeps_its_evidence_and_an_edit_after_it_shows(indexed, stored, tmp_path):
+    from django.contrib.auth.models import User
+    from django.core.management import call_command
+    from caper.feature_index import sample_harmonized_records
+    from caper.utils import collection_handle_primary
+
+    project = indexed(stored(_project('pytest harmonize M', {'pytest_h_m1': 'Lung Adenocarcinoma'})))
+    admin = User.objects.create_user(username=f'pytest_decider_{ObjectId()}', is_staff=True)
+    db = collection_handle_primary.database.name
+    good = tmp_path / 'good.tsv'
+    good.write_text('sample_name\tvalue\tbasis\tnote\npytest_h_m1\tPAAD\tpublication\tpytest\n')
+    try:
+        call_command('harmonization_decide', str(project['_id']), file=str(good),
+                     decided_by=admin.username, expect_db=db, apply=True, no_lock='pytest')
+        decision = decisions_handle.find_one({'version_chain_id': project['version_chain_id']})
+        assert {e['raw_value'] for e in decision['evidence']} == {'Lung Adenocarcinoma'}
+        record = sample_harmonized_records(project['_id'], 'pytest_h_m1')['cancer_type']
+        assert record['value']['code'] == 'PAAD' and 'evidence_changed' not in record
+
+        # The owner edits the sheet after the decision: it still applies, marked.
+        project['runs']['pytest_h_m1'][0]['Cancer_type'] = 'Breast Invasive Ductal Carcinoma'
+        collection_handle_primary.update_one({'_id': project['_id']}, {'$set': {'runs': project['runs']}})
+        index_project(project)
+        record = sample_harmonized_records(project['_id'], 'pytest_h_m1')['cancer_type']
+        assert record['value']['code'] == 'PAAD'
+        assert record['evidence_changed'] is True
+        assert {e['raw_value'] for e in record['decided_on']} == {'Lung Adenocarcinoma'}
+    finally:
+        admin.delete()
+
+
+def test_the_evidence_backfill_fills_only_decisions_it_can_vouch_for(indexed, stored, tmp_path):
+    import datetime
+    from django.core.management import CommandError, call_command
+    from caper.utils import collection_handle_primary
+
+    project = _project('pytest harmonize N', {'pytest_h_n1': 'Lung Adenocarcinoma',
+                                              'pytest_h_n2': 'Lung Adenocarcinoma'})
+    project['date'] = '2026-12-01T10:00:00.000000'
+    indexed(stored(project))
+    chain = {'version_chain_id': project['version_chain_id']}
+    _decide(project, 'pytest_h_n1', 'PAAD', when=datetime.datetime(2026, 12, 5))
+    # Made before the project last changed: the text may not be what it saw.
+    _decide(project, 'pytest_h_n2', 'PAAD', when=datetime.datetime(2026, 11, 30))
+    index_project(project)
+    assert project['_id'] not in feature_index_drift()['stale']
+    db = collection_handle_primary.database.name
+    undo = tmp_path / 'undo.txt'
+
+    with pytest.raises(CommandError):
+        call_command('harmonization_decision_evidence', str(project['_id']), expect_db=db, apply=True,
+                     no_lock='pytest')
+    call_command('harmonization_decision_evidence', str(project['_id']), expect_db=db)
+    assert decisions_handle.count_documents(dict(chain, evidence={'$exists': True})) == 0, 'a dry run wrote'
+
+    call_command('harmonization_decision_evidence', str(project['_id']), expect_db=db, apply=True,
+                 undo_file=str(undo), no_lock='pytest')
+    by_sample = {d['sample_name']: d for d in decisions_handle.find(chain)}
+    assert {e['raw_value'] for e in by_sample['pytest_h_n1']['evidence']} == {'Lung Adenocarcinoma'}
+    assert 'evidence' not in by_sample['pytest_h_n2']
+    assert undo.read_text().split() == [str(by_sample['pytest_h_n1']['_id'])]
+    # Decision ids are unchanged, so the project is not made stale.
+    assert project['_id'] not in feature_index_drift()['stale']
+
+
+def test_the_project_readers_count_samples_and_cut_records(indexed):
+    from caper.feature_index import project_harmonized_counts, project_harmonized_records
+
+    project = indexed(_project('pytest harmonize O', {'pytest_h_o1': 'Lung Adenocarcinoma',
+                                                      'pytest_h_o2': 'Lung Adenocarcinoma',
+                                                      'pytest_h_o3': 'zzz not a cancer'}))
+    counts = project_harmonized_counts(project['_id'])
+    assert counts == {'samples': 3, 'harmonized': 3, 'cancer_types': {'LUAD': 2, None: 1}}
+    records = project_harmonized_records(project['_id'], ['cancer_type', 'sex'])
+    assert set(records) == {'pytest_h_o1', 'pytest_h_o2', 'pytest_h_o3'}
+    assert set(records['pytest_h_o1']) == {'cancer_type', 'sex'}
+    assert set(records['pytest_h_o1']['cancer_type']) <= {'value', 'source', 'confidence', 'absence_reason'}
+    assert records['pytest_h_o3']['cancer_type']['absence_reason'] == 'unmappable'
+
+
+def test_the_metadata_download_appends_standardized_columns(indexed):
+    from caper.views import add_standardized_summary, standardized_export
+
+    project = indexed(_project('pytest harmonize P', {'pytest_h_p1': 'Lung Adenocarcinoma'}))
+    sample_meta = {'pytest_h_p1': {'sample_name': 'pytest_h_p1', 'cancer_type': 'Lung Adenocarcinoma'},
+                   'pytest_h_p9': {'sample_name': 'pytest_h_p9'}}
+    columns, cells = standardized_export(project['_id'], sample_meta, {'sample_name', 'cancer_type'})
+    assert columns[0] == 'std_cancer_type'
+    assert cells['pytest_h_p1']['std_cancer_type'] == 'LUAD'
+    assert 'pytest_h_p9' not in cells, 'a sample the index lacks gets empty cells from the caller'
+    # An uploaded column of the same name is never overwritten.
+    columns, cells = standardized_export(project['_id'], sample_meta, {'sample_name', 'std_sex'})
+    assert columns[0] == 'amprepo_std_cancer_type'
+    assert cells['pytest_h_p1']['amprepo_std_cancer_type'] == 'LUAD'
+    # A project the index does not hold gets no columns at all.
+    assert standardized_export(ObjectId(), sample_meta, set()) == ([], {})
+
+    summary = add_standardized_summary({'available': False}, project)
+    assert summary['available'] and not summary['uploaded_available']
+    assert summary['search_project_name'] == '"pytest harmonize P"'
+    standard = summary['standard']
+    assert standard['cancer_types'] == [{'name': 'Lung Adenocarcinoma (LUAD)', 'code': 'LUAD', 'count': 1,
+                                         'searchable': True}]
+    assert {f['label']: f['share'] for f in standard['fields']}['Cancer type'] == 100.0
