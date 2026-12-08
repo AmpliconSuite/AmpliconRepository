@@ -610,40 +610,15 @@
 {% endif %}
 
 {% include "includes/project_upload_submit.html" with upload_overlay_title="Project update in progress" %}
+{% include "includes/file_drop_area.html" %}
 
 <script>
     const uploadForm = document.getElementById('upload-form');
     const input = document.getElementById('fileuploadfield');
-    const fileDropArea = document.getElementById('file-drop-area');
     const alertBox = document.getElementById('alert-box');
     const csrf = document.getElementsByName('csrfmiddlewaretoken');
     const fileList = document.getElementById('file-list');
     let filesArray = [];
-
-    fileDropArea.addEventListener('dragover', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      fileDropArea.classList.add('uk-dragover');
-    });
-
-    fileDropArea.addEventListener('dragleave', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      fileDropArea.classList.remove('uk-dragover');
-    });
-
-    fileDropArea.addEventListener('drop', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      fileDropArea.classList.remove('uk-dragover');
-
-      if (event.dataTransfer.files.length === 0) {
-        return;
-      }
-
-      input.files = event.dataTransfer.files;
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-    });
   
     function addFilename(filename) {
       if (filesArray.some(file => file.name === filename)) {
@@ -672,6 +647,7 @@
       });
   
       if (!allFilesValid) {
+          updateFileInput(); // The form sends the input, so put the listed files back
           alert("Sorry, the following files are invalid inputs:\n\n" + invalidFileNames.join(', ') + "\n\nPlease select .tar.gz or .zip files only.\n\nSee bottom of page for instructions on how to generate an aggregated input file.");
           throw new Error("Bad file extension!");
       }

@@ -19,7 +19,7 @@ def test_loading_page_uses_requested_processing_message():
     ) in source
 
 
-def test_project_archive_inputs_accept_zip_and_edit_drop_zone_selects_files():
+def test_project_archive_inputs_accept_zip_and_drop_zones_select_files():
     sources = [
         (TEMPLATE_DIR / template_name).read_text()
         for template_name in ("create_project.html", "edit_project.html")
@@ -34,15 +34,22 @@ def test_project_archive_inputs_accept_zip_and_edit_drop_zone_selects_files():
             'href="https://docs.ampliconrepository.org/en/latest/getting-started/"'
             in source
         )
+        # Both show the "drag files here" box, so both need the handler behind
+        # it. The create page had the box and no handler from July 2024.
+        assert 'id="file-drop-area"' in source
+        assert '{% include "includes/file_drop_area.html" %}' in source
+        # A rejected file must not stay in the input, which is what is submitted.
+        rejected = source.split("if (!allFilesValid) {", 1)[1].split("}", 1)[0]
+        assert "updateFileInput();" in rejected
 
-    source = sources[1]
+    handler = (TEMPLATE_DIR.parent / "includes" / "file_drop_area.html").read_text()
 
-    assert "fileDropArea.addEventListener('dragover'" in source
-    assert "fileDropArea.addEventListener('drop'" in source
-    assert "event.preventDefault();" in source
-    assert "input.files = event.dataTransfer.files;" in source
+    assert "area.addEventListener('dragover'" in handler
+    assert "area.addEventListener('drop'" in handler
+    assert "event.preventDefault();" in handler
+    assert "input.files = event.dataTransfer.files;" in handler
     assert (
-        "input.dispatchEvent(new Event('change', { bubbles: true }));" in source
+        "input.dispatchEvent(new Event('change', { bubbles: true }));" in handler
     )
 
 
