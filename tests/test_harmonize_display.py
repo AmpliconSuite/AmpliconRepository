@@ -40,7 +40,13 @@ def test_values_are_worded_with_their_source(resolver):
     assert rows['tissue']['source'] == 'Follows from the cancer type'
     assert rows['sex']['value'] == 'Female'
     assert rows['overall_survival']['value'] == '1,011 days (died)'
-    assert rows['assay_strategy']['source'] == "The site's default, since no column states it"
+    # A value true of every sample on the site says so, not that it is a default.
+    assert rows['assay_strategy']['source'].startswith('Every sample on AmpliconRepository was whole-genome sequenced')
+    assert rows['assay_analyte']['source'].startswith('Every sample on AmpliconRepository is genomic DNA')
+    assert rows['assay_resolution']['source'].startswith('Every sample on AmpliconRepository was bulk-sequenced')
+    assert rows['assay_read_type']['source'].startswith('Analysed by AmpliconArchitect')
+    # Fields a reader may not know carry what they mean.
+    assert rows['cancer_type']['help'] and rows['assay_strategy']['help']
     # Nothing stated is one line, not a row per field; age is among it.
     assert 'Age' in not_stated and 'age' not in rows
 
@@ -118,3 +124,11 @@ def test_a_sample_without_records_exports_empty_cells():
     cells = display.export_cells(None)
     assert set(cells) == set(display.export_columns())
     assert set(cells.values()) == {''}
+
+
+def test_every_field_has_a_shared_label():
+    # The sample page, the project summary and the search page name a field alike.
+    from caper.harmonize import query
+    assert all(label == query.FIELD_LABELS[field] for field, label in display.FIELDS)
+    assert dict(display.FIELDS)['specimen_kind'] == 'Specimen'
+    assert set(query.FIELD_HELP) <= set(dict(display.FIELDS))

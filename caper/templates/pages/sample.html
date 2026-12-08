@@ -162,15 +162,16 @@
         uploaded metadata below is unchanged and stays one click away: these
         are read from it (or decided by a reviewer), never written over it.
         {% endcomment %}
-        <div class="std-meta" aria-labelledby="std-meta-title">
-            <div class="std-meta-title" id="std-meta-title">Standardized metadata
+        <details class="std-meta">
+            <summary class="std-meta-title">Standardized metadata
+                <span class="std-meta-count">({{ standardized|length }} field{{ standardized|length|pluralize }})</span>
                 <span class="std-meta-hint" title="Values mapped to shared vocabularies (OncoTree for cancer types) so samples from different projects can be searched together. The metadata as uploaded is under View Metadata.">&#9432;</span>
-            </div>
+            </summary>
             <table class="std-meta-table">
                 <tbody>
                 {% for row in standardized %}
                 <tr class="{% if row.tentative %}std-tentative{% endif %}{% if row.value is None %} std-absent{% endif %}">
-                    <th scope="row">{{ row.label }}</th>
+                    <th scope="row"{% if row.help %} title="{{ row.help }}"{% endif %}>{{ row.label }}{% if row.help %} <span class="std-meta-hint">&#9432;</span>{% endif %}</th>
                     <td>
                         {% if row.value is None %}
                         <span class="std-absent-text">{{ row.absent }}</span>
@@ -192,10 +193,11 @@
             {% if standardized_not_stated %}
             <div class="std-not-stated">Not stated: {{ standardized_not_stated|join:", " }}</div>
             {% endif %}
-        </div>
+        </details>
         <style>
             .std-meta { margin: 10px 0 12px; max-width: 980px; }
-            .std-meta-title { font-weight: 600; font-size: 1.05rem; margin-bottom: 4px; }
+            .std-meta-title { font-weight: 600; font-size: 1.05rem; margin-bottom: 4px; cursor: pointer; }
+            .std-meta-count { color: #6c757d; font-weight: normal; font-size: 0.9rem; }
             .std-meta-hint { color: #6c757d; cursor: help; font-weight: normal; }
             .std-meta-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
             .std-meta-table th, .std-meta-table td { padding: 3px 10px 3px 0; vertical-align: top;

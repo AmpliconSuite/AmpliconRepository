@@ -8,27 +8,27 @@ is shown and exported unchanged beside these values, never replaced by them.
 
 from . import query
 
-# The fields in the order the page lists and the TSV exports them, with the
-# page's words for each. Sample type is ``specimen_kind`` and Cancer type
-# ``cancer_type``, as the search page calls them.
-FIELDS = (
-    ('cancer_type', 'Cancer type'),
-    ('tissue', 'Tissue'),
-    ('specimen_kind', 'Sample type'),
-    ('specimen_site', 'Specimen site'),
-    ('disease_state', 'Disease state'),
-    ('model', 'Model'),
-    ('species', 'Species'),
-    ('sex', 'Sex'),
-    ('age', 'Age'),
-    ('pediatric', 'Age group'),
-    ('overall_survival', 'Overall survival'),
-    ('progression_free_survival', 'Progression-free survival'),
-    ('assay_strategy', 'Sequencing strategy'),
-    ('assay_analyte', 'Analyte'),
-    ('assay_resolution', 'Resolution'),
-    ('assay_read_type', 'Read type'),
-)
+# The fields in the order the page lists and the TSV exports them. Their words
+# are the search page's (``query.FIELD_LABELS``), so the two pages name a field
+# alike.
+FIELDS = tuple((field, query.FIELD_LABELS[field]) for field in (
+    'cancer_type', 'tissue', 'specimen_kind', 'specimen_site', 'disease_state', 'model',
+    'species', 'sex', 'age', 'pediatric', 'overall_survival', 'progression_free_survival',
+    'assay_strategy', 'assay_analyte', 'assay_resolution', 'assay_read_type'))
+
+# What a value true of every sample on the site rests on, by the resolver's
+# rule (``vocab.SITE_ASSAY``, ``vocab.READ_TYPE_WITHOUT_TOOL``). These are facts
+# about what the site holds, not guesses, so the page says so.
+_SITE_FACT_WORDS = {
+    'site_assay.assay_strategy': 'Every sample on AmpliconRepository was whole-genome sequenced, '
+                                 'unless its metadata or a reviewer says otherwise',
+    'site_assay.assay_analyte': 'Every sample on AmpliconRepository is genomic DNA, '
+                                'unless its metadata or a reviewer records cell-free DNA',
+    'site_assay.assay_resolution': 'Every sample on AmpliconRepository was bulk-sequenced, '
+                                   'unless its metadata or a reviewer says otherwise',
+    'site_assay.no_tool_recorded': 'Analysed by AmpliconArchitect, which reads short reads '
+                                   '(the project was aggregated before the tool was recorded)',
+}
 
 _BASIS_WORDS = {
     'shown_evidence': 'the metadata shown',
@@ -107,7 +107,8 @@ def source_text(record):
         names = ', '.join(str(item.get('raw_value')) for item in evidence)
         return f"From the site's reviewed list of named samples ({names})"
     if source == 'site_default':
-        return "The site's default, since no column states it"
+        return _SITE_FACT_WORDS.get(rule, 'True of every sample on AmpliconRepository, '
+                                          'unless its metadata or a reviewer says otherwise')
     if source == 'project_inference':
         return 'Guessed from the project name and description'
     if source == 'curator':
@@ -144,7 +145,8 @@ def sample_rows(records):
             if reason == 'missing' or not record.get('evidence'):
                 not_stated.append(label)
                 continue
-            rows.append({'field': field, 'label': label, 'value': None,
+            rows.append({'field': field, 'label': label, 'help': query.FIELD_HELP.get(field, ''),
+                         'value': None,
                          'absent': _ABSENCE_WORDS.get(reason, 'Not standardized'),
                          'source': _quoted(record.get('evidence'))})
             continue
@@ -152,6 +154,7 @@ def sample_rows(records):
         rows.append({
             'field': field,
             'label': label,
+            'help': query.FIELD_HELP.get(field, ''),
             'value': value_text(field, value),
             'source': source_text(record),
             'confidence': confidence,

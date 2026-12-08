@@ -357,9 +357,16 @@ class HarmonizedSearchUnavailable(Exception):
 FIELD_LABELS = {
     'oncotree': 'Cancer type',
     'grouping': 'Cancer type',
+    'cancer_type': 'Cancer type',
+    'tissue': 'Tissue',
+    'specimen_site': 'Specimen site',
+    'model': 'Model',
+    'age': 'Age',
+    'overall_survival': 'Overall survival',
+    'progression_free_survival': 'Progression-free survival',
     'species': 'Species',
-    'specimen_kind': 'Sample type',
-    'disease_state': 'Disease state',
+    'specimen_kind': 'Specimen',
+    'disease_state': 'Primary or metastatic',
     'sex': 'Sex',
     'assay_strategy': 'Sequencing strategy',
     'assay_analyte': 'Analyte',
@@ -370,6 +377,24 @@ FIELD_LABELS = {
     'age_min': 'Age at least',
     'age_max': 'Age at most',
     'min_confidence': 'Confidence',
+}
+
+# What a field means, for a reader who has not met it: the pages show it beside
+# the label. Fields whose label says it all have none.
+FIELD_HELP = {
+    'cancer_type': 'The diagnosis, as an OncoTree code.',
+    'tissue': 'The organ or tissue of origin of the cancer (OncoTree tissue).',
+    'specimen_kind': ('What was sequenced: tumour tissue, normal tissue, a body fluid (such as '
+                      'urine or ascites), or a model grown from a tumour (cell line, PDX, organoid).'),
+    'specimen_site': 'Where in the body the specimen was taken from: for a metastasis, the site of the metastasis.',
+    'disease_state': ('Whether the tumour sampled was the primary tumour, a metastasis, or a '
+                      'recurrence after treatment; or non-malignant.'),
+    'model': 'The named cell line or other model, with its Cellosaurus and DepMap identifiers.',
+    'pediatric': 'Under 18 or not, from the age recorded.',
+    'assay_strategy': 'Whole-genome, whole-exome or targeted sequencing.',
+    'assay_analyte': 'The DNA sequenced: genomic DNA from cells, or cell-free DNA (e.g. from plasma).',
+    'assay_resolution': 'Bulk (many cells together) or single-cell sequencing.',
+    'assay_read_type': 'Short reads (e.g. Illumina, analysed by AmpliconArchitect) or long reads (analysed by CoRAL).',
 }
 
 # Words for enumeration values whose spelling is not already readable. Display
