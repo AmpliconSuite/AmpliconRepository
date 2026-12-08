@@ -465,29 +465,43 @@ def assay(resolver, sample):
     return {part: out[part]['value'] or out[part]['absence_reason'] for part in ASSAY}
 
 
-def test_assay_parts_come_only_from_what_is_stated(resolver):
+SITE = {'assay_strategy': 'wgs', 'assay_analyte': 'genomic_dna', 'assay_resolution': 'bulk'}
+
+
+def test_an_unstated_assay_part_takes_the_value_every_sample_has(resolver):
+    # Nothing stated: strategy, analyte and resolution are the site's, read type stays missing.
+    out = resolver.resolve(sample_columns({'metadata': {}, 'Cancer_type': 'Lung'}))
+    assert assay(resolver, {'metadata': {}, 'Cancer_type': 'Lung'}) == {**SITE, 'assay_read_type': 'missing'}
+    record = out['assay_analyte']
+    assert (record['source'], record['confidence'], record['rule']) == (
+        'site_default', 'high', 'site_assay.assay_analyte')
     # Rodriguez-Fos 2023's columns: one cell states a strategy and a read type.
-    stated = assay(resolver, {'metadata': {'library_strategy': 'WGS',
-                                           'technology': 'Short-read WGS (tumor/normal)'}})
-    assert stated == {'assay_strategy': 'wgs', 'assay_analyte': 'missing',
-                      'assay_resolution': 'missing', 'assay_read_type': 'short_read'}
-    # Nothing stated is nothing assumed: no part defaults to bulk WGS.
-    assert set(assay(resolver, {'metadata': {}, 'Cancer_type': 'Lung'}).values()) == {'missing'}
+    stated = resolver.resolve(sample_columns({'metadata': {'library_strategy': 'WGS',
+                                                           'technology': 'Short-read WGS (tumor/normal)'}}))
+    assert stated['assay_strategy']['source'] == 'synonym'
+    assert stated['assay_analyte']['source'] == 'site_default'
+    assert stated['assay_read_type']['value'] == 'short_read'
+
+
+def test_a_stated_assay_part_beats_the_site_value(resolver):
     assert assay(resolver, {'metadata': {'assay': 'scWGS'}})['assay_resolution'] == 'single_cell'
     assert assay(resolver, {'metadata': {'library_strategy': 'WXS'}})['assay_strategy'] == 'wes'
-
-
-def test_cfdna_is_read_from_a_sample_type_that_names_it(resolver):
     assert assay(resolver, {'metadata': {}, 'Sample_type': 'cfDNA'})['assay_analyte'] == 'cell_free_dna'
-    # A sample type that names no assay is no evidence for one: missing, not unmappable.
-    assert assay(resolver, {'metadata': {}, 'Sample_type': 'Primary Tumor'})['assay_analyte'] == 'missing'
 
 
-def test_a_value_naming_another_part_is_no_evidence_for_this_one(resolver):
-    parts = assay(resolver, {'metadata': {'library_strategy': 'WGS'}})
-    assert parts['assay_analyte'] == 'missing'
-    # SRA's AMPLICON strategy names nothing here, so every part reports it for review.
-    assert set(assay(resolver, {'metadata': {'library_strategy': 'AMPLICON'}}).values()) == {'unmappable'}
+def test_words_that_name_no_assay_part_leave_the_site_value(resolver):
+    # SAVANA's and Valle-Inclan's columns: the platform names no analyte or resolution.
+    parts = assay(resolver, {'metadata': {'library_strategy': 'WGS', 'instrument_model': 'PromethION',
+                                          'sequencing_platform': 'OXFORD_NANOPORE'}})
+    assert parts == {**SITE, 'assay_read_type': 'long_read'}
+    # SRA's AMPLICON strategy names nothing; read type, which has no site value, reports it.
+    parts = assay(resolver, {'metadata': {'library_strategy': 'AMPLICON'}})
+    assert parts == {**SITE, 'assay_read_type': 'unmappable'}
+
+
+def test_assay_values_that_disagree_stay_conflicting(resolver):
+    parts = assay(resolver, {'metadata': {'library_strategy': 'WGS', 'assay': 'WXS'}})
+    assert parts['assay_strategy'] == 'conflicting'
 
 
 def test_the_reconstruction_tool_states_the_read_type(resolver):
@@ -495,7 +509,7 @@ def test_the_reconstruction_tool_states_the_read_type(resolver):
     record = coral['assay_read_type']
     assert (record['value'], record['source'], record['rule']) == ('long_read', 'id_lookup',
                                                                     'reconstruction_tool')
-    assert coral['assay_strategy']['absence_reason'] == 'missing'
+    assert coral['assay_strategy']['source'] == 'site_default'
     assert assay(resolver, {'metadata': {}, 'Reconstruction tool': 'AmpliconArchitect'})[
         'assay_read_type'] == 'short_read'
     # What the aggregator writes when it has no record is no evidence.

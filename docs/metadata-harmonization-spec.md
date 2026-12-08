@@ -156,7 +156,7 @@ this.
 | D15 | **Pediatric means under 18** (§6.8). |
 | D16 | **A rule change never overrides a human correction; it sends affected confirmations back to review** and emails the owners (§9.4, §16.1). |
 | D17 | **The criteria for giving a sample a label are defined and shown in the interface** at the point of decision, and the curator is held to the same criteria (§5.7). |
-| D18 | **The sequencing assay is harmonized**, in four parts: strategy, analyte, resolution and read type (§6.10). **No part is assumed.** Most samples on the site are bulk short-read WGS, but an unstated part stays `missing`, so a cfDNA or exome project uploaded without saying so is never labelled bulk WGS. Like cancer type (D2), it may be inferred from the project's description, at low confidence. |
+| D18 | **The sequencing assay is harmonized**, in four parts: strategy, analyte, resolution and read type (§6.10). **Strategy, analyte and resolution have a site value.** AmpliconSuite analyses bulk WGS of genomic DNA and the site hosts nothing else (2026-12-07), so a part no column states takes `wgs`, `genomic_dna` or `bulk` (source `site_default`, high). A stated value wins. Read type has no site value, since the site hosts short and long reads: an unstated read type stays `missing`. When the site takes a second value for a part, that part loses its site value. |
 
 ---
 
@@ -542,8 +542,12 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
   strategy and a read type), so every part reads every column. A value that
   names another part is no evidence for this one: "WGS" leaves the analyte
   `missing`, not `unmappable`.
-- **No default** (D18). A part nothing states is `missing`. A project usually
-  shares one assay, so its unstated samples form one review group per part,
+- **Site value** (D18). A strategy, analyte or resolution that nothing states,
+  or that is stated only in words naming no value ("PromethION"), takes the
+  value every sample on the site has: `wgs`, `genomic_dna`, `bulk` (source
+  `site_default`, confidence `high`, rule `site_assay.<part>`). Values that
+  disagree stay `conflicting`. A read type nothing states is `missing`; a
+  project usually shares one, so its unstated samples form one review group,
   and one decision covers them.
 - The aggregator writes AmpliconArchitect as the tool unless it finds a CoRAL
   signal in the sample's files, and aggregations before 2026-07-15 write no
@@ -563,7 +567,7 @@ Every harmonized field on every sample is a record, never a bare value:
 {
   value:        <the field's value, §6>          # or null, with absence_reason
   absence_reason: missing | unmappable | not_applicable | conflicting   # only when value is null
-  source:       human | id_lookup | column | synonym | curator | project_inference
+  source:       human | id_lookup | column | synonym | site_default | curator | project_inference
   confidence:   high | medium | low               # see 7.2; absent when source is human
   evidence:     [{column, raw_value}, …]          # what it was derived from
   rationale:    <one line>                        # required for curator and project_inference
@@ -588,6 +592,7 @@ Every harmonized field on every sample is a record, never a bare value:
 | `column` | Read as it stands from a column that holds that quantity: age in years, an age-group label kept verbatim (`source_group`), survival in days. No vocabulary is involved; the rule names the column | `high` |
 | `synonym` | Normalized text matched an OncoTree name, a curated synonym or a crosswalk label | `high` for an exact OncoTree name, `medium` for a curated synonym |
 | `curator` | Proposed by the automated curator from sample-level evidence | `medium` or `low`, as the curator states it (§11) |
+| `site_default` | An assay part no column states, given the value every sample on the site has (D18) | `high` |
 | `project_inference` | Inferred from project name/description only (D2) | always `low` |
 
 Confidence is a three-level label, not a number: model-reported probabilities
@@ -612,6 +617,10 @@ first that yields a value:
 3. **synonym / exact-name / crosswalk** match;
 4. the **curator's** answer for the review group (§11);
 5. **project inference** (cancer type, tissue and assay only).
+
+The assay's strategy, analyte and resolution stop at stage 3: one that stage 3
+does not resolve takes the site value (D18), so the curator and project
+inference never see it.
 
 Stages 2–3 are deterministic, need no network, and run as part of indexing.
 Stages 4–5 come from stored curator answers; the resolver never calls the
@@ -1077,7 +1086,8 @@ Against a snapshot of the public corpus equivalent to §2:
     curator request for a group contains the criteria at that version.
 16. Rodriguez-Fos 2023's samples get `assay_strategy: wgs` and
     `assay_read_type: short_read`; every CoRAL sample gets `assay_read_type:
-    long_read`; a sample with no assay evidence has all four parts `missing`.
+    long_read`; a sample with no assay evidence is `wgs`, `genomic_dna` and
+    `bulk` from `site_default`, with read type `missing`.
 
 ---
 

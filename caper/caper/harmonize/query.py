@@ -369,12 +369,12 @@ _VALUE_WORDS = {
 PAGE_CONFIDENCES = (('medium', 'Medium or high (leave out low)'),
                     ('high', 'High only'))
 
-# The assay values the page offers: what AmpliconSuite analyses, bulk WGS read
-# short or long. The filters and the API still take every value in
-# ``ASSAY_PARTS``; a part with nothing offered here is left off the page unless
-# the search was made with it, and a value a search was made with is always shown.
+# The assay values the page offers. Every sample on the site is bulk WGS of
+# genomic DNA (``vocab.SITE_ASSAY``), so only the read type tells samples
+# apart. The filters and the API still take every value in ``ASSAY_PARTS``; a
+# part with nothing offered here is left off the page unless the search was
+# made with it, and a value a search was made with is always shown.
 PAGE_ASSAY = {
-    'assay_strategy': ('wgs',),
     'assay_read_type': ('short_read', 'long_read'),
 }
 

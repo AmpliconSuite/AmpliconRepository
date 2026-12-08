@@ -149,14 +149,14 @@ def test_the_form_offers_exactly_the_values_the_filters_accept():
 
 def test_the_page_offers_only_the_assays_ampliconsuite_analyses():
     offered = {f['name']: [o['value'] for o in f['options']] for f in query.form_fields({})['assay']}
-    assert offered == {'assay_strategy': ['wgs'], 'assay_read_type': ['short_read', 'long_read']}
+    assert offered == {'assay_read_type': ['short_read', 'long_read']}
 
 
 def test_an_assay_a_search_was_made_with_stays_on_the_page():
     parsed = query.parse(lambda name: {'assay_analyte': ['cell_free_dna'], 'assay_strategy': ['wes']}.get(name, []))
     fields = {f['name']: f for f in query.form_fields(parsed)['assay']}
     assert [o['value'] for o in fields['assay_analyte']['options'] if o['selected']] == ['cell_free_dna']
-    assert [o['value'] for o in fields['assay_strategy']['options']] == ['wgs', 'wes']
+    assert [o['value'] for o in fields['assay_strategy']['options']] == ['wes']
     assert [o['value'] for o in fields['assay_strategy']['options'] if o['selected']] == ['wes']
 
 

@@ -506,11 +506,11 @@ class Resolver:
     def assay_part(self, part, evidence):
         """One part of the sequencing assay (``vocab.ASSAY_PARTS``).
 
-        Only what a column states. Most samples on the site are bulk short-read
-        WGS, but nothing here assumes it: an unstated part is ``missing``, so a
-        cfDNA or exome project uploaded without saying so is never labelled
-        bulk WGS. A whole project usually shares one assay, so its unstated
-        samples form one review group per part.
+        What a column states, and otherwise what is true of every sample on the
+        site (``vocab.SITE_ASSAY``): a part no column states, or states only in
+        words that name no value ("PromethION"), takes the site's value. Values
+        that disagree stay ``conflicting``. Read type has no site value, so an
+        unstated read type is ``missing``.
         """
         candidates, names_nothing = [], False
         for column, raw, kind in evidence.items:
@@ -527,11 +527,18 @@ class Resolver:
             if not found and kind == 'text' and not self._names_an_assay_part(column, raw):
                 names_nothing = True
         if not candidates:
+            if part in vocab.SITE_ASSAY:
+                return self._site_value(part, evidence.items)
             # The columns are shared by the four parts: "WGS" says nothing about
             # the analyte, so for the analyte it is no evidence, not unmappable.
             reason = 'unmappable' if names_nothing else 'missing'
             return self._record(absence=reason, items=evidence.items)
         return self._single_valued(evidence, candidates)
+
+    def _site_value(self, part, items):
+        record = self._record(value=vocab.SITE_ASSAY[part], items=items)
+        record.update(source='site_default', confidence='high', rule=f'site_assay.{part}')
+        return record
 
     def _names_an_assay_part(self, column, raw):
         return any(next(self._enum_candidates(part, column, raw, allowed), None)

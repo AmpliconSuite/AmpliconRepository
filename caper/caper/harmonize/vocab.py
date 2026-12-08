@@ -85,6 +85,13 @@ ASSAY_PARTS = {
 # otherwise, and aggregations before 2026-07-15 write neither.
 READ_TYPE_OF_TOOL = {'ampliconarchitect': 'short_read', 'coral': 'long_read'}
 
+# The assay every sample on the site has, as of 2026-12-07: AmpliconSuite
+# analyses bulk whole-genome sequencing of genomic DNA, and the site hosts
+# nothing else. A part that no column states takes this value; a stated value
+# wins. Read type is not here, because the site hosts both short and long
+# reads. When the site takes a second value for a part, remove that part.
+SITE_ASSAY = {'assay_strategy': 'wgs', 'assay_analyte': 'genomic_dna', 'assay_resolution': 'bulk'}
+
 # A stated form refines "a patient-derived model of unstated form": they are
 # the same claim at two levels of detail, not a disagreement.
 SPECIMEN_KIND_REFINES = {
