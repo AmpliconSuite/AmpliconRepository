@@ -386,12 +386,16 @@ _VALUE_WORDS = {
 PAGE_CONFIDENCES = (('medium', 'Medium or high (leave out low)'),
                     ('high', 'High only'))
 
-# The assay values the page offers. Every sample on the site is bulk WGS of
-# genomic DNA (``vocab.SITE_ASSAY``), so only the read type tells samples
-# apart. The filters and the API still take every value in ``ASSAY_PARTS``; a
-# part with nothing offered here is left off the page unless the search was
-# made with it, and a value a search was made with is always shown.
+# The assay values the page offers. Nearly every sample is bulk WGS
+# (``vocab.SITE_ASSAY``), so strategy and resolution are left off; read type
+# and analyte tell samples apart. Cell-free DNA is offered to everyone, though
+# a visitor may be able to search no sample that has it: an empty result costs
+# nothing, and finding out who can see one would cost a query on every load.
+# The filters and the API still take every value in ``ASSAY_PARTS``; a part
+# with nothing offered here is left off the page unless the search was made
+# with it, and a value a search was made with is always shown.
 PAGE_ASSAY = {
+    'assay_analyte': ('genomic_dna', 'cell_free_dna'),
     'assay_read_type': ('short_read', 'long_read'),
 }
 
