@@ -18,7 +18,7 @@ Several values of one filter are an OR; different filters are an AND.
 import logging
 
 from .normalize import fold
-from .vocab import ASSAY_PARTS, DISEASE_STATES, ROOT, SEXES, SPECIES, SPECIMEN_KINDS
+from .vocab import ABSENCE_REASONS, ASSAY_PARTS, DISEASE_STATES, ROOT, SEXES, SPECIES, SPECIMEN_KINDS
 
 PREFIX = 'harmonized.'
 
@@ -33,6 +33,13 @@ ENUM_FILTERS = {
 }
 
 BOOL_FILTERS = {'pediatric': 'pediatric', 'has_os': 'has_os'}
+
+# Enum filters that also take ``not_stated``: a sample with no value for the
+# field, for whatever reason (nothing stated, unreadable, sources disagreeing).
+# It combines with values as an OR, so female + male + not_stated is every
+# harmonized sample.
+NOT_STATED = 'not_stated'
+NOT_STATED_FILTERS = ('sex',)
 
 # Several values of these are an OR. The rest take one value.
 REPEATABLE = ('oncotree', 'grouping', 'species') + tuple(ENUM_FILTERS)
@@ -136,7 +143,7 @@ def species_ids(values):
 
 
 def enum_values(name, values):
-    accepted = ENUM_FILTERS[name][1]
+    accepted = ENUM_FILTERS[name][1] + ((NOT_STATED,) if name in NOT_STATED_FILTERS else ())
     folded = [str(value).strip().lower() for value in values]
     unknown = [value for value, f in zip(values, folded) if f not in accepted]
     if unknown:
@@ -220,8 +227,15 @@ def clauses(parsed):
     if 'species' in parsed:
         found.append({PREFIX + 'species': {'$in': parsed['species']}})
     for name, (field, _) in ENUM_FILTERS.items():
-        if name in parsed:
-            found.append({PREFIX + field: {'$in': parsed[name]}})
+        if name not in parsed:
+            continue
+        stated = [value for value in parsed[name] if value != NOT_STATED]
+        either = [{PREFIX + field: {'$in': stated}}] if stated else []
+        if NOT_STATED in parsed[name]:
+            # ``absent`` rather than a null value: a row with no harmonized
+            # values at all has no sex either, but it was never harmonized.
+            either.append({PREFIX + 'absent': {'$in': [f'{field}:{reason}' for reason in ABSENCE_REASONS]}})
+        found.append(either[0] if len(either) == 1 else {'$or': either})
     for name, field in BOOL_FILTERS.items():
         if name in parsed:
             found.append({PREFIX + field: parsed[name]})
@@ -268,6 +282,8 @@ def facets(collection, match):
             value = values.get(name)
             items = value if isinstance(value, list) else [value]
             for item in dict.fromkeys(items):
+                if item is None and name in NOT_STATED_FILTERS:
+                    item = NOT_STATED
                 if item is None or item == '':
                     continue
                 counts[name][item] = counts[name].get(item, 0) + combo['count']
@@ -360,7 +376,9 @@ FIELD_LABELS = {
 # only: a value missing here is shown as itself, with underscores as spaces.
 _VALUE_WORDS = {
     'pdx': 'PDX', 'wgs': 'WGS', 'wes': 'WES', 'targeted_panel': 'Targeted panel',
+    'not_stated': 'Not stated',
     'genomic_dna': 'Genomic DNA', 'cell_free_dna': 'Cell-free DNA',
+    'extracellular_vesicle_dna': 'Extracellular vesicle DNA',
     'non_malignant': 'Non-malignant', 'second_malignancy': 'Second malignancy', 'recurrent': 'Recurrent or progressive', 'patient_derived_other': 'Other patient-derived',
 }
 
@@ -433,8 +451,8 @@ def form_fields(parsed):
     """The page's select boxes, each with its options and the one chosen.
 
     Built from the enumerations, so the page cannot offer a value the filter
-    refuses or miss one it accepts. Each takes one value on the page; the API
-    takes several.
+    refuses or miss one it accepts. A select takes one value on the page; the
+    API takes several. Sex is checkboxes, ticked in any combination.
     """
     def select(name, options):
         chosen = parsed.get(name)
@@ -445,7 +463,11 @@ def form_fields(parsed):
                             for value, label in options]}
 
     fields = [select(name, [(v, value_label(v)) for v in ENUM_FILTERS[name][1]])
-              for name in ('specimen_kind', 'disease_state', 'sex')]
+              for name in ('specimen_kind', 'disease_state')]
+    ticked = parsed.get('sex') or []
+    sex = {'name': 'sex', 'label': FIELD_LABELS['sex'],
+           'options': [{'value': v, 'label': value_label(v), 'checked': v in ticked}
+                       for v in SEXES + (NOT_STATED,)]}
     fields.append(select('species', [(taxon, name) for taxon, name in SPECIES.items()]))
     fields.append(select('pediatric', [(True, _BOOL_WORDS['pediatric'][True]),
                                        (False, _BOOL_WORDS['pediatric'][False])]))
@@ -457,6 +479,7 @@ def form_fields(parsed):
             assay.append(select(part, [(v, value_label(v)) for v in shown]))
     return {
         'fields': fields,
+        'sex': sex,
         'assay': assay,
         'confidence': select('min_confidence', PAGE_CONFIDENCES),
         'has_os': parsed.get('has_os') is True,

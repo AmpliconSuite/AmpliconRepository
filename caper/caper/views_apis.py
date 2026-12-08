@@ -1611,6 +1611,9 @@ _SHARED_FEATURE_FILTERS = [
          + '; human and mouse are accepted too.'),
         *((name, str, f"One of: {', '.join(values)}." + {
             'specimen_kind': ' What was sequenced.',
+            'sex': (' As the source records it: sex at birth for a patient, the '
+                    'sex of the cell for a cell line. not_stated matches a sample '
+                    'with no sex recorded; several values are an OR.'),
             'assay_read_type': ' From the reconstruction tool where the aggregator '
                                'recorded it (AmpliconArchitect short, CoRAL long).',
         }.get(name, '')) for name, (_, values) in harmonized_query.ENUM_FILTERS.items()),

@@ -14,9 +14,9 @@ they carry to the project's later versions.
 The file is tab-separated with a header: ``sample_name``, ``value``, ``basis``
 (shown_evidence, publication, lab_records or other), ``note`` (required for
 other) and, optionally, ``confidence`` (high, medium or low; blank for a plain
-human value). ``--field`` names the field decided, ``cancer_type`` (the
-default; the value is an OncoTree code) or ``disease_state`` (the value is one
-of the disease states). Without ``--apply`` nothing is written: every
+human value). ``--field`` names the field decided: ``cancer_type`` (the
+default; the value is an OncoTree code), ``disease_state`` (one of the disease
+states) or ``assay_analyte`` (one of the analytes). Without ``--apply`` nothing is written: every
 row is checked and each sample's value now and after the decision is printed.
 ``--revert`` ends the listed samples' standing decisions instead; their
 evidence decides again. With ``--apply`` the decisions are appended and the
@@ -153,9 +153,10 @@ class Command(BaseCommand):
             if decision['action'] == 'correct':
                 after_decisions[field] = decision
             after = resolver.resolve(columns, after_decisions)
+            tissue = (f", tissue {_code_of(before['tissue'])} -> {_code_of(after['tissue'])}"
+                      if field == 'cancer_type' else '')
             self.stdout.write(
-                f"  {name}: {field} {_code_of(before[field])} -> {_code_of(after[field])}, "
-                f"tissue {_code_of(before['tissue'])} -> {_code_of(after['tissue'])}"
+                f"  {name}: {field} {_code_of(before[field])} -> {_code_of(after[field])}{tissue}"
                 + (f"  [{after[field]['decision_error']}]" if after[field].get('decision_error') else ''))
 
         if not options['apply']:

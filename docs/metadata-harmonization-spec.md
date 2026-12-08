@@ -329,6 +329,7 @@ drift apart.
   | | `other` | None of the above; a note is required | — |
   | `assay_analyte` | `genomic_dna` | DNA extracted from cells or tissue, including blood cells | — |
   | | `cell_free_dna` | DNA circulating outside cells, from plasma, serum, urine or another fluid; ctDNA included | A blood or urine sample by itself: it may be the cells (→ `genomic_dna`) |
+  | | `extracellular_vesicle_dna` | DNA isolated from purified extracellular vesicles (exosomes, microvesicles), from a fluid or a culture's medium | DNA from the fluid without isolating vesicles (→ `cell_free_dna`) |
   | `assay_resolution` | `bulk` | DNA pooled from many cells, sorted or microdissected populations included | — |
   | | `single_cell` | DNA from one cell, amplified and sequenced on its own | A sorted population (→ `bulk`) |
   | `assay_read_type` | `short_read` | Reads of a few hundred bases: Illumina, DNBSEQ/BGI; a sample reconstructed by AmpliconArchitect | Linked reads or Hi-C, which are short reads (→ `short_read`, not `long_read`) |
@@ -524,7 +525,7 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
 - **Value:** four parts, each a field of its own with its own record (§7),
   because they combine freely — a cfDNA exome, a single-cell genome:
   - `assay_strategy`: `wgs` | `wes` | `targeted_panel` | `other`
-  - `assay_analyte`: `genomic_dna` | `cell_free_dna`
+  - `assay_analyte`: `genomic_dna` | `cell_free_dna` | `extracellular_vesicle_dna`
   - `assay_resolution`: `bulk` | `single_cell`
   - `assay_read_type`: `short_read` | `long_read`
 - **What it describes:** how the sample was sequenced, not what the specimen
@@ -731,21 +732,21 @@ decision that the value is no longer endorsed.
 
 ### 10.6 What exists today
 
-Per-sample **Correct** and **Revert** on `cancer_type` and `disease_state`,
-recorded by an admin with `manage.py harmonization_decide` (dry run by
+Per-sample **Correct** and **Revert** on `cancer_type`, `disease_state` and
+`assay_analyte`, recorded by an admin with `manage.py harmonization_decide` (dry run by
 default, operator lock to write). Decisions live in `harmonization_decisions`, append-only and keyed by
 lineage; the project digest folds in each lineage's standing decisions, so a
 new decision or revert leaves the project stale until reindexed, and the
 command reindexes it. A decided cancer type sets tissue and every field that
 reads cancer type; the evidence the decision was made against stays on the
 record. A decision naming a code the release lacks does not apply and is
-reported on the record (`decision_error`); so does a disease state outside
-the field's values. A decision may state a confidence (`high`, `medium`,
+reported on the record (`decision_error`); so does a disease state or
+analyte outside the field's values. A decision may state a confidence (`high`, `medium`,
 `low`) when the person deciding is not certain -- urine sediment read as the
 primary tumour, say. Its value is still `source: human`, but it carries that
 confidence, and the confidence filter ranks it there instead of above every
 source. Not yet built: group scope, Confirm and Flag, fields other than
-`cancer_type` and `disease_state`, and the review interface.
+those three, and the review interface.
 
 ---
 

@@ -39,7 +39,11 @@ RESOLVER_VERSION = 3
 
 # Fields a human decision can set. Tissue and every field read from cancer type
 # follow a decided cancer type, as they follow a resolved one.
-DECIDABLE_FIELDS = ('cancer_type', 'disease_state')
+DECIDABLE_FIELDS = ('cancer_type', 'disease_state', 'assay_analyte')
+
+# Decidable fields whose value is one of a closed set.
+DECIDED_ENUMS = {'disease_state': vocab.DISEASE_STATES,
+                 'assay_analyte': vocab.ASSAY_PARTS['assay_analyte']}
 
 # How sure a decision may say its person is. A decision that states none is a
 # plain human value; one that states a confidence carries it, so a filter on
@@ -363,9 +367,9 @@ class Resolver:
             value = self.tree.describe(code)
             value['path'] = list(self.tree.path(code))
             return value, None
-        if field == 'disease_state':
-            if stated not in vocab.DISEASE_STATES:
-                return None, f"{stated!r} is not one of {', '.join(vocab.DISEASE_STATES)}"
+        if field in DECIDED_ENUMS:
+            if stated not in DECIDED_ENUMS[field]:
+                return None, f"{stated!r} is not one of {', '.join(DECIDED_ENUMS[field])}"
             return stated, None
         return None, f'{field} cannot be decided'
 
@@ -707,4 +711,6 @@ class Resolver:
             evidence['progression_free_survival'], out['specimen_kind'])
         for part in vocab.ASSAY_PARTS:
             out[part] = self.assay_part(part, evidence[part])
+            if part in decisions and part in DECIDABLE_FIELDS:
+                out[part] = self.decided(part, decisions[part], out[part])
         return out

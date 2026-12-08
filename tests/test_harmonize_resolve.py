@@ -643,6 +643,25 @@ def test_a_decision_naming_no_disease_state_does_not_apply(resolver):
     assert code_of(out['cancer_type']) == 'LUAD' and out['cancer_type']['decision_error']
 
 
+def test_an_analyte_decision_replaces_the_site_value(resolver):
+    # A name-only sample of DNA isolated from exosomes: the site value says
+    # genomic DNA until someone who knows the study decides otherwise.
+    assert resolver.resolve({})['assay_analyte']['value'] == 'genomic_dna'
+    out = resolver.resolve({}, {'assay_analyte': _decision('extracellular_vesicle_dna')})
+    assert (out['assay_analyte']['value'], out['assay_analyte']['source']) == ('extracellular_vesicle_dna', 'human')
+    assert out['assay_strategy']['source'] == 'site_default'
+    bad = resolver.resolve({}, {'assay_analyte': _decision('plasma')})
+    assert bad['assay_analyte']['value'] == 'genomic_dna' and 'plasma' in bad['assay_analyte']['decision_error']
+    # Only the analyte is decidable among the assay parts.
+    out = resolver.resolve({}, {'assay_strategy': _decision('wes')})
+    assert out['assay_strategy']['value'] == 'wgs'
+
+
+def test_vesicle_dna_is_read_from_a_column_that_names_it(resolver):
+    assert assay(resolver, {'metadata': {'analyte': 'Exosomal DNA'}})['assay_analyte'] == 'extracellular_vesicle_dna'
+    assert assay(resolver, {'metadata': {}, 'Sample_type': 'ccfDNA'})['assay_analyte'] == 'cell_free_dna'
+
+
 def test_a_decision_that_states_its_confidence_ranks_as_that_confidence(resolver):
     from caper.harmonize.indexing import HUMAN_RANK, flat_values
 

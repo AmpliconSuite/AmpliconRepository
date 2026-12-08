@@ -73,7 +73,7 @@ ABSENCE_REASONS = ('missing', 'unmappable', 'not_applicable', 'conflicting')
 # single-cell genome is a combination, not a further value.
 ASSAY_PARTS = {
     'assay_strategy': ('wgs', 'wes', 'targeted_panel', 'other'),
-    'assay_analyte': ('genomic_dna', 'cell_free_dna'),
+    'assay_analyte': ('genomic_dna', 'cell_free_dna', 'extracellular_vesicle_dna'),
     'assay_resolution': ('bulk', 'single_cell'),
     'assay_read_type': ('short_read', 'long_read'),
 }

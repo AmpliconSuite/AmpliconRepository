@@ -151,6 +151,17 @@ modal's checkbox, and the panel's metadata button open the modal's section.
                     </select>
                 </div>
                 {% endfor %}
+                <fieldset class="harmonized-sex">
+                    <legend class="form-label harmonized-legend">{{ hs.sex.label }}</legend>
+                    {% for option in hs.sex.options %}
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="checkbox" name="{{ hs.sex.name }}" value="{{ option.value }}"
+                               id="{{ id_prefix }}h-sex-{{ option.value }}"{% if option.checked %} checked{% endif %}>
+                        <label class="form-check-label" for="{{ id_prefix }}h-sex-{{ option.value }}">{{ option.label }}</label>
+                    </div>
+                    {% endfor %}
+                    <small class="form-text text-muted">As the source records it: sex at birth for a patient, the sex of the cell line for a line. None ticked is any.</small>
+                </fieldset>
                 <div>
                     <label class="form-label" for="{{ id_prefix }}h-age_min">Age (years)</label>
                     <div class="harmonized-age">

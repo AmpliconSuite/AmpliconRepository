@@ -58,6 +58,7 @@ def harmonized(monkeypatch):
         'pytest_ha_lusc': ('Lung Squamous Cell Carcinoma', 'Male', '70'),
         'pytest_ha_gbm': ('Glioblastoma', 'Male', '12'),
         'pytest_ha_paad': ('Pancreatic Adenocarcinoma', 'Female', ''),
+        'pytest_ha_nosex': ('Colorectal Adenocarcinoma', '', ''),
     })
     private = _project('pytest harmonized api private',
                        {'pytest_hp_luad': ('Lung Adenocarcinoma', 'Female', '50')},
@@ -123,12 +124,16 @@ def test_enumerations_ages_and_flags_filter(harmonized):
     public = harmonized['public']
     assert _names(public, 'sex=female') == ['pytest_ha_luad', 'pytest_ha_paad']
     assert _names(public, 'sex=FEMALE&oncotree=LUNG') == ['pytest_ha_luad']
+    # not_stated is a sample with no sex; with values it is an OR.
+    assert _names(public, 'sex=not_stated') == ['pytest_ha_nosex']
+    assert _names(public, 'sex=female&sex=not_stated') == ['pytest_ha_luad', 'pytest_ha_nosex', 'pytest_ha_paad']
+    assert len(_names(public, 'sex=female,male,not_stated')) == len(_names(public, 'species=9606'))
     assert _names(public, 'age_min=40&age_max=60') == ['pytest_ha_luad']
     assert _names(public, 'age_min=40') == ['pytest_ha_luad', 'pytest_ha_lusc']
     assert _names(public, 'pediatric=true') == ['pytest_ha_gbm']
     assert _names(public, 'pediatric=false') == ['pytest_ha_luad', 'pytest_ha_lusc']
     assert _names(public, 'species=human') == _names(public, 'species=9606')
-    assert len(_names(public, 'species=9606')) == 4
+    assert len(_names(public, 'species=9606')) == 5
     assert _names(public, 'assay_read_type=short_read') == _names(public, 'species=9606')
 
 

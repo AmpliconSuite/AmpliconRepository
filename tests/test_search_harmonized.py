@@ -5,6 +5,8 @@ the same filter must return the same samples from both. Harmonized values exist
 only on feature-index rows; a search that asks for one when the index cannot
 serve it is refused, never answered without the filter.
 """
+import re
+
 import pytest
 from django.http import HttpResponse
 
@@ -137,7 +139,8 @@ def test_the_form_offers_exactly_the_values_the_filters_accept():
     offered = {f['name']: [o['value'] for o in f['options']] for f in fields['fields'] + fields['assay']}
     assert offered['specimen_kind'] == list(SPECIMEN_KINDS)
     assert offered['disease_state'] == list(DISEASE_STATES)
-    assert offered['sex'] == list(SEXES)
+    assert [o['value'] for o in fields['sex']['options']] == list(SEXES) + ['not_stated']
+    offered['sex'] = [o['value'] for o in fields['sex']['options']]
     assert offered['species'] == list(SPECIES)
     for part, values in query.PAGE_ASSAY.items():
         assert offered[part] == [v for v in ASSAY_PARTS[part] if v in values]
@@ -145,6 +148,17 @@ def test_the_form_offers_exactly_the_values_the_filters_accept():
     for name, values in offered.items():
         for value in values:
             query.parse(lambda param, n=name, v=value: [str(v)] if param == n else [])
+
+
+def test_sex_is_ticked_in_any_combination():
+    parsed = query.parse(lambda name: {'sex': ['female', 'not_stated']}.get(name, []))
+    sex = query.form_fields(parsed)['sex']
+    assert [o['value'] for o in sex['options'] if o['checked']] == ['female', 'not_stated']
+    assert {'label': 'Sex', 'text': 'Female or Not stated'} in [
+        {k: line[k] for k in ('label', 'text')} for line in query.describe(parsed)]
+    # Only sex takes not_stated.
+    with pytest.raises(query.HarmonizedFilterError):
+        query.parse(lambda name: {'disease_state': ['not_stated']}.get(name, []))
 
 
 def test_the_page_offers_only_the_assays_ampliconsuite_analyses():
@@ -165,7 +179,7 @@ def test_the_form_shows_the_filters_a_search_was_made_with():
                                        'age_min': ['40']}.get(name, []))
     fields = query.form_fields(parsed)
     chosen = {f['name']: [o['value'] for o in f['options'] if o['selected']] for f in fields['fields']}
-    assert chosen['sex'] == ['female']
+    assert [o['value'] for o in fields['sex']['options'] if o['checked']] == ['female']
     assert chosen['pediatric'] == ['false']
     assert fields['age_min'] == '40'
     assert fields['chips'] == [{'param': 'oncotree', 'value': 'LUAD', 'text': 'Lung Adenocarcinoma (LUAD)'}]
@@ -259,7 +273,7 @@ def test_a_refused_value_is_reported_not_ignored(search_page):
 @pytest.mark.integration
 def test_without_filters_the_page_is_unchanged(search_page):
     context = search_page({})
-    assert len(_sample_names(context)) == 4
+    assert len(_sample_names(context)) == 5
     assert context['harmonized_note']['filters'] == []
     assert not context['harmonized_note']['blocking']
 
@@ -321,7 +335,7 @@ def test_the_results_page_renders_the_filters_and_the_picker(monkeypatch, harmon
     assert '<b>lung</b> &rarr; <b>Lung (LUNG)</b>' in html
     assert html.count('class="cancer-chip-input" name="cancer_type_text"') == 2
     assert html.count('<input type="hidden" name="oncotree" value="LUNG">') == 2
-    assert '<option value="male" selected>Male</option>' in html
+    assert re.search(r'name="sex" value="male"\s+id="[^"]*h-sex-male" checked>', html)
     assert 'pytest_ha_lusc' in html and 'pytest_ha_luad' not in html
     assert 'name="metadata_cancer_tissue"' not in html   # the free-text boxes are gone
     assert 'Lung Squamous Cell Carcinoma (LUSC)' in html
