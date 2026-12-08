@@ -721,16 +721,21 @@ decision that the value is no longer endorsed.
 
 ### 10.6 What exists today
 
-Per-sample **Correct** and **Revert** on `cancer_type`, recorded by an admin
-with `manage.py harmonization_decide` (dry run by default, operator lock to
-write). Decisions live in `harmonization_decisions`, append-only and keyed by
+Per-sample **Correct** and **Revert** on `cancer_type` and `disease_state`,
+recorded by an admin with `manage.py harmonization_decide` (dry run by
+default, operator lock to write). Decisions live in `harmonization_decisions`, append-only and keyed by
 lineage; the project digest folds in each lineage's standing decisions, so a
 new decision or revert leaves the project stale until reindexed, and the
 command reindexes it. A decided cancer type sets tissue and every field that
 reads cancer type; the evidence the decision was made against stays on the
 record. A decision naming a code the release lacks does not apply and is
-reported on the record (`decision_error`). Not yet built: group scope,
-Confirm and Flag, fields other than `cancer_type`, and the review interface.
+reported on the record (`decision_error`); so does a disease state outside
+the field's values. A decision may state a confidence (`high`, `medium`,
+`low`) when the person deciding is not certain -- urine sediment read as the
+primary tumour, say. Its value is still `source: human`, but it carries that
+confidence, and the confidence filter ranks it there instead of above every
+source. Not yet built: group scope, Confirm and Flag, fields other than
+`cancer_type` and `disease_state`, and the review interface.
 
 ---
 

@@ -39,7 +39,12 @@ RESOLVER_VERSION = 3
 
 # Fields a human decision can set. Tissue and every field read from cancer type
 # follow a decided cancer type, as they follow a resolved one.
-DECIDABLE_FIELDS = ('cancer_type',)
+DECIDABLE_FIELDS = ('cancer_type', 'disease_state')
+
+# How sure a decision may say its person is. A decision that states none is a
+# plain human value; one that states a confidence carries it, so a filter on
+# confidence treats it as that confidence rather than above every source.
+DECISION_CONFIDENCES = ('high', 'medium', 'low')
 
 # Cancer-type context columns that name the primary site, read by ``by_site``.
 SITE_CONTEXT_COLUMNS = ('primary_tumor_site', 'primary_site', 'organ_of_origin', 'tissue_of_origin',
@@ -298,31 +303,48 @@ class Resolver:
         """The record a human decision makes of *computed*, the field's own record.
 
         The decision replaces the value and keeps the evidence it was made
-        against. A decision naming a code the release lacks -- the release moved
-        on, say -- does not apply: the computed record stands, carrying
-        ``decision_error`` so the decision is seen to need redoing rather than
-        silently ignored.
+        against. A decision naming a value the field cannot take -- a code the
+        release has since dropped, say -- does not apply: the computed record
+        stands, carrying ``decision_error`` so the decision is seen to need
+        redoing rather than silently ignored.
         """
         if field not in DECIDABLE_FIELDS:
             return dict(computed, decision_error=f'{field} cannot be decided')
-        code = self.tree.by_code.get(fold(str(decision.get('value') or '')))
-        if code is None:
-            return dict(computed, decision_error=f"{decision.get('value')!r} is not a code of {self.tree.release}")
-        value = self.tree.describe(code)
-        value['path'] = list(self.tree.path(code))
+        value, error = self.decision_value(field, decision.get('value'))
+        if error:
+            return dict(computed, decision_error=error)
+        confidence = decision.get('confidence') or None
+        if confidence is not None and confidence not in DECISION_CONFIDENCES:
+            return dict(computed, decision_error=f'{confidence!r} is not a confidence')
         record = dict(computed)
         record.update({
             'value': value,
             'absence_reason': None,
             'source': 'human',
-            'confidence': None,
+            'confidence': confidence,
             'rule': f"decision:{decision.get('basis')}",
-            'vocab_version': self.tree.release,
+            'vocab_version': self.tree.release if field == 'cancer_type' else computed.get('vocab_version'),
             'review_status': 'corrected',
             'decision': {key: decision.get(key)
                          for key in ('decided_by', 'decided_at', 'basis', 'note')},
         })
         return record
+
+    def decision_value(self, field, stated):
+        """``(value, None)`` for a decided *field*, or ``(None, why)`` when *stated* is not one it takes."""
+        stated = str(stated or '')
+        if field == 'cancer_type':
+            code = self.tree.by_code.get(fold(stated))
+            if code is None:
+                return None, f'{stated!r} is not a code of {self.tree.release}'
+            value = self.tree.describe(code)
+            value['path'] = list(self.tree.path(code))
+            return value, None
+        if field == 'disease_state':
+            if stated not in vocab.DISEASE_STATES:
+                return None, f"{stated!r} is not one of {', '.join(vocab.DISEASE_STATES)}"
+            return stated, None
+        return None, f'{field} cannot be decided'
 
     def _requires(self, candidate, idh):
         rule = self.rules.requires.get(candidate.value)
@@ -636,6 +658,9 @@ class Resolver:
         out['specimen_kind'] = self.specimen_kind(evidence['specimen_kind'], out['tissue'])
         out['model'] = self.model(evidence['model'], out['specimen_kind'])
         out['disease_state'] = self.disease_state(evidence['disease_state'])
+        if 'disease_state' in decisions:
+            out['disease_state'] = self.decided('disease_state', decisions['disease_state'],
+                                                out['disease_state'])
         out['species'] = self.species(evidence['species'])
         out['sex'] = self.sex(evidence['sex'])
         out['age'] = self.age(evidence['age'])

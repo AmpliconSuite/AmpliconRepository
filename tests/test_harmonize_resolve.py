@@ -602,6 +602,44 @@ def test_a_decision_naming_no_code_of_the_release_does_not_apply(resolver):
     assert 'NOT_A_CODE' in out['cancer_type']['decision_error']
 
 
+def test_a_disease_state_decision_outranks_the_sheet(resolver):
+    # HCMI's shape: the sheet says metastatic, GDC's sample type says recurrent.
+    columns = {'tumor_status': 'Metastatic'}
+    assert resolver.resolve(columns)['disease_state']['value'] == 'metastatic'
+    out = resolver.resolve(columns, {'disease_state': _decision('recurrent')})
+    assert out['disease_state']['value'] == 'recurrent'
+    assert out['disease_state']['source'] == 'human'
+    assert out['disease_state']['confidence'] is None
+    assert {e['raw_value'] for e in out['disease_state']['evidence']} == {'Metastatic'}
+    # Deciding one field leaves the others to their evidence.
+    assert out['cancer_type'] == resolver.resolve(columns)['cancer_type']
+
+
+def test_a_decision_naming_no_disease_state_does_not_apply(resolver):
+    out = resolver.resolve({'tumor_status': 'Primary'}, {'disease_state': _decision('relapsed')})
+    assert out['disease_state']['value'] == 'primary'
+    assert 'relapsed' in out['disease_state']['decision_error']
+    # A cancer-type code is not a disease state, nor the reverse.
+    out = resolver.resolve({'cancer_type': 'Lung Adenocarcinoma'}, {'cancer_type': _decision('primary')})
+    assert code_of(out['cancer_type']) == 'LUAD' and out['cancer_type']['decision_error']
+
+
+def test_a_decision_that_states_its_confidence_ranks_as_that_confidence(resolver):
+    from caper.harmonize.indexing import HUMAN_RANK, flat_values
+
+    columns = {'cancer_type': 'Lung Adenocarcinoma', 'sex': 'female'}
+    plain = resolver.resolve(columns, {'disease_state': _decision('primary')})
+    assert flat_values(plain, resolver.rules)['min_confidence_rank'] > 2
+    medium = resolver.resolve(columns, {'disease_state': _decision('primary', confidence='medium')})
+    assert medium['disease_state']['value'] == 'primary'
+    assert medium['disease_state']['source'] == 'human'
+    assert medium['disease_state']['confidence'] == 'medium'
+    assert flat_values(medium, resolver.rules)['min_confidence_rank'] == 2
+    assert HUMAN_RANK > 3
+    unknown = resolver.resolve(columns, {'disease_state': _decision('primary', confidence='sure')})
+    assert unknown['disease_state']['decision_error']
+
+
 def test_qualified_rules_are_checked():
     problems = RuleSet({
         'by_tissue': {'cancer_type': {'Mesothelioma': {'PLEURA': 'NOPE', 'PLMESO': 'PLMESO'}}},

@@ -37,7 +37,8 @@ REVIEWABLE_VISIBILITY = ('public', 'hidden_public')
 ROW_FIELDS = tuple(ROW_FIELD_COLUMNS) + ('Reference_version', 'Reconstruction_tool')
 
 # Rank of a value's confidence, highest best, for the confidence filter. A
-# human value has no confidence label and outranks every source that does.
+# human value without a confidence label outranks every source that has one; a
+# decision that states its confidence ranks as that confidence.
 CONFIDENCE_FILTER_RANK = {'low': 1, 'medium': 2, 'high': 3}
 HUMAN_RANK = 4
 
@@ -133,7 +134,7 @@ def _groupings(record, rules):
 def _confidence_rank(record):
     if record['value'] is None:
         return None
-    if record['source'] == 'human':
+    if record['source'] == 'human' and not record.get('confidence'):
         return HUMAN_RANK
     return CONFIDENCE_FILTER_RANK.get(record['confidence'])
 

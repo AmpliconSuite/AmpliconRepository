@@ -295,3 +295,35 @@ def test_the_decide_command_checks_before_it_writes(indexed, stored, tmp_path):
         admin.delete()
         outsider.delete()
 
+
+def test_the_decide_command_decides_disease_state_with_a_confidence(indexed, stored, tmp_path):
+    from django.contrib.auth.models import User
+    from django.core.management import CommandError, call_command
+    from caper.utils import collection_handle_primary
+
+    project = indexed(stored(_project('pytest harmonize K', {'pytest_h_k1': 'Lung Adenocarcinoma'})))
+    admin = User.objects.create_user(username=f'pytest_decider_{ObjectId()}', is_staff=True)
+    db = collection_handle_primary.database.name
+    chain = {'version_chain_id': project['version_chain_id']}
+    good = tmp_path / 'good.tsv'
+    good.write_text('sample_name\tvalue\tbasis\tnote\tconfidence\n'
+                    'pytest_h_k1\tprimary\tpublication\tpytest\tmedium\n')
+    try:
+        for bad_row in ('pytest_h_k1\tLUAD\tpublication\tpytest\t\n',
+                        'pytest_h_k1\tprimary\tpublication\tpytest\tsure\n'):
+            bad = tmp_path / 'bad.tsv'
+            bad.write_text('sample_name\tvalue\tbasis\tnote\tconfidence\n' + bad_row)
+            with pytest.raises(CommandError):
+                call_command('harmonization_decide', str(project['_id']), file=str(bad), field='disease_state',
+                             decided_by=admin.username, expect_db=db, apply=True, no_lock='pytest')
+        assert decisions_handle.count_documents(chain) == 0
+        call_command('harmonization_decide', str(project['_id']), file=str(good), field='disease_state',
+                     decided_by=admin.username, expect_db=db, apply=True, no_lock='pytest')
+        decision = decisions_handle.find_one(chain)
+        assert (decision['field'], decision['value'], decision['confidence']) == ('disease_state', 'primary', 'medium')
+        harmonized = _rows(project)[0]['harmonized']
+        assert harmonized['disease_state'] == 'primary'
+        assert harmonized['cancer_type'] == 'LUAD'
+        assert harmonized['min_confidence_rank'] == 2
+    finally:
+        admin.delete()
