@@ -366,8 +366,17 @@ _VALUE_WORDS = {
 
 # What the page offers for confidence. ``human`` is left to the API: it is the
 # sample's lowest rank over every field, so it keeps almost nothing.
-PAGE_CONFIDENCES = (('medium', 'Leave out low-confidence values'),
-                    ('high', 'High confidence only'))
+PAGE_CONFIDENCES = (('medium', 'Medium or high (leave out low)'),
+                    ('high', 'High only'))
+
+# The assay values the page offers: what AmpliconSuite analyses, bulk WGS read
+# short or long. The filters and the API still take every value in
+# ``ASSAY_PARTS``; a part with nothing offered here is left off the page unless
+# the search was made with it, and a value a search was made with is always shown.
+PAGE_ASSAY = {
+    'assay_strategy': ('wgs',),
+    'assay_read_type': ('short_read', 'long_read'),
+}
 
 _BOOL_WORDS = {
     'pediatric': {True: 'Under 18', False: '18 or older'},
@@ -440,7 +449,12 @@ def form_fields(parsed):
     fields.append(select('species', [(taxon, name) for taxon, name in SPECIES.items()]))
     fields.append(select('pediatric', [(True, _BOOL_WORDS['pediatric'][True]),
                                        (False, _BOOL_WORDS['pediatric'][False])]))
-    assay = [select(part, [(v, value_label(v)) for v in values]) for part, values in ASSAY_PARTS.items()]
+    assay = []
+    for part, values in ASSAY_PARTS.items():
+        chosen = parsed.get(part) or []
+        shown = [v for v in values if v in PAGE_ASSAY.get(part, ()) or v in chosen]
+        if shown:
+            assay.append(select(part, [(v, value_label(v)) for v in shown]))
     return {
         'fields': fields,
         'assay': assay,

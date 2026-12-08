@@ -185,9 +185,15 @@ modal's checkbox, and the panel's metadata button open the modal's section.
             <div class="mt-2">
                 <label class="form-label" for="{{ id_prefix }}h-min_confidence">{{ hs.confidence.label }}</label>
                 <select class="form-control form-control-sm" name="min_confidence" id="{{ id_prefix }}h-min_confidence">
-                    <option value="">Any value</option>
+                    <option value="">Any (high, medium or low)</option>
                     {% for option in hs.confidence.options %}<option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
                 </select>
+                <small class="form-text text-muted">How sure each standardized value is. A sample is kept only if all of its values meet the level.</small>
+                <ul class="form-text text-muted small harmonized-levels">
+                    <li><strong>High</strong>: read from an identifier (an OncoTree code, a TCGA barcode, a cell line ID) or an exact OncoTree name, or set by a curator.</li>
+                    <li><strong>Medium</strong>: matched from the uploader's wording through a reviewed synonym, or a curator's call marked medium.</li>
+                    <li><strong>Low</strong>: inferred, for example from the project's name or description alone.</li>
+                </ul>
             </div>
         </div>
     </div>
