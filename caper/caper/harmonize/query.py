@@ -378,7 +378,6 @@ _VALUE_WORDS = {
     'pdx': 'PDX', 'wgs': 'WGS', 'wes': 'WES', 'targeted_panel': 'Targeted panel',
     'not_stated': 'Not stated',
     'genomic_dna': 'Genomic DNA', 'cell_free_dna': 'Cell-free DNA',
-    'extracellular_vesicle_dna': 'Extracellular vesicle DNA',
     'non_malignant': 'Non-malignant', 'second_malignancy': 'Second malignancy', 'recurrent': 'Recurrent or progressive', 'patient_derived_other': 'Other patient-derived',
 }
 

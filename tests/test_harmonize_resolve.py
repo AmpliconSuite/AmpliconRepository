@@ -647,8 +647,8 @@ def test_an_analyte_decision_replaces_the_site_value(resolver):
     # A name-only sample of DNA isolated from exosomes: the site value says
     # genomic DNA until someone who knows the study decides otherwise.
     assert resolver.resolve({})['assay_analyte']['value'] == 'genomic_dna'
-    out = resolver.resolve({}, {'assay_analyte': _decision('extracellular_vesicle_dna')})
-    assert (out['assay_analyte']['value'], out['assay_analyte']['source']) == ('extracellular_vesicle_dna', 'human')
+    out = resolver.resolve({}, {'assay_analyte': _decision('cell_free_dna')})
+    assert (out['assay_analyte']['value'], out['assay_analyte']['source']) == ('cell_free_dna', 'human')
     assert out['assay_strategy']['source'] == 'site_default'
     bad = resolver.resolve({}, {'assay_analyte': _decision('plasma')})
     assert bad['assay_analyte']['value'] == 'genomic_dna' and 'plasma' in bad['assay_analyte']['decision_error']
@@ -657,8 +657,10 @@ def test_an_analyte_decision_replaces_the_site_value(resolver):
     assert out['assay_strategy']['value'] == 'wgs'
 
 
-def test_vesicle_dna_is_read_from_a_column_that_names_it(resolver):
-    assert assay(resolver, {'metadata': {'analyte': 'Exosomal DNA'}})['assay_analyte'] == 'extracellular_vesicle_dna'
+def test_vesicle_dna_is_cell_free_dna(resolver):
+    # DNA isolated from exosomes or microvesicles is a kind of cell-free DNA,
+    # not a value of its own.
+    assert assay(resolver, {'metadata': {'analyte': 'Exosomal DNA'}})['assay_analyte'] == 'cell_free_dna'
     assert assay(resolver, {'metadata': {}, 'Sample_type': 'ccfDNA'})['assay_analyte'] == 'cell_free_dna'
 
 

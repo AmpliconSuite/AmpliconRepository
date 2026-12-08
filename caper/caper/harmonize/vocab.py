@@ -73,7 +73,7 @@ ABSENCE_REASONS = ('missing', 'unmappable', 'not_applicable', 'conflicting')
 # single-cell genome is a combination, not a further value.
 ASSAY_PARTS = {
     'assay_strategy': ('wgs', 'wes', 'targeted_panel', 'other'),
-    'assay_analyte': ('genomic_dna', 'cell_free_dna', 'extracellular_vesicle_dna'),
+    'assay_analyte': ('genomic_dna', 'cell_free_dna'),
     'assay_resolution': ('bulk', 'single_cell'),
     'assay_read_type': ('short_read', 'long_read'),
 }
@@ -85,11 +85,12 @@ ASSAY_PARTS = {
 # otherwise, and aggregations before 2026-07-15 write neither.
 READ_TYPE_OF_TOOL = {'ampliconarchitect': 'short_read', 'coral': 'long_read'}
 
-# The assay every sample on the site has, as of 2026-12-07: AmpliconSuite
-# analyses bulk whole-genome sequencing of genomic DNA, and the site hosts
-# nothing else. A part that no column states takes this value; a stated value
-# wins. Read type is not here, because the site hosts both short and long
-# reads. When the site takes a second value for a part, remove that part.
+# The assay a sample has unless something says otherwise: AmpliconSuite
+# analyses bulk whole-genome sequencing, of genomic DNA in nearly every case.
+# A part that no column states takes this value; a stated value or a curator's
+# decision wins. Read type is not here, because the site hosts both short and
+# long reads. A cell-free DNA study whose sheet does not say so takes
+# genomic DNA here until a curator records a decision for its samples.
 SITE_ASSAY = {'assay_strategy': 'wgs', 'assay_analyte': 'genomic_dna', 'assay_resolution': 'bulk'}
 
 # The read type of a sample whose aggregation recorded no reconstruction tool.

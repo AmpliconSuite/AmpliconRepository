@@ -156,7 +156,7 @@ this.
 | D15 | **Pediatric means under 18** (§6.8). |
 | D16 | **A rule change never overrides a human correction; it sends affected confirmations back to review** and emails the owners (§9.4, §16.1). |
 | D17 | **The criteria for giving a sample a label are defined and shown in the interface** at the point of decision, and the curator is held to the same criteria (§5.7). |
-| D18 | **The sequencing assay is harmonized**, in four parts: strategy, analyte, resolution and read type (§6.10). **Strategy, analyte and resolution have a site value.** AmpliconSuite analyses bulk WGS of genomic DNA and the site hosts nothing else (2026-12-07), so a part no column states takes `wgs`, `genomic_dna` or `bulk` (source `site_default`, high). A stated value wins. Read type has no site value, since the site hosts short and long reads; but a sample whose aggregation recorded no reconstruction tool (before 2026-07-15) is short reads, because every such sample was an AmpliconArchitect run (rule `site_assay.no_tool_recorded`). When the site takes a second value for a part, that part loses its site value. |
+| D18 | **The sequencing assay is harmonized**, in four parts: strategy, analyte, resolution and read type (§6.10). **Strategy, analyte and resolution have a site value.** AmpliconSuite analyses bulk WGS, of genomic DNA in nearly every case, so a part no column states takes `wgs`, `genomic_dna` or `bulk` (source `site_default`, high). A stated value or a curator's decision wins; a cell-free DNA study whose sheet does not say so needs a decision for the analyte. Read type has no site value, since the site hosts short and long reads; but a sample whose aggregation recorded no reconstruction tool (before 2026-07-15) is short reads, because every such sample was an AmpliconArchitect run (rule `site_assay.no_tool_recorded`). When the site takes a second value for a part, that part loses its site value. |
 
 ---
 
@@ -328,8 +328,7 @@ drift apart.
   | | `targeted_panel` | Capture or amplification of a chosen set of genes or regions | The whole exome (→ `wes`) |
   | | `other` | None of the above; a note is required | — |
   | `assay_analyte` | `genomic_dna` | DNA extracted from cells or tissue, including blood cells | — |
-  | | `cell_free_dna` | DNA circulating outside cells, from plasma, serum, urine or another fluid; ctDNA included | A blood or urine sample by itself: it may be the cells (→ `genomic_dna`) |
-  | | `extracellular_vesicle_dna` | DNA isolated from purified extracellular vesicles (exosomes, microvesicles), from a fluid or a culture's medium | DNA from the fluid without isolating vesicles (→ `cell_free_dna`) |
+  | | `cell_free_dna` | DNA outside cells, from plasma, serum, urine, another fluid or a culture's medium; ctDNA included, and DNA isolated from extracellular vesicles (exosomes, microvesicles) | A blood or urine sample by itself: it may be the cells (→ `genomic_dna`) |
   | `assay_resolution` | `bulk` | DNA pooled from many cells, sorted or microdissected populations included | — |
   | | `single_cell` | DNA from one cell, amplified and sequenced on its own | A sorted population (→ `bulk`) |
   | `assay_read_type` | `short_read` | Reads of a few hundred bases: Illumina, DNBSEQ/BGI; a sample reconstructed by AmpliconArchitect | Linked reads or Hi-C, which are short reads (→ `short_read`, not `long_read`) |
@@ -525,7 +524,7 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
 - **Value:** four parts, each a field of its own with its own record (§7),
   because they combine freely — a cfDNA exome, a single-cell genome:
   - `assay_strategy`: `wgs` | `wes` | `targeted_panel` | `other`
-  - `assay_analyte`: `genomic_dna` | `cell_free_dna` | `extracellular_vesicle_dna`
+  - `assay_analyte`: `genomic_dna` | `cell_free_dna`
   - `assay_resolution`: `bulk` | `single_cell`
   - `assay_read_type`: `short_read` | `long_read`
 - **What it describes:** how the sample was sequenced, not what the specimen
@@ -545,7 +544,7 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
   `missing`, not `unmappable`.
 - **Site value** (D18). A strategy, analyte or resolution that nothing states,
   or that is stated only in words naming no value ("PromethION"), takes the
-  value every sample on the site has: `wgs`, `genomic_dna`, `bulk` (source
+  site's value: `wgs`, `genomic_dna`, `bulk` (source
   `site_default`, confidence `high`, rule `site_assay.<part>`). Values that
   disagree stay `conflicting`. A read type nothing states, on a sample whose
   aggregation recorded no tool, is `short_read` (rule
@@ -594,7 +593,7 @@ Every harmonized field on every sample is a record, never a bare value:
 | `column` | Read as it stands from a column that holds that quantity: age in years, an age-group label kept verbatim (`source_group`), survival in days. No vocabulary is involved; the rule names the column | `high` |
 | `synonym` | Normalized text matched an OncoTree name, a curated synonym or a crosswalk label | `high` for an exact OncoTree name, `medium` for a curated synonym |
 | `curator` | Proposed by the automated curator from sample-level evidence | `medium` or `low`, as the curator states it (§11) |
-| `site_default` | An assay part no column states, given the value every sample on the site has (D18) | `high` |
+| `site_default` | An assay part no column states, given the site's value (D18) | `high` |
 | `project_inference` | Inferred from project name/description only (D2) | always `low` |
 
 Confidence is a three-level label, not a number: model-reported probabilities
