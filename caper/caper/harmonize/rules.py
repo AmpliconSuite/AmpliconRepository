@@ -84,10 +84,16 @@ class RuleSetError(ValueError):
 
 
 def _target(entry):
-    """``{'code': ..., 'legacy_label': ...}`` from an entry written either way."""
+    """``{'code': ..., 'legacy_label': ..., 'refined_by': ...}`` from an entry written either way.
+
+    ``refined_by`` lists nodes under which another candidate is the sample's
+    cancer rather than a disagreement with this one: a broad lineage label
+    such as DepMap's "Lung Cancer", which also holds its mesotheliomas.
+    """
     if isinstance(entry, dict):
-        return {'code': entry.get('code'), 'legacy_label': entry.get('legacy_label')}
-    return {'code': entry, 'legacy_label': None}
+        return {'code': entry.get('code'), 'legacy_label': entry.get('legacy_label'),
+                'refined_by': frozenset(entry.get('refined_by') or ())}
+    return {'code': entry, 'legacy_label': None, 'refined_by': frozenset()}
 
 
 def _folded_table(name, table, key=fold):
@@ -245,6 +251,8 @@ class RuleSet:
                 check(f'crosswalk.{namespace}[{key}]', target['code'])
         for key, entry in self.synonyms.get('cancer_type', {}).items():
             check(f'synonyms.cancer_type[{key}]', _target(entry)['code'])
+            for node in sorted(_target(entry)['refined_by']):
+                check(f'synonyms.cancer_type[{key}].refined_by', node)
         for field, allowed in ENUMERATED_SYNONYMS.items():
             for key, value in self.synonyms.get(field, {}).items():
                 if value not in allowed:

@@ -826,3 +826,38 @@ def test_the_identity_table_is_part_of_the_rule_set_version():
     base = dict(seed_rules().document)
     changed = dict(base, sample_identities=base['sample_identities'][:-1])
     assert RuleSet(changed).version != seed_rules().version
+
+
+def test_an_identity_silent_on_a_field_leaves_it_missing():
+    # GBM39's shape: a known line whose patient was treated before resection, so no disease state.
+    resolver = _identity_resolver(_identity('GBM39', line_name='GBM39', specimen_kind='cell_line',
+                                            oncotree_code='GB'))
+    columns = sample_columns({'metadata': {}}, None, 'GBM39', resolver.rules.sample_identities)
+    out = resolver.resolve(columns)
+    assert out['specimen_kind']['value'] == 'cell_line'
+    for field in ('disease_state', 'sex'):
+        assert out[field]['absence_reason'] == 'missing', field
+        assert out[field]['evidence'] == [], field
+    # A non-cancer line has no cancer type to state: missing too, not unmappable.
+    resolver = _identity_resolver(_identity('HEK293T', line_name='HEK293T', specimen_kind='cell_line',
+                                            disease_state='non_malignant'))
+    columns = sample_columns({'metadata': {}}, None, 'HEK293T', resolver.rules.sample_identities)
+    assert resolver.resolve(columns)['cancer_type']['absence_reason'] == 'missing'
+
+
+def test_a_lineage_label_gives_way_to_a_stated_mesothelioma(resolver):
+    # DepMap files its mesothelioma lines under primary_disease "Lung Cancer".
+    out = cancer(resolver, primary_disease='Lung Cancer', cancer_type='Mesothelioma', tissue_of_origin='pleura')
+    assert code_of(out) == 'PLMESO'
+    assert code_of(cancer(resolver, primary_disease='Lung Cancer', cancer_type='Mesothelioma')) == 'AR:MESO'
+    # It still disagrees with a cancer outside the nodes it names.
+    out = cancer(resolver, primary_disease='Lung Cancer', cancer_type='Breast Invasive Ductal Carcinoma')
+    assert out['absence_reason'] == 'conflicting'
+    assert code_of(cancer(resolver, primary_disease='Lung Cancer')) == 'LUNG'
+
+
+def test_a_cellosaurus_pleural_mesothelioma_is_pleural(resolver):
+    # DepMap NCI-H28's shape: Cellosaurus names the pleural subtype; DepMap's lineage says lung.
+    out = cancer(resolver, cellosaurus_ncit_id='C45663', cancer_type='Mesothelioma',
+                 primary_disease='Lung Cancer', lineage='lung')
+    assert code_of(out) == 'PLMESO'

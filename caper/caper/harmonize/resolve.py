@@ -50,6 +50,17 @@ DECISION_CONFIDENCES = ('high', 'medium', 'low')
 SITE_CONTEXT_COLUMNS = ('primary_tumor_site', 'primary_site', 'organ_of_origin', 'tissue_of_origin',
                         'tumor_site', 'primary_sublocation')
 
+# What an identity-table row must state to be evidence for a field. A row
+# silent on a field -- a line treated before resection has no disease state --
+# is no evidence for it, so the field is missing rather than unmappable.
+IDENTITY_STATES = {
+    'cancer_type': ('oncotree_code',),
+    'specimen_kind': ('specimen_kind',),
+    'model': ('line_name', 'cellosaurus_id'),
+    'disease_state': ('disease_state',),
+    'sex': ('sex',),
+}
+
 SOURCE_RANK = {'id_lookup': 0, 'column': 1, 'synonym': 2}
 CONFIDENCE_RANK = {'high': 0, 'medium': 1, 'low': 2}
 
@@ -175,8 +186,10 @@ class Resolver:
             if entry is not None:
                 code = entry['code'] if isinstance(entry, dict) else entry
                 legacy = entry.get('legacy_label') if isinstance(entry, dict) else None
+                refined_by = frozenset(entry.get('refined_by') or ()) if isinstance(entry, dict) else frozenset()
                 yield Candidate(code, 'synonym', 'medium', column, raw,
-                                self.rules.rule_id('synonyms.cancer_type', folded), legacy)
+                                self.rules.rule_id('synonyms.cancer_type', folded), legacy,
+                                refined_by=refined_by)
                 continue
             code, rule = self._tree_match(folded)
             if code is not None:
@@ -238,6 +251,16 @@ class Resolver:
         if tissue_evidence is not None:
             items += [(column, raw) for column, raw, _ in tissue_evidence.items]
         return frozenset(folded for _, raw in items for folded in parts(raw))
+
+    def _without_silent_identity(self, evidence):
+        """*evidence* less an identity-table item whose row states nothing for its field."""
+        wanted = IDENTITY_STATES.get(evidence.field)
+        if not any(kind == 'identity' for _, _, kind in evidence.items):
+            return evidence
+        items = tuple(item for item in evidence.items
+                      if item[2] != 'identity' or (wanted and any(
+                          (self.rules.identity(fold(item[1])) or {}).get(key) for key in wanted)))
+        return evidence._replace(items=items)
 
     def _identity_candidates(self, field, items):
         """Candidates from the reviewed identity row of a sample named in the rule set's table."""
@@ -647,7 +670,7 @@ class Resolver:
         decisions; each replaces its field's value before any field that reads
         it is resolved.
         """
-        evidence = extract(columns)
+        evidence = {field: self._without_silent_identity(item) for field, item in extract(columns).items()}
         decisions = decisions or {}
         out = {}
         out['cancer_type'] = self.cancer_type(evidence['cancer_type'], evidence['tissue'])

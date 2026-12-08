@@ -43,7 +43,10 @@
       "DOID:769": "NBL"
     },
     "ncit": {
-      "C3058": {"code": "ADIFG", "legacy_label": "GBM", "_why": "NCIt 'Glioblastoma' is the pre-2021 diagnosis, IDH status not stated. OncoTree attaches it to GB (IDH-wildtype) and, from oncotree_2026_11_20, to GIDH (IDH-mutant glioma) as well."}
+      "C3058": {"code": "ADIFG", "legacy_label": "GBM", "_why": "NCIt 'Glioblastoma' is the pre-2021 diagnosis, IDH status not stated. OncoTree attaches it to GB (IDH-wildtype) and, from oncotree_2026_11_20, to GIDH (IDH-mutant glioma) as well."},
+      "C45662": {"code": "PLMESO", "_why": "Pleural epithelioid mesothelioma: under NCIt C9351 (Pleural Mesothelial Neoplasm), OncoTree's PLMESO, by way of C222813. Cellosaurus gives it for DepMap's pleural mesothelioma lines."},
+      "C45663": {"code": "PLMESO", "_why": "Pleural sarcomatoid mesothelioma: under NCIt C9351, as C45662."},
+      "C45665": {"code": "PLMESO", "_why": "Pleural biphasic mesothelioma: under NCIt C9351, as C45662."}
     },
     "label": {
       "Glioblastoma": {"code": "ADIFG", "legacy_label": "GBM"},
@@ -280,7 +283,7 @@
       "Non-diffuse glioma": "BRAIN",
       "Glioma": "BRAIN",
       "Brain Cancer": "BRAIN",
-      "Lung Cancer": "LUNG",
+      "Lung Cancer": {"code": "LUNG", "refined_by": ["PLEURA", "AR:MESOTHELIUM"], "_why": "DepMap files its mesothelioma lines under primary_disease Lung Cancer; a stated pleural or site-less mesothelioma is the sample's cancer, not a disagreement with it."},
       "Breast Cancer": "BREAST",
       "Ovarian Cancer": "OVARY",
       "Skin Cancer": "SKIN",
