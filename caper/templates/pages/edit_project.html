@@ -668,7 +668,7 @@
       fileList.innerHTML = '';
       input.value = '';
       document.getElementById('js-progressbar').hidden = true;
-      updateInputs();
+      fileListChanged();
     }
   
     function addFileRow(file) {
@@ -690,7 +690,14 @@
     function removeFileFromArray(fileName) {
       filesArray = filesArray.filter(file => file.name !== fileName);
       updateFileInput();
-       updateInputs();
+      fileListChanged();
+    }
+
+    // Setting the input's files from script fires no event, so the rules that
+    // hang off the file list (sample boxes, Submit button) have to be told.
+    function fileListChanged() {
+      updateInputs();
+      input.dispatchEvent(new Event('filelistchange'));
     }
   
     function updateFileInput() {
@@ -731,10 +738,20 @@
         }
     }
 
-     function updateInputs() {
+    // Replace and re-aggregate cannot remove samples.
+    function modeBlocksSampleRemoval() {
+        const mode = document.querySelector('input[name="project_mode"]:checked');
+        return !!mode && (mode.value === 'replace' || mode.value === 'reaggregate');
+    }
+
+    function updateInputs() {
         fileInput = document.getElementById('fileuploadfield');
         metadataInput = document.getElementById('metadataFileInput');
         const sampleCheckboxes = document.querySelectorAll('.sample-checkbox');
+        const modeBlocks = modeBlocksSampleRemoval();
+        if (modeBlocks) {
+            sampleCheckboxes.forEach(cb => { cb.checked = false; });
+        }
         const samplesSelected = Array.from(sampleCheckboxes).some(cb => cb.checked);
         const filesSelected = fileInput && fileInput.files.length > 0;
         const metadataSelected = metadataInput && metadataInput.files.length > 0;
@@ -753,6 +770,11 @@
             setCheckboxesDisabled(false, ''); // Enable checkboxes, remove message
             setDisabledWithMessage(fileInput, false, '', 'fileuploadfield-disabled-msg');
             setDisabledWithMessage(metadataInput, false, '', 'metadataFileInput-disabled-msg');
+        }
+
+        // Last, so that no change to the file or metadata inputs can re-enable them
+        if (modeBlocks) {
+            setCheckboxesDisabled(true, 'Not available when replacing or re-aggregating the project.');
         }
     }
 
@@ -848,25 +870,10 @@
         });
     }
 
-    // Disable sample removal when replace or re-aggregate mode is selected
-    function updateSampleRemovalForMode() {
-        const selectedMode = document.querySelector('input[name="project_mode"]:checked');
-        const modeBlocks = selectedMode && (selectedMode.value === 'replace' || selectedMode.value === 'reaggregate');
-        if (modeBlocks) {
-            document.querySelectorAll('.sample-checkbox').forEach(cb => { cb.checked = false; });
-            setCheckboxesDisabled(true, 'Not available when replacing or re-aggregating the project.');
-            // The boxes were just cleared, so a warning raised by an earlier
-            // selection no longer describes anything. updateInputs() would undo
-            // the disabling above, so only the warning is resynced here.
-            syncRemoveAllWarning();
-        } else {
-            updateInputs();
-        }
-    }
+    // Replace and re-aggregate disable sample removal
     document.querySelectorAll('input[name="project_mode"]').forEach(radio => {
-        radio.addEventListener('change', updateSampleRemovalForMode);
+        radio.addEventListener('change', updateInputs);
     });
-    updateSampleRemovalForMode(); // apply on page load for the initially selected mode
 
     // Preview a newly selected sheet against this project's real sample list, so
     // the coverage shown before submitting is exact rather than an estimate.
@@ -1227,7 +1234,7 @@
         // A page restored from the back/forward cache keeps its ticked boxes
         // but runs none of this again.
         $(window).on('pageshow', enforceSubmitButton);
-        $fileInput.on('change', function() {
+        $fileInput.on('change filelistchange', function() {
             updateReplaceUI();
             // If files have just been added and no mode chosen, open accordion and highlight the choice
             if ($(this)[0].files.length > 0 && noneSelected()) {
