@@ -752,7 +752,7 @@ A decision keeps the field's evidence as it stood when it was made
 now: when an owner has edited the sample's metadata since, the decision still
 applies, and the record carries `evidence_changed: true` and `decided_on`
 (the evidence the decision was made on), which the sample page shows beside
-the text as it now reads. Decisions recorded before 2026-12-09 had no such
+the text as it now reads. Decisions recorded before 2026-12-08 (PST) had no such
 record; `manage.py harmonization_decision_evidence` fills it in from the
 current metadata, but only for a decision made on the project's current
 version after the project last changed (its `date`), and lists the rest. It
@@ -923,7 +923,7 @@ without a value. Private projects contribute nothing harmonized.
 - The metadata TSV download (`project_metadata_download`) gains the harmonized
   values as additional, clearly prefixed columns; existing columns are unchanged.
 
-Built (2026-12-09): the sample page lists each field with a value, and each
+Built (2026-12-08): the sample page lists each field with a value, and each
 field whose text did not match or disagreed, with its source in words and a
 confidence mark; fields nothing stated share one "Not stated" line, and a
 field that does not apply (a model for patient tissue) is left out. The
