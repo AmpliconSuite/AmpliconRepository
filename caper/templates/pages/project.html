@@ -2393,6 +2393,14 @@ the classification figures.
         <div class="ms-hero"><span id="ms-hero-pct"></span></div>
         <div class="ms-hero-sub" id="ms-hero-sub"></div>
         <div class="ms-meter"><div class="ms-meter-fill" id="ms-meter-fill"></div></div>
+        <div class="ms-fields" id="ms-fields" style="display: none;">
+          <div class="ms-fields-title">Standardized, share of samples</div>
+          <div class="ms-fields-list" id="ms-fields-list"></div>
+        </div>
+      </div>
+      <div class="ms-view" id="ms-view" role="group" aria-label="Cancer types to show" style="display: none;">
+        <button type="button" class="ms-view-btn" data-view="standard" aria-pressed="true">Standardized</button>
+        <button type="button" class="ms-view-btn" data-view="uploaded" aria-pressed="false">As uploaded</button>
       </div>
       <div id="ms-chart-section">
         <div class="ms-section-title" id="ms-chart-title"></div>
@@ -2429,6 +2437,7 @@ default for "show me all the X samples here".
   {% csrf_token %}
   <input type="hidden" name="project_name" id="ms-search-project">
   <input type="hidden" name="metadata_cancer_tissue" id="ms-search-cancer">
+  <input type="hidden" name="oncotree" id="ms-search-oncotree" disabled>
 </form>
 
 <style>
@@ -2492,6 +2501,16 @@ default for "show me all the X samples here".
     color: #0d3d7a; text-decoration-color: currentColor;
   }
   .ms-note { color: #52514e; font-size: 0.8rem; margin-top: 12px; }
+  .ms-fields { margin-top: 12px; }
+  .ms-fields-title { font-size: 0.8rem; color: #52514e; margin-bottom: 4px; }
+  .ms-fields-list { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.85rem; color: #0b0b0b; }
+  .ms-fields-list span.num { font-weight: 600; }
+  .ms-view { display: inline-flex; border: 1px solid #c9c9c4; border-radius: 5px; overflow: hidden;
+             margin-bottom: 10px; }
+  .ms-view-btn { background: #fcfcfb; border: none; padding: 3px 12px; font-size: 0.85rem;
+                 color: #52514e; cursor: pointer; }
+  .ms-view-btn + .ms-view-btn { border-left: 1px solid #c9c9c4; }
+  .ms-view-btn[aria-pressed="true"] { background: #2a78d6; color: #fff; }
 </style>
 
 <script>
@@ -2535,15 +2554,90 @@ default for "show me all the X samples here".
      * the search exact and stops & or | in a name being read as operators.
      * Only called for entries the server marked searchable.
      */
-    function searchCancerType(projectTerm, typeTerm) {
+    function searchCancerType(projectTerm, typeTerm, oncotreeCode) {
         var form = document.getElementById('ms-search-form');
-        if (!form || !projectTerm || !typeTerm) { return; }
+        if (!form || !projectTerm || !(typeTerm || oncotreeCode)) { return; }
+        var cancer = document.getElementById('ms-search-cancer');
+        var oncotree = document.getElementById('ms-search-oncotree');
         document.getElementById('ms-search-project').value = projectTerm;
-        document.getElementById('ms-search-cancer').value = typeTerm;
+        // One of the two: the uploaded text, matched exactly, or the
+        // standardized code, matched with its more specific types.
+        cancer.value = oncotreeCode ? '' : typeTerm;
+        cancer.disabled = !!oncotreeCode;
+        oncotree.value = oncotreeCode || '';
+        oncotree.disabled = !oncotreeCode;
         form.submit();
     }
 
+    /**
+     * The two ways the summary can list cancer types, in one shape: the
+     * standardized OncoTree types, or the text as uploaded. Each is null when
+     * the project has nothing for it.
+     */
+    function views(data) {
+        var std = data.standard;
+        var out = {};
+        if (std && std.cancer_types && std.cancer_types.length) {
+            out.standard = {
+                types: std.cancer_types,
+                total: std.cancer_types_total,
+                truncated: std.cancer_types_truncated,
+                denominator: std.harmonized,
+                hasType: std.has_cancer_type,
+                title: 'Standardized cancer type (OncoTree) across ' + fmt(std.harmonized) +
+                       ' sample(s) \u2014 ' + fmt(std.cancer_types_total) + ' distinct type(s).',
+                uncovered: std.samples - std.harmonized,
+                uncoveredText: ' sample(s) have no standardized values and are excluded from the breakdown.',
+                clickText: 'Click a cancer type to search this project for its samples; ' +
+                           'the search also finds its more specific types.',
+                search: function (entry) {
+                    searchCancerType(data.search_project_name, null, entry.code);
+                }
+            };
+        }
+        if (data.uploaded_available && data.cancer_types && data.cancer_types.length) {
+            out.uploaded = {
+                types: data.cancer_types,
+                total: data.cancer_types_total,
+                truncated: data.cancer_types_truncated,
+                denominator: data.samples_with_metadata,
+                hasType: data.has_cancer_type,
+                title: 'Cancer type as uploaded, across ' + fmt(data.samples_with_metadata) +
+                       ' sample(s) with metadata \u2014 ' + fmt(data.cancer_types_total) + ' distinct type(s).',
+                uncovered: data.total_samples - data.samples_with_metadata,
+                uncoveredText: ' sample(s) have no uploaded metadata and are excluded from the breakdown.',
+                // The search is quoted, so it is an exact match on the type
+                // name -- the count on the row is the count you land on.
+                clickText: 'Click a cancer type to search this project for its samples.',
+                search: function (entry) {
+                    searchCancerType(data.search_project_name, entry.search_term, null);
+                }
+            };
+        }
+        return out;
+    }
+
+    function renderFields(data) {
+        var std = data.standard;
+        var box = document.getElementById('ms-fields');
+        if (!std || !std.fields) { box.style.display = 'none'; return; }
+        var list = document.getElementById('ms-fields-list');
+        list.textContent = '';
+        std.fields.forEach(function (field) {
+            var item = document.createElement('span');
+            item.title = fmt(field.samples) + ' of ' + fmt(std.harmonized) + ' samples';
+            item.appendChild(document.createTextNode(field.label + ' '));
+            var num = document.createElement('span');
+            num.className = 'num';
+            num.textContent = Math.round(field.share) + '%';
+            item.appendChild(num);
+            list.appendChild(item);
+        });
+        box.style.display = '';
+    }
+
     function renderCoverage(data) {
+        renderFields(data);
         var percent = pct(data.samples_with_metadata, data.total_samples);
         document.getElementById('ms-hero-pct').textContent = percent.toFixed(1) + '%';
         document.getElementById('ms-hero-sub').textContent =
@@ -2560,16 +2654,15 @@ default for "show me all the X samples here".
         return {slices: types.slice(0, MAX_SLICES), tail: types.slice(MAX_SLICES)};
     }
 
-    function renderPie(data) {
-        var types = data.cancer_types || [];
+    function renderPie(view) {
+        var types = view ? view.types : [];
         var section = document.getElementById('ms-chart-section');
-        if (!types.length || !data.has_cancer_type) {
+        if (!types.length || !view.hasType) {
             section.style.display = 'none';
             return;
         }
         section.style.display = '';
 
-        var covered = data.samples_with_metadata;
         var split = buildSlices(types);
         var labels = [];
         var values = [];
@@ -2597,9 +2690,7 @@ default for "show me all the X samples here".
             detail.push('<br><br>' + names);
         }
 
-        document.getElementById('ms-chart-title').textContent =
-            'Cancer type across ' + fmt(covered) + ' sample(s) with metadata — ' +
-            fmt(data.cancer_types_total) + ' distinct type(s).';
+        document.getElementById('ms-chart-title').textContent = view.title;
 
         Plotly.newPlot('ms-pie', [{
             type: 'pie',
@@ -2632,24 +2723,29 @@ default for "show me all the X samples here".
         // target. The "Other" slice is an aggregate of several types and has no
         // single query to run, so it is left inert -- as is any type the server
         // did not hand us a search term for.
-        var searchTerms = {};
+        var byLabel = {};
         split.slices.forEach(function (entry) {
-            if (entry.searchable) { searchTerms[entry.name] = entry.search_term; }
+            if (entry.searchable) { byLabel[entry.name] = entry; }
         });
         var plot = document.getElementById('ms-pie');
+        // Plotly.newPlot reuses the div, so a handler from the other view
+        // would still be attached: drop it first.
+        if (typeof plot.removeAllListeners === 'function') {
+            plot.removeAllListeners('plotly_click');
+        }
         plot.on('plotly_click', function (event) {
             var label = event.points && event.points.length ? event.points[0].label : null;
-            if (label && searchTerms[label]) {
-                searchCancerType(data.search_project_name, searchTerms[label]);
+            if (label && byLabel[label]) {
+                view.search(byLabel[label]);
             }
         });
     }
 
-    function renderTable(data) {
+    function renderTable(view) {
         var body = document.getElementById('ms-table-body');
         body.textContent = '';
-        var types = data.cancer_types || [];
-        var covered = data.samples_with_metadata;
+        var types = view ? view.types : [];
+        var covered = view ? view.denominator : 0;
         var top = types.length ? types[0].count : 0;
         var split = buildSlices(types);
 
@@ -2672,7 +2768,7 @@ default for "show me all the X samples here".
                 link.textContent = entry.name;
                 link.title = 'Search this project for ' + entry.name + ' samples';
                 link.addEventListener('click', function () {
-                    searchCancerType(data.search_project_name, entry.search_term);
+                    view.search(entry);
                 });
                 nameCell.appendChild(link);
             } else {
@@ -2699,21 +2795,39 @@ default for "show me all the X samples here".
         });
 
         var notes = [];
-        if (data.cancer_types_truncated) {
-            notes.push('Only the ' + fmt(types.length) + ' largest of ' +
-                       fmt(data.cancer_types_total) + ' cancer types are listed.');
+        if (!view) {
+            document.getElementById('ms-note').textContent = '';
+            return;
         }
-        var uncovered = data.total_samples - data.samples_with_metadata;
-        if (uncovered > 0) {
-            notes.push(fmt(uncovered) + ' sample(s) have no uploaded metadata and are ' +
-                       'excluded from the breakdown.');
+        if (view.truncated) {
+            // The standardized list ends with a row for samples without a
+            // type (code null); it is not one of the types counted.
+            var listed = types.filter(function (e) { return e.code !== null; }).length;
+            notes.push('Only the ' + fmt(listed) + ' largest of ' + fmt(view.total) +
+                       ' cancer types are listed.');
+        }
+        if (view.uncovered > 0) {
+            notes.push(fmt(view.uncovered) + view.uncoveredText);
         }
         if (types.some(function (e) { return e.searchable; })) {
-            // The search is quoted, so it is an exact match on the type name --
-            // the count on the row is the count you land on. No caveat needed.
-            notes.push('Click a cancer type to search this project for its samples.');
+            notes.push(view.clickText);
         }
         document.getElementById('ms-note').textContent = notes.join(' ');
+    }
+
+    var currentView = null;
+
+    function showView(data, name) {
+        var all = views(data);
+        var view = all[name] || all.standard || all.uploaded || null;
+        currentView = view === all.standard ? 'standard' : (view ? 'uploaded' : null);
+        var toggle = document.getElementById('ms-view');
+        toggle.style.display = (all.standard && all.uploaded) ? '' : 'none';
+        Array.prototype.forEach.call(toggle.querySelectorAll('.ms-view-btn'), function (button) {
+            button.setAttribute('aria-pressed', String(button.getAttribute('data-view') === currentView));
+        });
+        renderTable(view);
+        renderPie(view);
     }
 
     window.showMetadataSummary = function () {
@@ -2724,8 +2838,12 @@ default for "show me all the X samples here".
 
         if (!rendered) {
             renderCoverage(data);
-            renderTable(data);
-            renderPie(data);
+            showView(data, 'standard');
+            Array.prototype.forEach.call(document.querySelectorAll('#ms-view .ms-view-btn'), function (button) {
+                button.addEventListener('click', function () {
+                    showView(data, button.getAttribute('data-view'));
+                });
+            });
             rendered = true;
         } else {
             // Plotly sizes to a hidden container as 0x0; re-measure on reopen.

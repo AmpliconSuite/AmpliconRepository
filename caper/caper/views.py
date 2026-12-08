@@ -21,7 +21,8 @@ from .api_features import FeatureQueryError
 from .gene_ids import (BLOCKING_OUTCOMES, describe_gene_request, filter_resolution,
                        filter_universe, gene_chip_title, gene_resolution_notes,
                        gene_search_request, highlight_names, suggest_genes)
-from .feature_index import gene_term_clause
+from .feature_index import (gene_term_clause, project_harmonized_records, sample_harmonized_records)
+from .harmonize import display as harmonized_display
 from .harmonize import query as harmonized_query
 from .harmonize.query import HarmonizedSearchUnavailable
 
@@ -907,6 +908,33 @@ def annotate_metadata_summary_search_links(summary, project):
     return summary
 
 
+def add_standardized_summary(summary, project):
+    """Put the standardized cancer types and per-field shares beside the uploaded ones.
+
+    Under ``summary['standard']``, None when the project has none. The summary
+    is offered when either half has something to show: a sample with no
+    uploaded metadata can still have standardized values (a named cell line,
+    the site's assay). A failure costs the standardized half only.
+    """
+    summary['uploaded_available'] = bool(summary.get('available'))
+    try:
+        standard = harmonized_display.standardized_summary(project.get('_id'), MAX_SUMMARY_CATEGORIES)
+    except Exception:
+        logging.exception('standardized summary for %s', project.get('_id'))
+        standard = None
+    summary['standard'] = standard
+    if standard:
+        summary['available'] = True
+        name = project.get('project_name', '') or ''
+        if not summary.get('search_project_name') and is_literal_search_term(name):
+            summary['search_project_name'] = quote_search_term(name)
+        if not summary.get('search_project_name'):
+            # A name that cannot be quoted cannot scope a search to this project.
+            for entry in standard['cancer_types']:
+                entry['searchable'] = False
+    return summary
+
+
 def no_access_response(request):
     """The right answer to "you cannot see this", which depends on who is asking.
 
@@ -1228,6 +1256,7 @@ def project_page(request, project_name, message=''):
     # samples the project has.
     metadata_summary = summarize_project_metadata(project)
     annotate_metadata_summary_search_links(metadata_summary, project)
+    add_standardized_summary(metadata_summary, project)
 
     # Log total page generation time
     total_time = time.time() - t_total_start
@@ -1712,6 +1741,32 @@ def project_summary_download(request, project_name):
         return redirect(request.META.get('HTTP_REFERER', '/'))
 
 
+def standardized_export(project_id, sample_meta, taken):
+    """``(columns, {sample name: {column: cell}})``: the standardized columns of the metadata TSV.
+
+    Appended after every uploaded column, which keep their names, order and
+    values. Prefixed ``std_``; should the sheet already have a column of one
+    of those names, the prefix becomes ``amprepo_std_`` so that no uploaded
+    column is overwritten. No columns at all for a project the index holds no
+    standardized values for (a superseded version, say), so its file is what it
+    was before. A failure costs the columns, never the download.
+    """
+    try:
+        records = project_harmonized_records(project_id, [field for field, _ in harmonized_display.FIELDS])
+    except Exception:
+        logging.exception('standardized values for the metadata download of %s', project_id)
+        return [], {}
+    if not records or not any(name in records for name in sample_meta):
+        return [], {}
+    prefix = 'std_'
+    if taken & set(harmonized_display.export_columns(prefix)):
+        prefix = 'amprepo_std_'
+    columns = harmonized_display.export_columns(prefix)
+    cells = {name: harmonized_display.export_cells(records[name], prefix)
+             for name in sample_meta if name in records}
+    return columns, cells
+
+
 @download_gate
 def project_metadata_download(request, project_name):
     """
@@ -1720,7 +1775,8 @@ def project_metadata_download(request, project_name):
       1. extra_metadata_from_csv  (user-supplied CSV overrides everything)
       2. MongoDB top-level fields  (Sample_type, Tissue_of_origin, Cancer_type)
       3. Sample_metadata_JSON      (GridFS blob: sample_description, sample_source, etc.)
-    Fixed columns appear first; any additional keys are appended sorted.
+    Fixed columns appear first; any additional keys are appended sorted. The
+    standardized values follow as ``std_`` columns (standardized_export).
     """
     import csv
     import io
@@ -1799,15 +1855,18 @@ def project_metadata_download(request, project_name):
         if k not in FIXED_COLS
     )
     all_cols = FIXED_COLS + extra_cols
+    standard_cols, standard = standardized_export(project.get('_id'), sample_meta, set(all_cols))
 
     # Write TSV to an in-memory buffer
     output = io.StringIO()
-    writer = csv.DictWriter(output, fieldnames=all_cols, delimiter='\t',
+    writer = csv.DictWriter(output, fieldnames=all_cols + standard_cols, delimiter='\t',
                             extrasaction='ignore', lineterminator='\n')
     writer.writeheader()
-    for meta in sample_meta.values():
+    for sample_name, meta in sample_meta.items():
         # Fill any fixed columns that didn't appear in this sample's data
         row = {col: meta.get(col, '') for col in all_cols}
+        if standard_cols:
+            row.update(standard.get(sample_name) or dict.fromkeys(standard_cols, ''))
         writer.writerow(row)
 
     safe_name = project.get('project_name', project_name).replace(' ', '_').replace('/', '_')
@@ -2083,6 +2142,21 @@ def download_verify(request):
     })
 
 
+def sample_standardized_rows(project_id, sample_name):
+    """``(rows, not stated)`` of the sample's standardized values for its page; empty on any failure.
+
+    One indexed point read. Who decided a value is left out, as in the API.
+    A failure costs the section, never the page: the uploaded metadata is
+    shown either way.
+    """
+    try:
+        records = harmonized_query.public_records(sample_harmonized_records(project_id, sample_name))
+        return harmonized_display.sample_rows(records) if records else ([], [])
+    except Exception:
+        logging.exception('standardized values for %s/%s', project_id, sample_name)
+        return [], []
+
+
 # @cache_page(600) # 10 minutes
 def sample_page(request, project_name, sample_name):
     import time
@@ -2167,7 +2241,9 @@ def sample_page(request, project_name, sample_name):
             ## https://docs.djangoproject.com/en/4.1/ref/templates/builtins/#safe
     # Get ecDNA_context dictionary from project, default to empty dict if not present
     ecDNA_context = project.get('ecDNA_context', {})
-    
+
+    standardized, not_stated = sample_standardized_rows(project_linkid, sample_name)
+
     # Log total page generation time
     total_time = time.time() - t_total_start
     logging.info(f"[PERF] Total sample_page processing for {sample_name}: {total_time:.3f}s")
@@ -2189,6 +2265,8 @@ def sample_page(request, project_name, sample_name):
                    'reference_versions': json.dumps(reference_version),
                    'ec3d_available': ec3d_available,  # New context variable
                    'ecDNA_context': ecDNA_context,  # Add ecDNA_context dictionary
+                   'standardized': standardized,
+                   'standardized_not_stated': not_stated,
                    'CANONICAL_URL': sample_canonical_url(collection_handle, project, sample_name),
         }
     )

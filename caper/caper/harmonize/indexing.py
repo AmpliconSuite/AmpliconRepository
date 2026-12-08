@@ -28,6 +28,7 @@ from collections import Counter, namedtuple
 from ..sample_metadata_rows import METADATA_KEY, sample_metadata_of
 from ..visibility import normalize_visibility_field
 from .evidence import FIELDS as EVIDENCE_FIELDS, ROW_FIELD_COLUMNS, extract, sample_columns
+from .resolve import sample_decisions
 from .vocab import ASSAY_PARTS
 
 REVIEWABLE_VISIBILITY = ('public', 'hidden_public')
@@ -207,7 +208,7 @@ def harmonize_project(project, resolver, decisions=None):
     decisions = decisions or {}
     for name, sample in samples_of_project(project).items():
         columns = sample_columns(sample, build, name, resolver.rules.sample_identities)
-        decided = decisions.get(name) or {}
+        decided = sample_decisions(decisions, name)
         key = (tuple(sorted(columns.items())),
                tuple(sorted((field, json.dumps(d, sort_keys=True, default=str))
                             for field, d in decided.items())))

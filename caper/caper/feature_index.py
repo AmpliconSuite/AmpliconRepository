@@ -591,6 +591,67 @@ def sample_slice_from_index(project_id, sample_name, neighbours=True):
     return doc['features'], neighbour(-1), neighbour(1)
 
 
+def sample_harmonized_records(project_id, sample_name):
+    """One sample's harmonized records as stored on its sample-index document, or None.
+
+    None for a sample the index does not hold at this schema (a superseded
+    version, a project not yet reindexed) and for one whose project's
+    harmonization failed; the sample page then shows the uploaded metadata
+    alone. Same document ``sample_slice_from_index`` reads: lowest run key wins.
+    """
+    doc = sample_index_handle.find_one(
+        {'sample_key': f'{project_id}:{sample_name}', 'schema_version': SCHEMA_VERSION},
+        {'harmonized.records': 1}, sort=[('run_key', 1)])
+    return ((doc or {}).get('harmonized') or {}).get('records')
+
+
+# What the metadata TSV reads of each record: the value and its provenance
+# label, not the evidence, which is most of a record's size.
+_EXPORT_RECORD_KEYS = ('value', 'source', 'confidence', 'absence_reason')
+
+
+def project_harmonized_records(project_id, fields):
+    """``{sample name: records}`` for a project's indexed samples, each record cut to the TSV's keys.
+
+    Empty for a project the index does not hold at this schema. Where two runs
+    carry one sample name the lowest run key wins, as on the sample page.
+    """
+    projection = {'sample_name': 1, 'run_key': 1}
+    projection.update({f'harmonized.records.{field}.{key}': 1
+                       for field in fields for key in _EXPORT_RECORD_KEYS})
+    found = {}
+    for doc in sample_index_handle.find({'project_id': project_id, 'schema_version': SCHEMA_VERSION},
+                                        projection).sort([('run_key', 1)]):
+        records = (doc.get('harmonized') or {}).get('records')
+        if records and doc.get('sample_name') not in found:
+            found[doc['sample_name']] = records
+    return found
+
+
+def project_harmonized_counts(project_id):
+    """``{'samples', 'harmonized', 'cancer_types': {code: samples}}`` for one indexed project.
+
+    Counts samples, not features: one sample-index document per run. A sample
+    whose project's harmonization failed has no harmonized values and counts
+    only in ``samples``; ``cancer_types`` has a ``None`` key for harmonized
+    samples without a cancer type.
+    """
+    pipeline = [
+        {'$match': {'project_id': project_id, 'schema_version': SCHEMA_VERSION}},
+        {'$group': {'_id': {'code': '$harmonized.cancer_type',
+                            'has': {'$gt': ['$harmonized', None]}},
+                    'n': {'$sum': 1}}},
+    ]
+    counts = {'samples': 0, 'harmonized': 0, 'cancer_types': {}}
+    for row in sample_index_handle.aggregate(pipeline):
+        counts['samples'] += row['n']
+        if row['_id'].get('has'):
+            counts['harmonized'] += row['n']
+            code = row['_id'].get('code')
+            counts['cancer_types'][code] = counts['cancer_types'].get(code, 0) + row['n']
+    return counts
+
+
 def _row(*, project_id, project_name, project_sample_count, visibility, members, run_key, sample_name,
          feature_id, classification, genes, gene_ids, genes_display, oncogenes,
          oncogenes_display, locations, reference_build, numbers, metadata,
