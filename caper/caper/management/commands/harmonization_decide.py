@@ -81,8 +81,8 @@ class Command(BaseCommand):
         project = collection_handle_primary.find_one(query, feature_index.INDEX_SOURCE_PROJECTION)
         if project is None:
             raise CommandError(f'{project_id} is not an indexable project')
-        if not indexing.reviewable(project):
-            raise CommandError(f"{project.get('project_name')!r} is not reviewed (not public or hidden)")
+        # A private project is harmonized for its members, and a decision on
+        # it applies like any other; it only stays out of review.
         user = self._decider(project, options['decided_by'])
 
         field = options['field']

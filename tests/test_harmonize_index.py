@@ -296,6 +296,28 @@ def test_the_decide_command_checks_before_it_writes(indexed, stored, tmp_path):
         outsider.delete()
 
 
+def test_the_decide_command_decides_a_private_projects_analyte(indexed, stored, tmp_path):
+    from django.contrib.auth.models import User
+    from django.core.management import call_command
+    from caper.utils import collection_handle_primary
+
+    project = indexed(stored(_project('pytest harmonize L', {'pytest_h_l1': 'Prostate Adenocarcinoma'},
+                                      private='private')))
+    assert _rows(project)[0]['harmonized']['assay_analyte'] == 'genomic_dna'
+    admin = User.objects.create_user(username=f'pytest_decider_{ObjectId()}', is_staff=True)
+    db = collection_handle_primary.database.name
+    good = tmp_path / 'good.tsv'
+    good.write_text('sample_name\tvalue\tbasis\tnote\npytest_h_l1\tcell_free_dna\tpublication\tplasma\n')
+    try:
+        call_command('harmonization_decide', str(project['_id']), file=str(good), field='assay_analyte',
+                     decided_by=admin.username, expect_db=db, apply=True, no_lock='pytest')
+        row = _rows(project)[0]
+        assert row['visibility'] == 'private' and row['harmonized']['assay_analyte'] == 'cell_free_dna'
+        assert groups_handle.count_documents({'project_id': project['_id']}) == 0
+    finally:
+        admin.delete()
+
+
 def test_the_decide_command_decides_disease_state_with_a_confidence(indexed, stored, tmp_path):
     from django.contrib.auth.models import User
     from django.core.management import CommandError, call_command
