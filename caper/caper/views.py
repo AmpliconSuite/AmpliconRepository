@@ -22,6 +22,8 @@ from .gene_ids import (BLOCKING_OUTCOMES, describe_gene_request, filter_resoluti
                        filter_universe, gene_chip_title, gene_resolution_notes,
                        gene_search_request, highlight_names, suggest_genes)
 from .feature_index import gene_term_clause
+from .harmonize import query as harmonized_query
+from .harmonize.query import HarmonizedSearchUnavailable
 
 logging.basicConfig(format='%(asctime)s %(levelname)-8s %(message)s',
                     level=logging.DEBUG, datefmt='%Y-%m-%d %H:%M:%S')
@@ -7490,6 +7492,39 @@ def _search_field(value):
     return value.replace("\x00", "").strip()
 
 
+def _harmonized_search_request(post):
+    """The standardized filters of a search form: ``(parsed, note)``.
+
+    Under the API's parameter names, parsed by the same code. Text typed in the
+    cancer-type picker and not picked from its list is posted as
+    ``cancer_type_text``: it is searched when it names one type exactly, and
+    otherwise the search is not run and the note lists what it could mean.
+
+    The note carries what the results page reports: the filters in words, a
+    refused value, and the typed text's reading. ``blocking`` is set when no
+    search should run.
+    """
+    note = {'filters': [], 'typed': None, 'candidates': [], 'error': None, 'blocking': False}
+    values = {name: post.getlist(name) for name in harmonized_query.PARAMS}
+    typed = _search_field(post.get('cancer_type_text', ''))[:128]
+    if typed:
+        entry, candidates = harmonized_query.resolve_typed(typed)
+        note['typed'] = {'text': typed, 'entry': entry}
+        if entry:
+            values[entry['param']] = values[entry['param']] + [entry['value']]
+        else:
+            note['candidates'] = candidates
+            note['blocking'] = True
+    try:
+        parsed = harmonized_query.parse(lambda name: values.get(name, []))
+    except harmonized_query.HarmonizedFilterError as error:
+        note['error'] = error.message
+        note['blocking'] = True
+        return {}, note
+    note['filters'] = harmonized_query.describe(parsed)
+    return parsed, note
+
+
 def search_results(request):
     """Handles user queries and renders search results."""
 
@@ -7548,6 +7583,7 @@ def search_results(request):
         sample_name = _search_field(request.POST.get("metadata_sample_name", ""))
         sample_type = _search_field(request.POST.get("metadata_sample_type", ""))
         cancer_tissue = _search_field(request.POST.get("metadata_cancer_tissue", ""))
+        harmonized, harmonized_note = _harmonized_search_request(request.POST)
 
         # Build user_query dict so the template can re-populate the search form.
         # Use the ORIGINAL user selections (not the internally-processed values) so
@@ -7565,6 +7601,7 @@ def search_results(request):
             "metadata_sample_name": sample_name,
             "metadata_sample_type": sample_type,
             "metadata_cancer_tissue": cancer_tissue,
+            "harmonized": harmonized or {},
             "search_submitted": True,
         }
 
@@ -7574,7 +7611,8 @@ def search_results(request):
         # picks one (Jens, 2026-10-29). The others are searched by Gene ID.
         gene_notes = gene_resolution_notes(
             gene_search, resolve=lambda term: gene_term_clause(term)[1])
-        if any(note['outcome'] in BLOCKING_OUTCOMES for note in gene_notes):
+        if (any(note['outcome'] in BLOCKING_OUTCOMES for note in gene_notes)
+                or harmonized_note['blocking']):
             results = {'public_projects': [], 'private_projects': [],
                        'public_sample_data': [], 'private_sample_data': []}
         else:
@@ -7593,7 +7631,13 @@ def search_results(request):
                 include_no_amp=include_no_amp,
                 no_filter=no_filter,
                 user=request.user,
+                harmonized=harmonized,
             )
+        except HarmonizedSearchUnavailable as error:
+            harmonized_note['error'] = error.message
+            harmonized_note['blocking'] = True
+            results = {'public_projects': [], 'private_projects': [],
+                       'public_sample_data': [], 'private_sample_data': []}
         except FeatureQueryError as error:
             # The same-sample pass refuses a gene combination that matches more
             # samples than it will intersect (api_features.MAX_AND_SAMPLE_KEYS).
@@ -7663,6 +7707,7 @@ def search_results(request):
             "public_samples_count": public_samples_count,
             "private_samples_count": private_samples_count,
             "gene_notes": gene_notes,
+            "harmonized_note": harmonized_note,
             "gene_highlight": highlight_names(gene_search) if gene_search else [],
         })
 
@@ -7726,6 +7771,18 @@ def gene_suggest(request):
     """
     query = request.GET.get('q', '')[:64]
     return JsonResponse({'query': query, 'suggestions': suggest_genes(query)})
+
+
+def cancer_type_suggest(request):
+    """The search form's cancer-type picker: ``GET ?q=`` -> every matching OncoTree node and grouping.
+
+    From the vocabulary held in memory (harmonize.query.suggest_cancer_types),
+    each with its public samples from a count kept for an hour
+    (harmonize.query.picker_counts): nothing private, like gene_suggest.
+    """
+    query = request.GET.get('q', '')[:64]
+    return JsonResponse({'query': query,
+                         'suggestions': harmonized_query.suggest_cancer_types(query)})
 
 
 def gene_resolve(request):

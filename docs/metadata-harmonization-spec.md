@@ -156,7 +156,7 @@ this.
 | D15 | **Pediatric means under 18** (§6.8). |
 | D16 | **A rule change never overrides a human correction; it sends affected confirmations back to review** and emails the owners (§9.4, §16.1). |
 | D17 | **The criteria for giving a sample a label are defined and shown in the interface** at the point of decision, and the curator is held to the same criteria (§5.7). |
-| D18 | **The sequencing assay is harmonized**, in four parts: strategy, analyte, resolution and read type (§6.10). **No part is assumed.** Most samples on the site are bulk short-read WGS, but an unstated part stays `missing`, so a cfDNA or exome project uploaded without saying so is never labelled bulk WGS. Like cancer type (D2), it may be inferred from the project's description, at low confidence. |
+| D18 | **The sequencing assay is harmonized**, in four parts: strategy, analyte, resolution and read type (§6.10). **Strategy, analyte and resolution have a site value.** AmpliconSuite analyses bulk WGS, of genomic DNA in nearly every case, so a part no column states takes `wgs`, `genomic_dna` or `bulk` (source `site_default`, high). A stated value or a curator's decision wins; a cell-free DNA study whose sheet does not say so needs a decision for the analyte. Read type has no site value, since the site hosts short and long reads; but a sample whose aggregation recorded no reconstruction tool (before 2026-07-15) is short reads, because every such sample was an AmpliconArchitect run (rule `site_assay.no_tool_recorded`). When the site takes a second value for a part, that part loses its site value. |
 
 ---
 
@@ -248,6 +248,25 @@ RRID). Cellosaurus supplies species, donor sex and age, the NCIt disease, and
 problematic-line flags. Lookups are cached locally with a fetch date; the site
 does not call Cellosaurus at request time.
 
+Many samples carry no metadata at all, only a name: an established line's name
+(`PC3DM_mono`, `GBM39EC`), or a study's own barcode (`HF-3177-01-01D`, an ENA
+`SAMEA…` accession). The reviewed **sample identity table**
+(`caper/vocab/sample_identities.tsv`) gives each such name its identity: one
+row per exact sample name, with the Cellosaurus accession where the line has
+one, the line's name, specimen kind, OncoTree code, disease state and sex, a
+confidence, and the public source each row rests on. The table is part of the
+rule set (its version changes when a row does) and is checked against the
+pinned release like any other rule. A name is matched only exactly (after
+folding), never by prefix or similarity: a short name can be a different line
+(a sample named `155` would match Cellosaurus' unrelated fibroblast line
+Ctrl 155). The resolver reads a row as identifier-backed evidence
+(`id_lookup`) at the row's confidence; a sheet column that disagrees with it
+makes the field conflicting rather than overriding it. Rows are curated by
+hand from Cellosaurus and the source papers. Where Cellosaurus flags a line
+as misidentified or contaminated, the row states no sex. A line taken from a
+patient treated before resection states no disease state, since the resection
+may have been of a recurrence.
+
 ### 5.5 NCBI Taxonomy
 
 Species is an NCBI Taxonomy ID with its name (`9606` Homo sapiens, `10090` Mus
@@ -300,7 +319,8 @@ drift apart.
   | | `other` | None of the above; a note is required | — |
   | `disease_state` | `primary` | From the original tumour at its site of origin, before any recurrence; pre-invasive lesions (e.g. DCIS) count here. For a model, derived from such a tumour | A biopsy from an organ other than the primary's |
   | | `metastatic` | From a site the cancer spread to, lymph-node metastases included, or a model derived from one. A biopsy site that differs from the primary organ is evidence | Locally advanced disease at the primary site |
-  | | `recurrent` | From tumour that returned after treatment or remission (e.g. GLASS `R1`/`R2`) | A second, unrelated primary |
+  | | `recurrent` | Shown as "Recurrent or progressive". From tumour sampled after initial diagnosis because the disease came back or kept growing: recurrence, relapse, or progression (e.g. GLASS `R1`/`R2`; the pediatric brain-tumour cohorts' "Progressive", which they keep apart from "Recurrence" but sites use loosely) | A second, unrelated primary (→ `second_malignancy`) |
+  | | `second_malignancy` | From a second, separate cancer in the same patient (a new primary, e.g. a meningioma after medulloblastoma; GDC "Additional - New Primary") | A recurrence or metastasis of the first cancer |
   | | `non_malignant` | Stated benign or non-neoplastic | Pre-invasive or in-situ lesions (→ `primary`) |
   | `sex` | `female` / `male` | As recorded for the donor (for a model, the donor of the original tumour) | Anything inferred from sequence data; the curator does not infer sex |
   | `assay_strategy` | `wgs` | The whole genome was sequenced, at any depth (low-pass included), from bulk DNA or from single cells | Exome or gene-panel capture (→ `wes`, `targeted_panel`) |
@@ -308,7 +328,7 @@ drift apart.
   | | `targeted_panel` | Capture or amplification of a chosen set of genes or regions | The whole exome (→ `wes`) |
   | | `other` | None of the above; a note is required | — |
   | `assay_analyte` | `genomic_dna` | DNA extracted from cells or tissue, including blood cells | — |
-  | | `cell_free_dna` | DNA circulating outside cells, from plasma, serum, urine or another fluid; ctDNA included | A blood or urine sample by itself: it may be the cells (→ `genomic_dna`) |
+  | | `cell_free_dna` | DNA outside cells, from plasma, serum, urine, another fluid or a culture's medium; ctDNA included, and DNA isolated from extracellular vesicles (exosomes, microvesicles) | A blood or urine sample by itself: it may be the cells (→ `genomic_dna`) |
   | `assay_resolution` | `bulk` | DNA pooled from many cells, sorted or microdissected populations included | — |
   | | `single_cell` | DNA from one cell, amplified and sequenced on its own | A sorted population (→ `bulk`) |
   | `assay_read_type` | `short_read` | Reads of a few hundred bases: Illumina, DNBSEQ/BGI; a sample reconstructed by AmpliconArchitect | Linked reads or Hi-C, which are short reads (→ `short_read`, not `long_read`) |
@@ -394,6 +414,13 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
 - HMF records cervical cancers as location Uterus with sub-location Cervix;
   "Uterus" then means Cervix, because OncoTree's Cervix is not below Uterus
   (a `by_tissue` rule with an `otherwise` of Uterus).
+- Some cancer types split below the tissue by primary site alone. Urothelial
+  carcinoma is Bladder Urothelial Carcinoma (BLCA) in the bladder, Upper Tract
+  Urothelial Carcinoma (UTUC) in the renal pelvis or ureter, and Urethral
+  Urothelial Carcinoma (UCU) in the urethra. A `by_site` rule reads the site
+  from the sample's primary-site columns (CUGA `tumor_site`, HMF
+  `primary_sublocation`); with no site, or two that disagree, the sample stays
+  at Bladder/Urinary Tract.
 
 ### 6.3 `specimen_site`
 
@@ -423,8 +450,8 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
   patient-derived model; absent for patient tissue.
 - **Evidence:** `RRID`, `DepMap_ID`, `cell_line_name`,
   `stripped_cell_line_name`, `Sanger_Model_ID`, `case_id`/`associated_model_ids`
-  (HCMI); sample and project names for well-known lines (e.g. COLO320DM,
-  HCC827, GBM39) only through the curator, at curator confidence.
+  (HCMI); a sample's name only through the reviewed sample identity table
+  (§5.4), at the row's confidence.
 - `name` is the submitter's own name for the line, verbatim (D9). Where
   `cellosaurus_id` resolves, the Cellosaurus record also supplies evidence for
   `cancer_type`, `species`, `sex` and `age`, and its problematic-line flag is
@@ -432,10 +459,17 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
 
 ### 6.6 `disease_state`
 
-- **Value:** one of `primary`, `metastatic`, `recurrent`, `non_malignant`.
-- **Evidence:** `primary_or_metastasis`, `tumor_status`,
+- **Value:** one of `primary`, `metastatic`, `recurrent`, `second_malignancy`,
+  `non_malignant`.
+- **Evidence:** the sample-type digits of a TCGA barcode, read from the sample
+  name or a barcode column (`tcga_sample_name`, `original_sample_name`,
+  `provider_sample_name`, `sample_name_alias`) at high confidence: `01`, `03`,
+  `09` → primary; `02`, `04`, `40` → recurrent; `05` → second_malignancy; `06`,
+  `07` → metastatic; `10`–`14` → non_malignant; other codes say nothing. Then
+  `primary_or_metastasis`, `tumor_status`,
   `tm_sample_type_original` (GLASS `TP` → primary, `R1`/`R2` → recurrent),
-  `Sample_type` / `sample_type`.
+  `Sample_type` / `sample_type`. A barcode that disagrees with the sheet is
+  conflicting, like any two disagreeing columns.
 - Single-valued. A raw value naming more than one state ("Metastatic |
   Primary") is not silently resolved: it is left unset at low confidence and
   queued for review.
@@ -508,12 +542,17 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
   strategy and a read type), so every part reads every column. A value that
   names another part is no evidence for this one: "WGS" leaves the analyte
   `missing`, not `unmappable`.
-- **No default** (D18). A part nothing states is `missing`. A project usually
-  shares one assay, so its unstated samples form one review group per part,
-  and one decision covers them.
+- **Site value** (D18). A strategy, analyte or resolution that nothing states,
+  or that is stated only in words naming no value ("PromethION"), takes the
+  site's value: `wgs`, `genomic_dna`, `bulk` (source
+  `site_default`, confidence `high`, rule `site_assay.<part>`). Values that
+  disagree stay `conflicting`. A read type nothing states, on a sample whose
+  aggregation recorded no tool, is `short_read` (rule
+  `site_assay.no_tool_recorded`).
 - The aggregator writes AmpliconArchitect as the tool unless it finds a CoRAL
   signal in the sample's files, and aggregations before 2026-07-15 write no
-  tool; those samples get no read type from it.
+  tool. Every sample with no tool was an AmpliconArchitect run (4,319 public
+  samples, confirmed 2026-12-07), so those get `short_read` from `site_default`.
 - SRA's `AMPLICON` strategy (PCR-amplicon sequencing) is not a synonym: on this
   site the word means a focal amplification, so it goes to review.
 
@@ -529,7 +568,7 @@ Every harmonized field on every sample is a record, never a bare value:
 {
   value:        <the field's value, §6>          # or null, with absence_reason
   absence_reason: missing | unmappable | not_applicable | conflicting   # only when value is null
-  source:       human | id_lookup | column | synonym | curator | project_inference
+  source:       human | id_lookup | column | synonym | site_default | curator | project_inference
   confidence:   high | medium | low               # see 7.2; absent when source is human
   evidence:     [{column, raw_value}, …]          # what it was derived from
   rationale:    <one line>                        # required for curator and project_inference
@@ -554,6 +593,7 @@ Every harmonized field on every sample is a record, never a bare value:
 | `column` | Read as it stands from a column that holds that quantity: age in years, an age-group label kept verbatim (`source_group`), survival in days. No vocabulary is involved; the rule names the column | `high` |
 | `synonym` | Normalized text matched an OncoTree name, a curated synonym or a crosswalk label | `high` for an exact OncoTree name, `medium` for a curated synonym |
 | `curator` | Proposed by the automated curator from sample-level evidence | `medium` or `low`, as the curator states it (§11) |
+| `site_default` | An assay part no column states, given the site's value (D18) | `high` |
 | `project_inference` | Inferred from project name/description only (D2) | always `low` |
 
 Confidence is a three-level label, not a number: model-reported probabilities
@@ -578,6 +618,10 @@ first that yields a value:
 3. **synonym / exact-name / crosswalk** match;
 4. the **curator's** answer for the review group (§11);
 5. **project inference** (cancer type, tissue and assay only).
+
+The assay's strategy, analyte and resolution stop at stage 3: one that stage 3
+does not resolve takes the site value (D18), so the curator and project
+inference never see it.
 
 Stages 2–3 are deterministic, need no network, and run as part of indexing.
 Stages 4–5 come from stored curator answers; the resolver never calls the
@@ -687,16 +731,21 @@ decision that the value is no longer endorsed.
 
 ### 10.6 What exists today
 
-Per-sample **Correct** and **Revert** on `cancer_type`, recorded by an admin
-with `manage.py harmonization_decide` (dry run by default, operator lock to
-write). Decisions live in `harmonization_decisions`, append-only and keyed by
+Per-sample **Correct** and **Revert** on `cancer_type`, `disease_state` and
+`assay_analyte`, recorded by an admin with `manage.py harmonization_decide` (dry run by
+default, operator lock to write). Decisions live in `harmonization_decisions`, append-only and keyed by
 lineage; the project digest folds in each lineage's standing decisions, so a
 new decision or revert leaves the project stale until reindexed, and the
 command reindexes it. A decided cancer type sets tissue and every field that
 reads cancer type; the evidence the decision was made against stays on the
 record. A decision naming a code the release lacks does not apply and is
-reported on the record (`decision_error`). Not yet built: group scope,
-Confirm and Flag, fields other than `cancer_type`, and the review interface.
+reported on the record (`decision_error`); so does a disease state or
+analyte outside the field's values. A decision may state a confidence (`high`, `medium`,
+`low`) when the person deciding is not certain -- urine sediment read as the
+primary tumour, say. Its value is still `source: human`, but it carries that
+confidence, and the confidence filter ranks it there instead of above every
+source. Not yet built: group scope, Confirm and Flag, fields other than
+those three, and the review interface.
 
 ---
 
@@ -778,15 +827,23 @@ backend identity and model are recorded on each answer.
 
 ## 13 · Visibility
 
-- **Harmonizable** means `public` or `hidden_public`, `current`, not soft-deleted,
-  not a version tombstone (D3).
-- A **private** project is never sent to the curator, never contributes to
-  harmonized search, facets or statistics, and has no review interface.
-- **Becoming private:** its harmonized values leave search, facets, statistics
-  and API output at the same time its rows' visibility changes. Its stored human
-  decisions are retained, inert, so that becoming public again restores them.
+- **Harmonized** means every indexed project: `current`, not soft-deleted,
+  not a version tombstone (D3), whatever its visibility. Its values sit on its
+  index rows, which every reader filters by access, so a private project's
+  members can search their own samples by cancer type and the rest; nobody
+  else sees them. (Changed 2026-12-05: until then private projects were not
+  harmonized, which left their members no cancer-type search once the
+  free-text boxes were removed from the search form.)
+- **Reviewable** means `public` or `hidden_public`. A **private** project is
+  never sent to the curator, contributes nothing to public facets, picker
+  counts or statistics, and has no review groups, seen set or review
+  interface. Human decisions recorded for its lineage still apply to its
+  values.
+- **Becoming private:** its review groups go, and its values leave every
+  non-member's search, facets, statistics and API output, at the same time
+  its rows' visibility changes. Its stored human decisions are retained.
   No curator call is made for it while private.
-- **Becoming harmonizable** enqueues it (§12).
+- **Becoming reviewable** enqueues it (§12).
 - **hidden_public** keeps its existing meaning: harmonized fields on its rows
   are visible exactly where its rows already are, and nowhere else. Its counts go
   into the statistics bucket it already goes into today.
@@ -955,7 +1012,7 @@ Required properties, for projects with thousands of samples:
   `reply_to()`. A send failure is logged and retried by the worker; it never
   blocks harmonization (I5).
 - **Private projects are never emailed about** (I2), since they are never
-  harmonized.
+  reviewed.
 
 ---
 
@@ -964,7 +1021,7 @@ Required properties, for projects with thousands of samples:
 | # | Must hold |
 | --- | --- |
 | I1 | Raw metadata is never modified by harmonization. Every current reader of `extra_metadata_from_csv`, `Cancer_type`, `Sample_type`, `Tissue_of_origin` and `Sample_metadata_JSON` sees what it sees today. |
-| I2 | Nothing from a private project is sent to the curator or appears in harmonized search, facets, statistics or API output. |
+| I2 | Nothing from a private project is sent to the curator or appears in review, statistics, public facets or picker counts, or in any non-member's harmonized search or API output. |
 | I3 | The curator never overwrites a `human` value. |
 | I4 | Every stored harmonized value has a §7 record, and every vocabulary value exists in the release recorded on it or, for an extension node (§5.8), in the rule-set version recorded on it. |
 | I5 | Harmonization failure never fails an upload, a reindex, a page or an API call. |
@@ -997,9 +1054,10 @@ Against a snapshot of the public corpus equivalent to §2:
    queued.
 7. TCGA samples with `days_to_death` get `overall_survival.event: true`; those
    with only follow-up get `false`; cell lines get `not_applicable`.
-8. Making a project private removes its harmonized values from search, facets,
-   statistics and API output, and a curator stub records no request containing
-   its data before or after.
+8. Making a project private removes its harmonized values from non-members'
+   search, facets and API output and from statistics, removes its review
+   groups, and a curator stub records no request containing its data before or
+   after. Its members still find its samples by harmonized filters.
 9. A human correction on a group survives re-aggregation of the project when
    the group's evidence is unchanged, and a curator re-run does not alter it.
 10. The deterministic stages alone (§8, 2–3) report, per field, how many
@@ -1029,7 +1087,8 @@ Against a snapshot of the public corpus equivalent to §2:
     curator request for a group contains the criteria at that version.
 16. Rodriguez-Fos 2023's samples get `assay_strategy: wgs` and
     `assay_read_type: short_read`; every CoRAL sample gets `assay_read_type:
-    long_read`; a sample with no assay evidence has all four parts `missing`.
+    long_read`; a sample with no assay evidence and no recorded tool is
+    `wgs`, `genomic_dna`, `bulk` and `short_read` from `site_default`.
 
 ---
 

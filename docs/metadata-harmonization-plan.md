@@ -125,9 +125,9 @@ resolver and writes its output onto the rows it already writes:
 index_project(project)
   rows    = feature_rows_for_project(project)
   samples = sample_documents_for_project(project)
-  h       = harmonize_for_index(project)        # never raises; {} for a non-harmonizable project
+  h       = harmonize_for_index(project)        # never raises; every project, private included
   attach h to rows and samples; upsert this chain's harmonization_groups
-  record new samples and group keys in harmonization_seen
+  record new samples and group keys in harmonization_seen   # both: reviewable (public/hidden) only
 ```
 
 Four consequences, each of which the plan has to carry:
@@ -155,10 +155,12 @@ Four consequences, each of which the plan has to carry:
    never take a project out of gene search.
 
 **Visibility comes almost for free.** A visibility change already reindexes
-the project (`project_events.project_visibility_changed`). The resolver
-returns nothing for a project that is not harmonizable (§13), so making a
-project private rewrites its rows without harmonized values in the same
-operation — I2 holds by construction, and acceptance criterion 8 tests it.
+the project (`project_events.project_visibility_changed`). Rows carry their
+project's visibility, and every reader filters by access, so making a project
+private takes its harmonized values out of everyone else's results in the same
+operation, and drops its review groups (§13) — I2 holds by construction, and
+acceptance criterion 8 tests it. (Until 2026-12-05 private projects were not
+harmonized at all.)
 Decisions are keyed by chain and live outside the project, so they survive
 the round trip and return when the project becomes public again.
 
@@ -181,8 +183,7 @@ harmonized: {
 }
 ```
 
-`harmonized` is `null` on every row of a project that is not harmonizable, or
-whose harmonization failed.
+`harmonized` is `null` on every row of a project whose harmonization failed.
 
 The full §7 records are on the **sample document** (`sample_index`) only, as
 `harmonized.records` beside the same flat fields: a feature row would carry
@@ -312,19 +313,42 @@ In this order, because each is cheaper to test than the next:
    their meaning. `test_facet_values_are_all_filterable` must walk the new
    facets too — the facets-versus-filter break has reached prod before, through a facet
    the test did not walk.
+
+   **Built 2026-12-05:** `harmonize/query.py` parses and checks the filters and
+   turns them into clauses, and counts the facets in one pass. The search page
+   will read the same module. `/features/samples/` results and the one-sample
+   endpoint carry the records (`decision.decided_by` removed), and search and
+   facets responses carry `vocabulary`. The project-wide sample list does not
+   carry records: they average 4.6 KB per sample on prod and would repeat on
+   every row (HMF has 9,090 rows). `tests/test_api_harmonized.py` walks every
+   harmonized facet against its filter.
 2. **Search UI** (`/search_results/`): the same filters, plus a node picker
    that shows what typed text resolved to (§15.1). Harmonized filters are
    served **by the feature-index path only**, which §15.1 permits; the pandas
    path must not silently ignore them. If the index is unusable, a search that
    asked for a harmonized filter says so rather than returning unfiltered
    results.
+
+   **Built 2026-12-05:** a Standardized Metadata section in the search form
+   (header modal and results panel) posts the API's parameter names, parsed by
+   `harmonize/query.py`; its options are built from the enumerations by a
+   template tag. The cancer-type picker (`/api/cancer-type-suggest/`, in
+   memory) matches codes, names, the rule set's synonyms and legacy labels,
+   and the groupings; text not picked is searched only when it names one type
+   exactly, and otherwise the page lists the choices. `perform_search` sends a
+   harmonized search to the index and raises `HarmonizedSearchUnavailable`
+   when the index cannot serve it. `tests/test_search_harmonized.py` checks the
+   page against the API filter by filter.
 3. **Site statistics** (`site_stats.py`): the harmonized cancer-type chart at a
    chosen OncoTree level with a "Not harmonized" slice. The existing raw chart
    stays until the harmonized one is accepted.
 4. **Sample and project pages, TSV**: values with source and confidence beside
    the raw metadata; the coverage summary; prefixed columns in
    `project_metadata_download`.
-5. **`llms.txt` and the OpenAPI description** of the new fields.
+5. **`llms.txt` and the OpenAPI description** of the new fields, and the
+   user documentation (`AmpliconRepository-docs`: search and API pages) for
+   the filters, facets and per-sample records. Done last, once the shapes
+   above have stopped moving (Jens, 2026-12-05).
 
 **Done when:** acceptance 2, 3 and 8 pass against the API on dev; search UI
 and API return the same samples for the same harmonized filter on dev; the

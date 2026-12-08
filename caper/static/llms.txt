@@ -226,6 +226,44 @@ Do not quote coverage figures from this file — there are none here on purpose,
 because they change whenever a project's metadata is filled in. Compute them
 from `/api/v1/features/facets/` at the time you answer.
 
+## Harmonized metadata: the same questions, in one vocabulary
+
+For public projects, the submitter's text is also resolved into controlled
+values, and these are what to filter on when you want every sample of a kind
+rather than every spelling of it. The free-text fields above keep their
+meaning; the harmonized ones are separate parameters:
+
+- `oncotree`: an OncoTree code, matching that node and everything under it.
+  `?oncotree=LUNG` returns lung adenocarcinomas, squamous cell carcinomas,
+  small cell carcinomas and samples coded only as lung, however each was
+  spelled. Codes are case-insensitive; the facets endpoint lists the ones that
+  occur, each with its name.
+- `grouping`: a named set of codes searched as one. `?grouping=GBM` is
+  glioblastoma of any IDH status, including samples labelled before the 2021
+  WHO reclassification.
+- `species` (taxon id or name), `specimen_kind`, `disease_state`, `sex`,
+  `assay_strategy`, `assay_analyte`, `assay_resolution`, `assay_read_type`:
+  closed lists; the facets endpoint shows each one's values, and the OpenAPI
+  document lists them all.
+- `pediatric=true` (under 18), `has_os=true` (overall survival data),
+  `age_min` and `age_max` (years, inclusive; samples with an age in years
+  only).
+- `min_confidence` (`low`, `medium`, `high`, `human`): keep only samples none
+  of whose harmonized values is below it.
+
+Several values of one of these are an OR, repeated or comma-joined. A value
+outside the vocabulary is a `400` naming the valid ones, never an empty result.
+
+Each sample from `/api/v1/features/samples/` and from the one-sample endpoint
+carries `harmonized`: per field, the value or the reason there is none
+(`missing`, `unmappable`, `not_applicable`, `conflicting`), its `source`
+(`human`, `id_lookup`, `column`, `synonym`), its `confidence`, and the
+`evidence` it was read from. A value is only as good as its source: say which
+one you relied on. Search responses carry `vocabulary`, the OncoTree release
+in use, to cite. Harmonized values exist only where a project is public, so a
+harmonized count is also a floor: rows without them are in no harmonized
+facet entry.
+
 ## Calling conventions
 
 - **No authentication is needed for public data.** A personal token additionally
@@ -251,9 +289,11 @@ from `/api/v1/features/facets/` at the time you answer.
   error names the parameters that do exist. Fix the name and retry rather than
   trusting a result you are not sure was filtered.
 - **Only the metadata filters and `classification` repeat.** `cancer_type`,
-  `sample_type`, `tissue_of_origin` and `classification` take several values
-  (as OR); every other parameter takes one, and sending it twice with different
-  values is a `400` (`invalid_parameter`), not the last value winning.
+  `sample_type`, `tissue_of_origin`, `classification` and the harmonized
+  filters that name values (`oncotree`, `grouping`, `species` and the closed
+  lists) take several values (as OR); every other parameter takes one, and
+  sending it twice with different values is a `400` (`invalid_parameter`), not
+  the last value winning.
 - **Errors are uniform**: `{"error": "...", "code": "..."}`. Branch on `code`,
   never on the prose in `error`.
 - **Rate limits are per client.** On `429`, the response carries a `Retry-After`

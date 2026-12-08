@@ -25,23 +25,34 @@ Tables:
                           ``otherwise`` is the node for any other or no stated
                           tissue ("Uterus" is Uterus unless Cervix is stated),
                           and without it the label alone names no node
+``by_site[field]``        folded text whose node depends on the primary site
+                          a sample's own site columns name, below the tissue
+                          level ("Urothelial carcinoma" + renal pelvis is upper
+                          tract); a label with no listed site stated, or with
+                          two that disagree, falls through to the other tables
 ``by_cancer_tissue[field]`` folded text whose value holds only for a sample
                           whose cancer is solid ("Blood" is then the normal)
 ``groupings``             named unions of subtrees and legacy labels (GBM,
                           precursor lesions)
 ``criteria_notes``        per-node notes shown beside the evidence
+``sample_identities``     reviewed identities of samples whose names are their
+                          only metadata (an established line's name, a study's
+                          sample barcode), one row per exact sample name; the
+                          seed keeps them in ``sample_identities.tsv``
 ``extension_nodes``       lesions the release has no node for (Barrett
                           esophagus, chondroma), each under a release node; codes
                           carry the ``AR:`` prefix, which no OncoTree code uses
 """
 
+import csv
 import hashlib
 import json
 import os
+import re
 from functools import lru_cache
 
 from .normalize import fold
-from .vocab import ASSAY_PARTS, DISEASE_STATES, SEXES, SPECIMEN_KINDS, VOCAB_DIR
+from .vocab import ASSAY_PARTS, DISEASE_STATES, ROOT, SEXES, SPECIMEN_KINDS, VOCAB_DIR
 
 # by_cancer_tissue keys: the cancer is solid (its tissue is not haematological).
 SOLID = 'solid'
@@ -49,6 +60,12 @@ SOLID = 'solid'
 OTHERWISE = 'otherwise'
 
 SEED_PATH = os.path.join(VOCAB_DIR, 'seed_rules.json')
+IDENTITIES_PATH = os.path.join(VOCAB_DIR, 'sample_identities.tsv')
+
+# What a sample identity row may state, field by field.
+IDENTITY_FIELDS = ('cellosaurus_id', 'line_name', 'specimen_kind', 'oncotree_code', 'disease_state', 'sex')
+IDENTITY_CONFIDENCES = ('high', 'medium', 'low')
+_CELLOSAURUS_ID = re.compile(r'^CVCL_[A-Z0-9]{4}$')
 
 # Namespaces whose keys are identifiers, compared upper-cased rather than folded.
 IDENTIFIER_NAMESPACES = ('tcga_study', 'doid', 'ncit')
@@ -67,10 +84,16 @@ class RuleSetError(ValueError):
 
 
 def _target(entry):
-    """``{'code': ..., 'legacy_label': ...}`` from an entry written either way."""
+    """``{'code': ..., 'legacy_label': ..., 'refined_by': ...}`` from an entry written either way.
+
+    ``refined_by`` lists nodes under which another candidate is the sample's
+    cancer rather than a disagreement with this one: a broad lineage label
+    such as DepMap's "Lung Cancer", which also holds its mesotheliomas.
+    """
     if isinstance(entry, dict):
-        return {'code': entry.get('code'), 'legacy_label': entry.get('legacy_label')}
-    return {'code': entry, 'legacy_label': None}
+        return {'code': entry.get('code'), 'legacy_label': entry.get('legacy_label'),
+                'refined_by': frozenset(entry.get('refined_by') or ())}
+    return {'code': entry, 'legacy_label': None, 'refined_by': frozenset()}
 
 
 def _folded_table(name, table, key=fold):
@@ -115,11 +138,18 @@ class RuleSet:
             field: _folded_table(f'by_tissue.{field}', table)
             for field, table in document.get('by_tissue', {}).items() if not field.startswith('_')
         }
+        self.by_site = {
+            field: {label: _folded_table(f'by_site.{field}[{label}]', sites)
+                    for label, sites in _folded_table(f'by_site.{field}', table).items()}
+            for field, table in document.get('by_site', {}).items() if not field.startswith('_')
+        }
         self.by_cancer_tissue = {
             field: _folded_table(f'by_cancer_tissue.{field}', table)
             for field, table in document.get('by_cancer_tissue', {}).items()
             if not field.startswith('_')
         }
+        self.sample_identities = _folded_table(
+            'sample_identities', {row['sample_name']: row for row in document.get('sample_identities', [])})
         self.groupings = document.get('groupings', [])
         self.criteria_notes = document.get('criteria_notes', {})
         self.extension_nodes = [node for node in document.get('extension_nodes', [])
@@ -147,6 +177,26 @@ class RuleSet:
         if tissue and tissue in entry:
             return entry[tissue], True
         return entry.get(OTHERWISE), True
+
+    def site_qualified(self, field, folded, sites):
+        """``by_site``'s node for a label given the folded sites a sample states,
+        or None when the label has no entry, no listed site is stated, or the
+        stated sites name different nodes."""
+        entry = self.by_site.get(field, {}).get(folded)
+        if not entry:
+            return None
+        codes = {entry[site] for site in sites if site in entry}
+        return codes.pop() if len(codes) == 1 else None
+
+    def identity(self, folded):
+        """The reviewed identity row for a folded sample name, or None."""
+        return self.sample_identities.get(folded)
+
+    def tissue_alternatives(self, field, folded):
+        """The nodes ``by_tissue`` gives a label for a stated tissue: what refines its ``otherwise``."""
+        entry = self.by_tissue.get(field, {}).get(folded) or {}
+        return frozenset(value for key, value in entry.items()
+                         if key != OTHERWISE and not str(key).startswith('_') and value)
 
     def cancer_qualified(self, field, folded, solid):
         """``by_cancer_tissue``'s value for a label, or None; *solid* is None when
@@ -187,7 +237,7 @@ class RuleSet:
             if code in seen or code in release_nodes:
                 problems.append(f'{where}: code is used twice')
             parent = node.get('parent')
-            if parent not in release_nodes and parent not in seen:
+            if parent not in release_nodes and parent not in seen and parent != ROOT:
                 problems.append(f'{where}: parent {parent} is neither a node of {tree.release} '
                                 'nor an extension node listed before it')
             seen.add(code)
@@ -201,6 +251,8 @@ class RuleSet:
                 check(f'crosswalk.{namespace}[{key}]', target['code'])
         for key, entry in self.synonyms.get('cancer_type', {}).items():
             check(f'synonyms.cancer_type[{key}]', _target(entry)['code'])
+            for node in sorted(_target(entry)['refined_by']):
+                check(f'synonyms.cancer_type[{key}].refined_by', node)
         for field, allowed in ENUMERATED_SYNONYMS.items():
             for key, value in self.synonyms.get(field, {}).items():
                 if value not in allowed:
@@ -214,6 +266,23 @@ class RuleSet:
                     if tissue != OTHERWISE and tissue not in tissues:
                         problems.append(f'by_tissue.{field}[{key}]: {tissue} is not a tissue of {tree.release}')
                     check(f'by_tissue.{field}[{key}]', code)
+        for field, table in self.by_site.items():
+            for key, entry in table.items():
+                for site, code in entry.items():
+                    check(f'by_site.{field}[{key}][{site}]', code)
+        for key, row in self.sample_identities.items():
+            where = f'sample_identities[{row.get("sample_name")}]'
+            check(where, row.get('oncotree_code') or None)
+            for field, allowed in (('specimen_kind', SPECIMEN_KINDS), ('disease_state', DISEASE_STATES),
+                                   ('sex', SEXES), ('confidence', IDENTITY_CONFIDENCES)):
+                if row.get(field) and row[field] not in allowed:
+                    problems.append(f'{where}: {field} {row[field]!r} is not one of {allowed}')
+            if row.get('cellosaurus_id') and not _CELLOSAURUS_ID.match(row['cellosaurus_id']):
+                problems.append(f"{where}: {row['cellosaurus_id']!r} is not a Cellosaurus accession")
+            if not row.get('confidence'):
+                problems.append(f'{where}: no confidence')
+            if not any(row.get(field) for field in IDENTITY_FIELDS):
+                problems.append(f'{where}: states nothing')
         for field, table in self.by_cancer_tissue.items():
             allowed = ENUMERATED_SYNONYMS.get(field)
             for key, entry in table.items():
@@ -236,7 +305,19 @@ class RuleSet:
         return problems
 
 
+def read_identities(path=IDENTITIES_PATH):
+    """The rows of a sample identity table; '#' lines are comments."""
+    with open(path, newline='') as handle:
+        lines = [line for line in handle if not line.startswith('#')]
+    return [{k: (v or '').strip() for k, v in row.items()}
+            for row in csv.DictReader(lines, delimiter='\t')]
+
+
 @lru_cache(maxsize=1)
 def seed_rules():
+    """The committed rule set. The identity table is part of its document, so
+    the rule-set version changes when a row does."""
     with open(SEED_PATH) as handle:
-        return RuleSet(json.load(handle))
+        document = json.load(handle)
+    document['sample_identities'] = read_identities()
+    return RuleSet(document)

@@ -170,6 +170,31 @@ class ProjectSerializer(serializers.Serializer):
         help_text='Superseded versions, oldest first. Each still resolves.')
 
 
+HARMONIZED_HELP = (
+    'The sample\'s harmonized metadata: per field (cancer_type, tissue, '
+    'specimen_kind, disease_state, species, sex, age, pediatric, '
+    'overall_survival, the assay parts, ...), a record of `value` or, when '
+    'there is none, `absence_reason` (missing, unmappable, not_applicable, '
+    'conflicting); `source` (human, id_lookup, column, synonym, '
+    'site_default for an assay part no column states: every sample is bulk '
+    'WGS of genomic DNA); '
+    '`confidence` (high, medium, low; none when a person decided); '
+    '`evidence`, the columns and raw values it was read from; `rule`; and '
+    '`vocab_version`. A value a person decided also carries `decided_at`, '
+    '`basis` and `note`. Null for a project that is not public or hidden, '
+    'and for a version that is not the current one. The raw metadata keys '
+    'keep the submitter\'s text unchanged.')
+
+
+VOCABULARY = 'The vocabulary release the harmonized values and filters use, to cite.'
+
+
+class VocabularySerializer(serializers.Serializer):
+    oncotree = serializers.CharField(help_text='The pinned OncoTree release.')
+    vocab_version = serializers.CharField(
+        help_text='The vocabulary build: the release plus the NCIt definitions read with it.')
+
+
 class SampleSerializer(serializers.Serializer):
     """
     One sample row: one line of AmpliconClassifier's results table, with the
@@ -188,6 +213,10 @@ class SampleSerializer(serializers.Serializer):
 
     run = serializers.CharField(help_text='Run this sample belongs to.')
     Sample_name = serializers.CharField(required=False)
+    harmonized = serializers.DictField(
+        required=False, allow_null=True, help_text=HARMONIZED_HELP
+        + ' On the one-sample endpoint only; the project list leaves it out, '
+          'since it repeats per row.')
 
 
 class BatchDownloadRequestSerializer(serializers.Serializer):
@@ -366,6 +395,7 @@ class FeatureSearchSerializer(serializers.Serializer):
     reference_builds = serializers.DictField(
         child=serializers.IntegerField(),
         help_text='How the whole result set splits by reference build.')
+    vocabulary = VocabularySerializer(help_text=VOCABULARY)
     gene_terms = GeneTermSerializer(
         many=True, required=False,
         help_text='Present when the request names genes: what each term was '
@@ -395,6 +425,7 @@ class FeatureSampleSerializer(serializers.Serializer):
     project_url = serializers.CharField()
     sample_url = serializers.CharField()
     sample_page_url = serializers.CharField()
+    harmonized = serializers.DictField(allow_null=True, help_text=HARMONIZED_HELP)
 
 
 class FeatureSampleSearchSerializer(serializers.Serializer):
@@ -404,6 +435,7 @@ class FeatureSampleSearchSerializer(serializers.Serializer):
     next_cursor = serializers.CharField(
         allow_null=True,
         help_text='Pass as ?cursor= for the next page. Null on the last page.')
+    vocabulary = VocabularySerializer(help_text=VOCABULARY)
     gene_terms = GeneTermSerializer(
         many=True, required=False,
         help_text='Present when the request names genes: what each term was '
@@ -413,6 +445,8 @@ class FeatureSampleSearchSerializer(serializers.Serializer):
 class FacetValueSerializer(serializers.Serializer):
     value = serializers.CharField()
     count = serializers.IntegerField()
+    label = serializers.CharField(
+        required=False, help_text='The name of an OncoTree code or a taxon id.')
 
 
 class FacetSetSerializer(serializers.Serializer):
@@ -421,6 +455,18 @@ class FacetSetSerializer(serializers.Serializer):
     cancer_type = FacetValueSerializer(many=True)
     tissue_of_origin = FacetValueSerializer(many=True)
     reference_build = FacetValueSerializer(many=True)
+    oncotree = FacetValueSerializer(many=True)
+    grouping = FacetValueSerializer(many=True)
+    species = FacetValueSerializer(many=True)
+    specimen_kind = FacetValueSerializer(many=True)
+    disease_state = FacetValueSerializer(many=True)
+    sex = FacetValueSerializer(many=True)
+    assay_strategy = FacetValueSerializer(many=True)
+    assay_analyte = FacetValueSerializer(many=True)
+    assay_resolution = FacetValueSerializer(many=True)
+    assay_read_type = FacetValueSerializer(many=True)
+    pediatric = FacetValueSerializer(many=True)
+    has_os = FacetValueSerializer(many=True)
 
 
 class FeatureFacetsSerializer(serializers.Serializer):
@@ -433,6 +479,7 @@ class FeatureFacetsSerializer(serializers.Serializer):
     """
     total_rows = serializers.IntegerField()
     facets = FacetSetSerializer()
+    vocabulary = VocabularySerializer(help_text=VOCABULARY)
 
 
 class ApiIndexSerializer(serializers.Serializer):

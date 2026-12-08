@@ -19,6 +19,7 @@ import csv
 import gzip
 import json
 import os
+import re
 from functools import lru_cache
 
 from .normalize import fold
@@ -32,7 +33,29 @@ ROOT = 'TISSUE'
 # Closed enumerations. Adding a value is a spec change, not an admin edit.
 SPECIMEN_KINDS = ('tumor_tissue', 'normal_tissue', 'biofluid', 'cell_line', 'pdx', 'organoid',
                   'patient_derived_other', 'engineered_model', 'other')
-DISEASE_STATES = ('primary', 'metastatic', 'recurrent', 'non_malignant')
+DISEASE_STATES = ('primary', 'metastatic', 'recurrent', 'second_malignancy', 'non_malignant')
+
+# A TCGA aliquot barcode (TCGA-02-2483-01A-...) states its sample type in the
+# two digits after the participant (GDC "Sample Type Codes"). TCGA's barcoding
+# is reliable enough to read at high confidence. Codes not listed here (cell
+# lines, xenografts, controls) say nothing about the disease state.
+TCGA_BARCODE = re.compile(r'^TCGA-[A-Z0-9]{2}-[A-Z0-9]{4}-(\d{2})', re.IGNORECASE)
+TCGA_SAMPLE_TYPE_STATES = {
+    '01': 'primary',            # Primary Solid Tumor
+    '02': 'recurrent',          # Recurrent Solid Tumor
+    '03': 'primary',            # Primary Blood Derived Cancer - Peripheral Blood
+    '04': 'recurrent',          # Recurrent Blood Derived Cancer - Bone Marrow
+    '05': 'second_malignancy',  # Additional - New Primary
+    '06': 'metastatic',         # Metastatic
+    '07': 'metastatic',         # Additional Metastatic
+    '09': 'primary',            # Primary Blood Derived Cancer - Bone Marrow
+    '10': 'non_malignant',      # Blood Derived Normal
+    '11': 'non_malignant',      # Solid Tissue Normal
+    '12': 'non_malignant',      # Buccal Cell Normal
+    '13': 'non_malignant',      # EBV Immortalized Normal
+    '14': 'non_malignant',      # Bone Marrow Normal
+    '40': 'recurrent',          # Recurrent Blood Derived Cancer - Peripheral Blood
+}
 SEXES = ('female', 'male')
 SPECIMEN_SITES_EXTRA = ('blood', 'bone_marrow', 'lymph_node',
                         'urine', 'ascites', 'pleural_effusion', 'pericardial_effusion')
@@ -61,6 +84,21 @@ ASSAY_PARTS = {
 # CoRAL only on a CoRAL signal in the sample's files and AmpliconArchitect
 # otherwise, and aggregations before 2026-07-15 write neither.
 READ_TYPE_OF_TOOL = {'ampliconarchitect': 'short_read', 'coral': 'long_read'}
+
+# The assay a sample has unless something says otherwise: AmpliconSuite
+# analyses bulk whole-genome sequencing, of genomic DNA in nearly every case.
+# A part that no column states takes this value; a stated value or a curator's
+# decision wins. Read type is not here, because the site hosts both short and
+# long reads. A cell-free DNA study whose sheet does not say so takes
+# genomic DNA here until a curator records a decision for its samples.
+SITE_ASSAY = {'assay_strategy': 'wgs', 'assay_analyte': 'genomic_dna', 'assay_resolution': 'bulk'}
+
+# The read type of a sample whose aggregation recorded no reconstruction tool.
+# Aggregations before 2026-07-15 record none, and every such sample on the site
+# was reconstructed by AmpliconArchitect from short reads (confirmed
+# 2026-12-07: 4,319 public samples in 10 projects). The placeholder "Not
+# Provided" counts as no tool: no public sample has it (prod, 2026-12-05).
+READ_TYPE_WITHOUT_TOOL = 'short_read'
 
 # A stated form refines "a patient-derived model of unstated form": they are
 # the same claim at two levels of detail, not a disagreement.
@@ -114,13 +152,18 @@ class OncoTree:
 
         An entry gives ``code``, ``name``, ``parent`` and optionally ``ncit`` and
         ``main_type``; level and tissue come from the parent. Parents must come
-        first, which ``RuleSet.check_against`` verifies.
+        first, which ``RuleSet.check_against`` verifies. An entry whose parent
+        is the root is a tissue of its own (level 1, its name the tissue), for a
+        lesion no release tissue holds: mesothelioma with the site not stated
+        is mesothelium, but neither pleura nor peritoneum.
         """
         if not extension_nodes:
             return self
         nodes = dict(self.nodes)
         for entry in extension_nodes:
-            parent = nodes[entry['parent']]
+            parent = nodes.get(entry['parent'])
+            if parent is None and entry['parent'] == ROOT:
+                parent = {'level': 0, 'tissue': entry['name']}
             nodes[entry['code']] = {
                 'code': entry['code'],
                 'name': entry['name'],

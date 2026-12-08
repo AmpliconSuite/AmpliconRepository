@@ -650,7 +650,7 @@ def _row(*, project_id, project_name, project_sample_count, visibility, members,
         'metadata': metadata,
         'extra_metadata': extra_metadata,
         # The sample's harmonized values, flat enough to filter on; None when
-        # the project is not harmonizable or its harmonization failed. The
+        # the project's harmonization failed. The
         # provenance records are on the sample document only.
         'harmonized': harmonized,
         'schema_version': SCHEMA_VERSION,
@@ -756,10 +756,12 @@ def coamp_summaries(project_ids):
 #
 # Harmonized values are derived from the same project document as the rows,
 # plus the pinned vocabulary and the published rule set, so they are written
-# with the rows and their inputs are folded into the project's digest. Only a
-# harmonizable project (public or hidden_public) is harmonized; any other
-# project's rows carry ``harmonized: None``, which is what makes a project that
-# goes private lose its values in the same reindex that moves its rows.
+# with the rows and their inputs are folded into the project's digest. Every
+# indexed project is harmonized, private ones included: readers filter rows by
+# access, so only members find a private project's samples by these values.
+# Review groups and the seen set are written for reviewable projects only
+# (public or hidden_public); a project that goes private loses its groups in
+# the same reindex that moves its rows.
 #
 # Failure is isolated: a harmonization error leaves the rows without harmonized
 # values and records ``harmonization.status: failed`` on the manifest, where the
@@ -776,15 +778,13 @@ def harmonization_resolver():
 
 
 def harmonization_inputs(project):
-    """What a project's harmonized values depend on besides its rows; None if it is not harmonized.
+    """What a project's harmonized values depend on besides its rows.
 
     Part of the digest. A changed rule set, vocabulary or resolver makes every
-    harmonized project stale, because it is; a private project does not read
-    them, so it is not. So does a new or reverted human decision in the
-    project's lineage; a lineage with none adds nothing.
+    project stale, because it is. So does a new or reverted human decision in
+    the project's lineage; a lineage with none adds nothing. Whether the
+    project is reviewable is in the digest already, as its visibility.
     """
-    if not harmonize_indexing.harmonizable(project):
-        return None
     from .harmonize.resolve import RESOLVER_VERSION
     from .harmonize.rules import seed_rules
     from .harmonize.vocab import RELEASE, vocab_version
@@ -811,23 +811,29 @@ def harmonization_inputs(project):
 
 
 def harmonize_for_index(project):
-    """``(Harmonized or None, manifest record)`` for one project. Never raises."""
-    if not harmonize_indexing.harmonizable(project):
-        return None, {'status': 'not_harmonizable'}
+    """``(Harmonized or None, manifest record)`` for one project. Never raises.
+
+    The record's ``reviewable`` says whether the project's groups were kept,
+    and whether the corpus coverage report counts it.
+    """
+    reviewable = harmonize_indexing.reviewable(project)
     try:
         resolver = harmonization_resolver()
         decisions = harmonize_store.current_decisions(harmonize_indexing.chain_of(project))
         harmonized = harmonize_indexing.harmonize_project(project, resolver, decisions)
     except Exception as error:
         logging.exception('harmonization failed for %s', project.get('_id'))
-        return None, {'status': 'failed', 'stage': 'resolve', 'error': repr(error)[:500]}
+        return None, {'status': 'failed', 'stage': 'resolve', 'error': repr(error)[:500],
+                      'reviewable': reviewable}
+    groups = harmonized.groups if reviewable else []
     return harmonized, {
         'status': 'ok',
+        'reviewable': reviewable,
         'rules_version': resolver.rules.version,
         'release': resolver.tree.release,
         'samples': len(harmonized.samples),
-        'groups': len(harmonized.groups),
-        'groups_digest': harmonize_indexing.groups_digest(harmonized.groups),
+        'groups': len(groups),
+        'groups_digest': harmonize_indexing.groups_digest(groups),
         'coverage': harmonized.coverage,
         'decisions': sum(len(fields) for fields in decisions.values()),
     }
@@ -837,17 +843,19 @@ def _store_harmonization(project, harmonized, record):
     """Write the project's groups and extend its seen set. Returns the manifest record.
 
     The groups are replaced even when there are none, so a project that stops
-    being harmonizable leaves none behind.
+    being reviewable leaves none behind. A private project's samples are not
+    added to the seen set: it records what review has had in front of it.
     """
     project_id = project.get('_id')
     now = datetime.datetime.utcnow()
-    groups = harmonized.groups if harmonized else []
+    reviewable = harmonize_indexing.reviewable(project)
+    groups = harmonized.groups if harmonized and reviewable else []
     try:
         harmonize_store.replace_groups(project_id, groups, now)
     except Exception as error:
         logging.exception('harmonization groups not written for %s', project_id)
         return dict(record, status='failed', stage='groups', error=repr(error)[:500])
-    if harmonized is None:
+    if harmonized is None or not reviewable:
         return record
     try:
         added = harmonize_store.record_seen(
@@ -1058,7 +1066,19 @@ def index_project(project):
         }},
         upsert=True,
     )
+    _forget_picker_counts()
     return len(rows)
+
+
+def _forget_picker_counts():
+    """Drop the cached per-type sample counts, so the picker counts this project's change.
+
+    The cache is file-based and shared by every process in the container, so a
+    management command's reindex clears it for the site too.
+    """
+    from .harmonize.query import forget_picker_counts
+
+    forget_picker_counts()
 
 
 def _claim_writer(project_id, owner):
@@ -1156,6 +1176,7 @@ def unindex_project(project_id):
     search_names_handle.delete_many({'project_id': project_id})
     harmonize_store.remove_groups(project_id)
     manifest_handle.delete_one({'project_id': project_id})
+    _forget_picker_counts()
     return removed
 
 

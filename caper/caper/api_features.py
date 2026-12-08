@@ -54,11 +54,12 @@ from .classifications import (
     ACCEPTED_CLASSIFICATION_INPUTS, CANONICAL_CLASSIFICATIONS,
     NO_AMPLICON_CANONICAL, canonical_classification,
 )
+from .harmonize import query as harmonized_query
 from .request_url import absolute_url
 from .gene_ids import ambiguous_message, not_tracked_message
 from .feature_index import (
     REFERENCE_EQUIVALENCE, feature_index_handle, gene_term_clause,
-    index_access_filter, index_is_usable, normalize_gene,
+    index_access_filter, index_is_usable, normalize_gene, sample_index_handle,
 )
 
 # A page is capped so that one request cannot ask for the corpus.  500 is not a
@@ -107,6 +108,10 @@ ACCEPTED_PARAMS = frozenset({
     'count_only',
     # DRF's own content negotiation reads this one; it is not ours to refuse.
     'format',
+    # Harmonized sample metadata (harmonize/query.py): filters on the values
+    # resolved against OncoTree and the closed vocabularies, beside the raw
+    # free-text ones above, which keep their meaning.
+    *harmonized_query.PARAMS,
 })
 
 # ``/features/facets/`` keys its tissue facet ``tissue_of_origin``, and a row
@@ -130,7 +135,7 @@ PARAM_ALIASES = {'tissue': 'tissue_of_origin', 'page_size': 'limit'}
 # ?gene_any=MYC&gene_any=EGFR counted 429 samples, EGFR's alone, where
 # ?gene_any=MYC,EGFR counts 816.
 REPEATABLE_PARAMS = frozenset({'classification', 'sample_type', 'cancer_type',
-                               'tissue_of_origin'})
+                               'tissue_of_origin', *harmonized_query.REPEATABLE})
 
 # How to ask for several values of a parameter that takes one.
 _ONE_VALUE_HINTS = {
@@ -613,7 +618,7 @@ def non_gene_clauses(*, user, classifications=(), project_id=None,
                      project_name=None, sample_type=None,
                      cancer_type=None, tissue_of_origin=None,
                      reference_build=None,
-                     oncogenes_only=False):
+                     oncogenes_only=False, harmonized=None):
     """Every filter except the gene ones, as a list of clauses.
 
     Kept separate because the sample-level gene AND needs exactly these and must
@@ -690,6 +695,9 @@ def non_gene_clauses(*, user, classifications=(), project_id=None,
                 spellings = list(values)
             clauses.append({f'metadata.{field}': {'$in': spellings}})
 
+    # Harmonized filters, already parsed: harmonize/query.py owns their
+    # meaning, so the search page reads the same clauses.
+    clauses.extend(harmonized_query.clauses(harmonized or {}))
     return clauses
 
 
@@ -884,7 +892,16 @@ def filters_from_params(params, user):
         tissue_of_origin=_values(params, 'tissue_of_origin', 'tissue'),
         reference_build=parse_reference_build(params.get('reference_build')),
         oncogenes_only=parse_bool(params.get('oncogenes_only'), 'oncogenes_only'),
+        harmonized=harmonized_filters(params),
     )
+
+
+def harmonized_filters(params):
+    """The request's harmonized filters, parsed; a value they cannot honour is a 400."""
+    try:
+        return harmonized_query.parse(lambda name: _values(params, name))
+    except harmonized_query.HarmonizedFilterError as error:
+        raise FeatureQueryError(error.message, error.code)
 
 
 def _require_usable_index():
@@ -954,7 +971,8 @@ def search_feature_samples(params, user, request=None):
     if gene_all and not same_amp:
         keys = sample_keys_for_and(gene_all, base)
         if not keys:
-            return {'count': 0, 'results': [], 'next_cursor': None}
+            return {'count': 0, 'results': [], 'next_cursor': None,
+                    'vocabulary': harmonized_query.release()}
         query = _and(base + _gene_clauses(gene_any, gene_all, same_amp)
                      + [{'sample_key': {'$in': sorted(keys)}}])
 
@@ -983,12 +1001,35 @@ def search_feature_samples(params, user, request=None):
     has_more = len(groups) > limit
     groups = groups[:limit]
 
+    records = harmonized_records([g['_id'] for g in groups])
     return {
         'count': total,
-        'results': [_sample_to_row(g, request) for g in groups],
+        'results': [dict(_sample_to_row(g, request), harmonized=records.get(g['_id']))
+                    for g in groups],
         'next_cursor': (encode_key_cursor(groups[-1]['_id'])
                         if (has_more and groups) else None),
+        'vocabulary': harmonized_query.release(),
     }
+
+
+def harmonized_records(sample_keys):
+    """``{sample_key: records}`` for a page of samples, from the sample index.
+
+    The records are the provenance of each harmonized value (source,
+    confidence, the evidence it was read from), which feature rows do not
+    carry. A sample whose project's harmonization failed has none, and is
+    absent from the result.
+    """
+    if not sample_keys:
+        return {}
+    found = {}
+    for doc in sample_index_handle.find({'sample_key': {'$in': list(sample_keys)},
+                                         'harmonized.records': {'$exists': True}},
+                                        {'sample_key': 1, 'harmonized.records': 1}):
+        if doc['sample_key'] not in found:
+            found[doc['sample_key']] = harmonized_query.public_records(
+                (doc.get('harmonized') or {}).get('records'))
+    return found
 
 
 def _sample_to_row(group, request):
@@ -1059,6 +1100,7 @@ def search_features(params, user, request=None):
             'count': total,
             'sample_count': distinct_sample_count(query),
             'reference_builds': reference_build_facet(query),
+            'vocabulary': harmonized_query.release(),
         }
 
     # Sort by _id so the cursor is a position in a stable order.  Any sort the
@@ -1077,14 +1119,16 @@ def search_features(params, user, request=None):
         'results': [row_to_dict(row, fields, request) for row in rows],
         'next_cursor': encode_cursor(rows[-1]['_id']) if (has_more and rows) else None,
         'reference_builds': reference_build_facet(query),
+        'vocabulary': harmonized_query.release(),
     }
 
 
 def _empty_response(fields, count_only):
     if count_only:
-        return {'count': 0, 'sample_count': 0, 'reference_builds': {}}
+        return {'count': 0, 'sample_count': 0, 'reference_builds': {},
+                'vocabulary': harmonized_query.release()}
     return {'count': 0, 'sample_count': 0, 'results': [], 'next_cursor': None,
-            'reference_builds': {}}
+            'reference_builds': {}, 'vocabulary': harmonized_query.release()}
 
 
 # ---------------------------------------------------------------------------
@@ -1165,5 +1209,9 @@ def feature_facets(user):
             merged[key] = (spelling, total + entry['count'])
         facets[name] = [{'value': v, 'count': c} for v, c in
                         sorted(merged.values(), key=lambda vc: -vc[1])]
+    # Harmonized values, under the names their filters take. Values here are
+    # resolved, not free text, so there is no spelling to fold.
+    facets.update(harmonized_query.facets(feature_index_handle, access))
     return {'total_rows': feature_index_handle.count_documents(access),
-            'facets': facets}
+            'facets': facets,
+            'vocabulary': harmonized_query.release()}

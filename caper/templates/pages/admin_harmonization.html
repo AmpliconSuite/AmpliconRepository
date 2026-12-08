@@ -43,11 +43,12 @@
         <h1 style="padding-top: 50px">Metadata Harmonization</h1>
         <p class="text-muted" style="max-width:80ch">
             What the deterministic stages (identifier lookup, column reads, exact names and
-            synonyms) resolved for each harmonizable project: public or public-unlisted, current
+            synonyms) resolved for each reviewable project: public or public-unlisted, current
             versions only. Read from what the feature index recorded when it last indexed each
             project; nothing is recomputed on this page. {{ samples }} samples in
             {{ projects|length }} projects; {{ not_harmonizable }} indexed projects are private
-            and not harmonized.
+            and not counted here (their samples are harmonized for their members' searches,
+            but never reviewed).
         </p>
 
         {% if failed %}
@@ -79,14 +80,15 @@
                 <tr>
                     <td><code>{{ row.field }}</code></td>
                     <td>{% if row.share is not None %}{{ row.share }}%{% else %}<span class="none">-</span>{% endif %}</td>
-                    {% for count in row.counts %}<td{% if forloop.counter == 8 %} class="absence"{% endif %}>{% if count %}{{ count }}{% else %}<span class="none">0</span>{% endif %}</td>{% endfor %}
+                    {% for count in row.counts %}<td{% if forloop.counter0 == first_absence %} class="absence"{% endif %}>{% if count %}{{ count }}{% else %}<span class="none">0</span>{% endif %}</td>{% endfor %}
                 </tr>
             {% endfor %}
             </tbody>
         </table>
         <p class="text-muted small">
             <code>synonym/high</code> is an exact OncoTree name; <code>synonym/medium</code> a curated
-            synonym. <code>missing</code>: no evidence; <code>unmappable</code>: evidence that names
+            synonym. <code>site_default</code> is an assay part no column states, given the site's
+            value (bulk WGS of genomic DNA). <code>missing</code>: no evidence; <code>unmappable</code>: evidence that names
             nothing; <code>conflicting</code>: evidence that disagrees; <code>not_applicable</code>:
             the field does not apply (survival for a cell line).
         </p>

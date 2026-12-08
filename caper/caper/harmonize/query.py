@@ -1,0 +1,756 @@
+"""Harmonized filters and facets over the search index: what a caller may ask, as Mongo clauses.
+
+Every search path that offers a harmonized filter reads it from here, so the
+API and the search page cannot answer the same filter differently. The values
+filtered on are the flat ones ``indexing.flat_values`` stores under
+``harmonized`` on every feature-index row; a row of a project that is not
+harmonized carries ``harmonized: None`` and so matches no harmonized filter,
+whatever its value would have been.
+
+Parsing refuses what it cannot honour. A value outside a closed enumeration, a
+code the pinned release lacks or a grouping that does not exist is an error
+naming the accepted values, never a clause that quietly matches nothing: an
+empty answer to a mistyped question reads as "no such samples".
+
+Several values of one filter are an OR; different filters are an AND.
+"""
+
+import logging
+
+from .normalize import fold
+from .vocab import ABSENCE_REASONS, ASSAY_PARTS, DISEASE_STATES, ROOT, SEXES, SPECIES, SPECIMEN_KINDS
+
+PREFIX = 'harmonized.'
+
+logger = logging.getLogger(__name__)
+
+# Filters with a closed set of values: parameter -> (flat field, accepted values).
+ENUM_FILTERS = {
+    'specimen_kind': ('specimen_kind', SPECIMEN_KINDS),
+    'disease_state': ('disease_state', DISEASE_STATES),
+    'sex': ('sex', SEXES),
+    **{part: (part, values) for part, values in ASSAY_PARTS.items()},
+}
+
+BOOL_FILTERS = {'pediatric': 'pediatric', 'has_os': 'has_os'}
+
+# Enum filters that also take ``not_stated``: a sample with no value for the
+# field, for whatever reason (nothing stated, unreadable, sources disagreeing).
+# It combines with values as an OR, so female + male + not_stated is every
+# harmonized sample.
+NOT_STATED = 'not_stated'
+NOT_STATED_FILTERS = ('sex',)
+
+# Several values of these are an OR. The rest take one value.
+REPEATABLE = ('oncotree', 'grouping', 'species') + tuple(ENUM_FILTERS)
+
+# The lowest confidence a sample's values may carry, as indexing ranks it: a
+# human value outranks every labelled confidence.
+CONFIDENCE_RANKS = {'low': 1, 'medium': 2, 'high': 3, 'human': 4}
+
+PARAMS = (('oncotree', 'grouping', 'species') + tuple(ENUM_FILTERS) + tuple(BOOL_FILTERS)
+          + ('age_min', 'age_max', 'min_confidence'))
+
+# What /features/facets/ reports, under the parameter name that filters on it.
+# Age and confidence are thresholds, not values, so they have no facet.
+FACET_PARAMS = (('oncotree', 'grouping', 'species') + tuple(ENUM_FILTERS) + tuple(BOOL_FILTERS))
+
+SPECIES_BY_NAME = {fold(name): taxon for taxon, name in SPECIES.items()}
+SPECIES_BY_NAME.update({'human': 9606, 'mouse': 10090})
+
+_TRUE = {'true', '1', 'yes', 'on'}
+_FALSE = {'false', '0', 'no', 'off'}
+
+
+class HarmonizedFilterError(ValueError):
+    def __init__(self, message, code='invalid_parameter'):
+        super().__init__(message)
+        self.message = message
+        self.code = code
+
+
+def _resolver():
+    from ..feature_index import harmonization_resolver
+    return harmonization_resolver()
+
+
+def release():
+    """The vocabulary a response's harmonized values are drawn from, for a caller to cite."""
+    from .vocab import RELEASE, vocab_version
+    return {'oncotree': RELEASE, 'vocab_version': vocab_version()}
+
+
+def split(values):
+    """Values of one parameter, from repeats and from commas within each.
+
+    No accepted value contains a comma: codes, enumeration values, grouping
+    names and taxon ids are all comma-free.
+    """
+    found = []
+    for value in values or ():
+        found.extend(part.strip() for part in str(value).split(','))
+    return [value for value in found if value]
+
+
+def oncotree_codes(values):
+    """The release's codes for *values*, matched case-insensitively."""
+    tree = _resolver().tree
+    codes, unknown = [], []
+    for value in values:
+        code = tree.by_code.get(fold(value))
+        if code is None or code == ROOT:
+            unknown.append(value)
+        elif code not in codes:
+            codes.append(code)
+    if unknown:
+        raise HarmonizedFilterError(
+            f"'oncotree' takes OncoTree codes of {tree.release} (LUNG, LUAD, GB, ...); "
+            f"not codes there: {', '.join(repr(v) for v in unknown)}. "
+            "/api/v1/features/facets/ lists the codes that occur.")
+    return codes
+
+
+def grouping_names(values):
+    known = {fold(g['name']): g['name'] for g in _resolver().rules.groupings}
+    names, unknown = [], []
+    for value in values:
+        name = known.get(fold(value))
+        if name is None:
+            unknown.append(value)
+        elif name not in names:
+            names.append(name)
+    if unknown:
+        raise HarmonizedFilterError(
+            f"'grouping' takes one of {', '.join(sorted(known.values()))}; "
+            f"got {', '.join(repr(v) for v in unknown)}.")
+    return names
+
+
+def species_ids(values):
+    taxa, unknown = [], []
+    for value in values:
+        taxon = int(value) if value.isdigit() else SPECIES_BY_NAME.get(fold(value))
+        if taxon not in SPECIES:
+            unknown.append(value)
+        elif taxon not in taxa:
+            taxa.append(taxon)
+    if unknown:
+        accepted = ', '.join(f'{taxon} ({name})' for taxon, name in SPECIES.items())
+        raise HarmonizedFilterError(
+            f"'species' takes an NCBI Taxonomy id or name: {accepted}; "
+            f"got {', '.join(repr(v) for v in unknown)}.")
+    return taxa
+
+
+def enum_values(name, values):
+    accepted = ENUM_FILTERS[name][1] + ((NOT_STATED,) if name in NOT_STATED_FILTERS else ())
+    folded = [str(value).strip().lower() for value in values]
+    unknown = [value for value, f in zip(values, folded) if f not in accepted]
+    if unknown:
+        raise HarmonizedFilterError(
+            f"'{name}' takes one of {', '.join(accepted)}; got {', '.join(repr(v) for v in unknown)}.")
+    return list(dict.fromkeys(folded))
+
+
+def parse_bool(value, name):
+    text = str(value).strip().lower()
+    if text in _TRUE:
+        return True
+    if text in _FALSE:
+        return False
+    raise HarmonizedFilterError(f"'{name}' takes true or false; got {value!r}.")
+
+
+def parse_age(value, name):
+    try:
+        years = float(value)
+    except (TypeError, ValueError):
+        years = None
+    if years is None or years != years or years < 0:
+        raise HarmonizedFilterError(f"'{name}' takes a number of years, 0 or more; got {value!r}.")
+    return years
+
+
+def parse(get_values):
+    """The harmonized filters in a request, parsed and checked.
+
+    *get_values(name)* returns the list of values given for a parameter, empty
+    when it is absent. Returns ``{param: parsed}`` for the filters present.
+    """
+    parsed = {}
+    for name in PARAMS:
+        raw = [v for v in get_values(name) if str(v).strip() != '']
+        if not raw:
+            continue
+        if name not in REPEATABLE and len(set(str(v).strip() for v in raw)) > 1:
+            raise HarmonizedFilterError(f"'{name}' takes one value; got {len(raw)}.")
+        values = split(raw) if name in REPEATABLE else [str(raw[0]).strip()]
+        if name == 'oncotree':
+            parsed[name] = oncotree_codes(values)
+        elif name == 'grouping':
+            parsed[name] = grouping_names(values)
+        elif name == 'species':
+            parsed[name] = species_ids(values)
+        elif name in ENUM_FILTERS:
+            parsed[name] = enum_values(name, values)
+        elif name in BOOL_FILTERS:
+            parsed[name] = parse_bool(values[0], name)
+        elif name in ('age_min', 'age_max'):
+            parsed[name] = parse_age(values[0], name)
+        elif name == 'min_confidence':
+            rank = CONFIDENCE_RANKS.get(values[0].lower())
+            if rank is None:
+                raise HarmonizedFilterError(
+                    f"'min_confidence' takes one of {', '.join(CONFIDENCE_RANKS)}; got {values[0]!r}.")
+            parsed[name] = values[0].lower()
+    if 'age_min' in parsed and 'age_max' in parsed and parsed['age_min'] > parsed['age_max']:
+        raise HarmonizedFilterError(
+            f"'age_min' ({parsed['age_min']:g}) is above 'age_max' ({parsed['age_max']:g}).")
+    return parsed
+
+
+def clauses(parsed):
+    """Mongo clauses over index rows, one per filter, to be ANDed.
+
+    ``oncotree`` matches a node and everything under it: a row's
+    ``cancer_type_path`` holds every code from its level-1 tissue down to its
+    own code. ``min_confidence`` reads the sample's lowest confidence over all
+    its harmonized fields, so it keeps only samples none of whose values is
+    below it; a sample with no harmonized value at all has no rank and is not
+    kept.
+    """
+    found = []
+    if 'oncotree' in parsed:
+        found.append({PREFIX + 'cancer_type_path': {'$in': parsed['oncotree']}})
+    if 'grouping' in parsed:
+        found.append({PREFIX + 'groupings': {'$in': parsed['grouping']}})
+    if 'species' in parsed:
+        found.append({PREFIX + 'species': {'$in': parsed['species']}})
+    for name, (field, _) in ENUM_FILTERS.items():
+        if name not in parsed:
+            continue
+        stated = [value for value in parsed[name] if value != NOT_STATED]
+        either = [{PREFIX + field: {'$in': stated}}] if stated else []
+        if NOT_STATED in parsed[name]:
+            # ``absent`` rather than a null value: a row with no harmonized
+            # values at all has no sex either, but it was never harmonized.
+            either.append({PREFIX + 'absent': {'$in': [f'{field}:{reason}' for reason in ABSENCE_REASONS]}})
+        found.append(either[0] if len(either) == 1 else {'$or': either})
+    for name, field in BOOL_FILTERS.items():
+        if name in parsed:
+            found.append({PREFIX + field: parsed[name]})
+    age = {}
+    if 'age_min' in parsed:
+        age['$gte'] = parsed['age_min']
+    if 'age_max' in parsed:
+        age['$lte'] = parsed['age_max']
+    if age:
+        found.append({PREFIX + 'age_years': age})
+    if 'min_confidence' in parsed:
+        found.append({PREFIX + 'min_confidence_rank': {'$gte': CONFIDENCE_RANKS[parsed['min_confidence']]}})
+    return found
+
+
+# Facets are counted in one pass: rows grouped by the combination of the values
+# faceted on, not a pass per facet. Measured on prod read-only 2026-12-05: 927
+# combinations over 39,067 public rows, 0.76 s.
+_FACET_FIELDS = {
+    'oncotree': 'cancer_type_path',
+    'grouping': 'groupings',
+    'species': 'species',
+    **{name: field for name, (field, _) in ENUM_FILTERS.items()},
+    **BOOL_FILTERS,
+}
+
+
+def facets(collection, match):
+    """``{param: [{'value', 'count', ['label']}, ...]}``: rows per value, commonest first.
+
+    Counted so that filtering on an entry returns its count: ``oncotree``
+    counts a node with everything under it, as the filter matches it.
+    Rows without harmonized values are in no entry.
+    """
+    pipeline = [
+        {'$match': {'$and': [match, {'harmonized': {'$ne': None}}]}},
+        {'$group': {'_id': {name: f'${PREFIX}{field}' for name, field in _FACET_FIELDS.items()},
+                    'count': {'$sum': 1}}},
+    ]
+    counts = {name: {} for name in FACET_PARAMS}
+    for combo in collection.aggregate(pipeline):
+        values = combo['_id']
+        for name in FACET_PARAMS:
+            value = values.get(name)
+            items = value if isinstance(value, list) else [value]
+            for item in dict.fromkeys(items):
+                if item is None and name in NOT_STATED_FILTERS:
+                    item = NOT_STATED
+                if item is None or item == '':
+                    continue
+                counts[name][item] = counts[name].get(item, 0) + combo['count']
+    tree = _resolver().tree
+    result = {}
+    for name in FACET_PARAMS:
+        entries = []
+        for value, count in sorted(counts[name].items(), key=lambda vc: (-vc[1], str(vc[0]))):
+            entry = {'value': value, 'count': count}
+            if name == 'oncotree' and value in tree.nodes:
+                entry['label'] = tree.nodes[value]['name']
+            elif name == 'species':
+                entry['label'] = SPECIES.get(value)
+            entries.append(entry)
+        result[name] = entries
+    return result
+
+
+def public_records(records):
+    """A sample's harmonized records as the API reports them: who decided is left out.
+
+    That a person decided, on what basis and when, is part of the value's
+    provenance and is reported; which person is not public.
+    """
+    if not records:
+        return None
+    reported = {}
+    for field, record in records.items():
+        out = {key: value for key, value in record.items() if key not in ('decision', 'decision_error')}
+        decision = record.get('decision')
+        if decision:
+            out['decided_at'] = decision.get('decided_at')
+            out['basis'] = decision.get('basis')
+            out['note'] = decision.get('note')
+        reported[field] = _finite(out)
+    return reported
+
+
+def _finite(value):
+    """*value* with NaN and infinities as None: the API's JSON renderer refuses them.
+
+    Evidence holds raw sheet values, and a sheet read through pandas can hold
+    NaN. None was found in prod's 20,495 sample documents with records
+    (read-only, 2026-12-05); this keeps a future one from turning a sample
+    response into a 500.
+    """
+    if isinstance(value, float) and (value != value or value in (float('inf'), float('-inf'))):
+        return None
+    if isinstance(value, dict):
+        return {key: _finite(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_finite(item) for item in value]
+    return value
+
+
+# ── The search page ──────────────────────────────────────────────────────────
+#
+# The page offers the filters above under the same parameter names, so a search
+# there and an API call with the same parameters ask one question. What follows
+# is only what the page adds: words for the values, the cancer-type picker, and
+# what the results page says it searched for.
+
+
+class HarmonizedSearchUnavailable(Exception):
+    """A search asked for a harmonized filter that only the feature index can answer, and it cannot now."""
+
+    message = ("The standardized filters are answered from the search index, which is not "
+               "available right now. Try again in a few minutes, or search without them.")
+
+
+FIELD_LABELS = {
+    'oncotree': 'Cancer type',
+    'grouping': 'Cancer type',
+    'species': 'Species',
+    'specimen_kind': 'Sample type',
+    'disease_state': 'Disease state',
+    'sex': 'Sex',
+    'assay_strategy': 'Sequencing strategy',
+    'assay_analyte': 'Analyte',
+    'assay_resolution': 'Resolution',
+    'assay_read_type': 'Read type',
+    'pediatric': 'Age group',
+    'has_os': 'Survival data',
+    'age_min': 'Age at least',
+    'age_max': 'Age at most',
+    'min_confidence': 'Confidence',
+}
+
+# Words for enumeration values whose spelling is not already readable. Display
+# only: a value missing here is shown as itself, with underscores as spaces.
+_VALUE_WORDS = {
+    'pdx': 'PDX', 'wgs': 'WGS', 'wes': 'WES', 'targeted_panel': 'Targeted panel',
+    'not_stated': 'Not stated',
+    'genomic_dna': 'Genomic DNA', 'cell_free_dna': 'Cell-free DNA',
+    'non_malignant': 'Non-malignant', 'second_malignancy': 'Second malignancy', 'recurrent': 'Recurrent or progressive', 'patient_derived_other': 'Other patient-derived',
+}
+
+# What the page offers for confidence. ``human`` is left to the API: it is the
+# sample's lowest rank over every field, so it keeps almost nothing.
+PAGE_CONFIDENCES = (('medium', 'Medium or high (leave out low)'),
+                    ('high', 'High only'))
+
+# The assay values the page offers. Nearly every sample is bulk WGS
+# (``vocab.SITE_ASSAY``), so strategy and resolution are left off; read type
+# and analyte tell samples apart. Cell-free DNA is offered to everyone, though
+# a visitor may be able to search no sample that has it: an empty result costs
+# nothing, and finding out who can see one would cost a query on every load.
+# The filters and the API still take every value in ``ASSAY_PARTS``; a part
+# with nothing offered here is left off the page unless the search was made
+# with it, and a value a search was made with is always shown.
+PAGE_ASSAY = {
+    'assay_analyte': ('genomic_dna', 'cell_free_dna'),
+    'assay_read_type': ('short_read', 'long_read'),
+}
+
+_BOOL_WORDS = {
+    'pediatric': {True: 'Under 18', False: '18 or older'},
+    'has_os': {True: 'Has overall survival', False: 'No overall survival'},
+}
+
+
+def value_label(value):
+    text = _VALUE_WORDS.get(value)
+    return text if text else str(value).replace('_', ' ').capitalize()
+
+
+def node_text(code):
+    """``Lung (LUNG)``: a node as the page names it."""
+    node = _resolver().tree.nodes.get(code)
+    return f"{node['name']} ({code})" if node else code
+
+
+def table_cells(flat):
+    """``(sample type, cancer type, tissue)`` in words for a results-table row, None where unknown.
+
+    From a row's flat harmonized values; all None for a row without them (a
+    failed harmonization, or the scan path), which the table then shows as the
+    uploader wrote it.
+    """
+    if not flat:
+        return None, None, None
+    tree = _resolver().tree
+    kind, code, tissue = flat.get('specimen_kind'), flat.get('cancer_type'), flat.get('tissue')
+    return (value_label(kind) if kind else None,
+            node_text(code) if code else None,
+            tree.nodes[tissue]['name'] if tissue in tree.nodes else tissue)
+
+
+def _grouping(name):
+    return next((g for g in _resolver().rules.groupings if g['name'] == name), None)
+
+
+def grouping_text(name):
+    grouping = _grouping(name)
+    return f"{grouping.get('label') or name} ({name})" if grouping else name
+
+
+def chips(parsed):
+    """The cancer types chosen, as the picker shows them: ``[{'param', 'value', 'text'}]``."""
+    found = [{'param': 'oncotree', 'value': code, 'text': node_text(code)}
+             for code in parsed.get('oncotree', ())]
+    found += [{'param': 'grouping', 'value': name, 'text': grouping_text(name)}
+              for name in parsed.get('grouping', ())]
+    return found
+
+
+def form_fields(parsed):
+    """The page's select boxes, each with its options and the one chosen.
+
+    Built from the enumerations, so the page cannot offer a value the filter
+    refuses or miss one it accepts. A select takes one value on the page; the
+    API takes several. Sex is checkboxes, ticked in any combination.
+    """
+    def select(name, options):
+        chosen = parsed.get(name)
+        chosen = chosen[0] if isinstance(chosen, list) and chosen else chosen
+        return {'name': name, 'label': FIELD_LABELS[name],
+                'options': [{'value': value if not isinstance(value, bool) else str(value).lower(),
+                             'label': label, 'selected': value == chosen}
+                            for value, label in options]}
+
+    fields = [select(name, [(v, value_label(v)) for v in ENUM_FILTERS[name][1]])
+              for name in ('specimen_kind', 'disease_state')]
+    ticked = parsed.get('sex') or []
+    sex = {'name': 'sex', 'label': FIELD_LABELS['sex'],
+           'options': [{'value': v, 'label': value_label(v), 'checked': v in ticked}
+                       for v in SEXES + (NOT_STATED,)]}
+    fields.append(select('species', [(taxon, name) for taxon, name in SPECIES.items()]))
+    fields.append(select('pediatric', [(True, _BOOL_WORDS['pediatric'][True]),
+                                       (False, _BOOL_WORDS['pediatric'][False])]))
+    assay = []
+    for part, values in ASSAY_PARTS.items():
+        chosen = parsed.get(part) or []
+        shown = [v for v in values if v in PAGE_ASSAY.get(part, ()) or v in chosen]
+        if shown:
+            assay.append(select(part, [(v, value_label(v)) for v in shown]))
+    return {
+        'fields': fields,
+        'sex': sex,
+        'assay': assay,
+        'confidence': select('min_confidence', PAGE_CONFIDENCES),
+        'has_os': parsed.get('has_os') is True,
+        'age_min': _age_text(parsed.get('age_min')),
+        'age_max': _age_text(parsed.get('age_max')),
+        'chips': chips(parsed),
+        'active': bool(parsed),
+    }
+
+
+def _age_text(years):
+    return '' if years is None else f'{years:g}'
+
+
+TYPES_SAID = 5
+
+
+def describe(parsed):
+    """What a search filtered on, in words: ``[{'label', 'text'}]`` in the form's order."""
+    lines = []
+    types = [node_text(code) for code in parsed.get('oncotree', ())]
+    types += [grouping_text(name) for name in parsed.get('grouping', ())]
+    if types:
+        # All of them are said, the ones past the first few in a list the
+        # page folds away: a search for every sarcoma names 86 types.
+        shown, more = types[:TYPES_SAID], types[TYPES_SAID:]
+        text = ' or '.join(shown) + (f', or one of {len(more)} more' if more else '')
+        if parsed.get('oncotree'):
+            text += (', with every type under it' if len(parsed['oncotree']) == 1
+                     else ', each with every type under it')
+        lines.append({'label': 'Cancer type', 'text': text, 'more': more})
+    for name in ('specimen_kind', 'disease_state', 'sex'):
+        if name in parsed:
+            lines.append({'label': FIELD_LABELS[name],
+                          'text': ' or '.join(value_label(v) for v in parsed[name])})
+    if 'species' in parsed:
+        lines.append({'label': 'Species', 'text': ' or '.join(SPECIES[t] for t in parsed['species'])})
+    if 'age_min' in parsed or 'age_max' in parsed:
+        low, high = parsed.get('age_min'), parsed.get('age_max')
+        text = (f'{low:g} to {high:g} years' if low is not None and high is not None
+                else f'{low:g} years or older' if low is not None else f'{high:g} years or younger')
+        lines.append({'label': 'Age', 'text': text})
+    for name in BOOL_FILTERS:
+        if name in parsed:
+            lines.append({'label': FIELD_LABELS[name], 'text': _BOOL_WORDS[name][parsed[name]]})
+    for part in ASSAY_PARTS:
+        if part in parsed:
+            lines.append({'label': FIELD_LABELS[part],
+                          'text': ' or '.join(value_label(v) for v in parsed[part])})
+    if 'min_confidence' in parsed:
+        words = dict(PAGE_CONFIDENCES).get(parsed['min_confidence'],
+                                           f"Every value at least {parsed['min_confidence']}")
+        lines.append({'label': 'Confidence', 'text': words})
+    return lines
+
+
+# Typed text is matched as a prefix from this many characters, and inside
+# names from SUBSTRING_FROM; below that only an exact code or name is offered.
+SUGGEST_PREFIX_FROM = 2
+SUBSTRING_FROM = 4
+
+# How an entry matched, best first. EXACT and READ are what typed text
+# resolves to when it is not picked from the list (resolve_typed).
+EXACT, READ, CODE_PREFIX, NAME_PREFIX, SYNONYM_PREFIX, INSIDE = range(6)
+
+
+def _word_prefix(folded_text, folded):
+    return folded_text.startswith(folded) or f' {folded}' in f' {folded_text}'
+
+
+def _read_as_sheet_text(text):
+    """What the harmonizer makes of *text* as a cancer-type cell: ``[(code, legacy label)]``."""
+    return [(candidate.value, candidate.legacy_label)
+            for candidate in _resolver().read_cancer_text(text) if candidate.value]
+
+
+# Samples per cancer type, for the picker: counted once and kept, since the
+# picker asks on every keystroke. Measured on prod read-only 2026-12-05: one
+# pass over the 19,901 public samples takes about 1 s. A count that lags an
+# upload by up to this long only orders the list; it filters nothing.
+PICKER_COUNTS_TTL = 3600
+_PICKER_COUNTS_KEY = 'harmonize:picker-counts:v1'
+
+
+def picker_counts():
+    """``{'oncotree': {code: samples}, 'grouping': {name: samples}}`` over public samples.
+
+    A node counts every sample under it, as filtering on it returns them.
+    Public samples only, for everyone: one cache entry serves every visitor,
+    so it cannot hold a count that a member's private project adds. Empty when
+    the index cannot be read, so the picker still answers, without counts.
+    Indexing a project drops the cached counts (``forget_picker_counts``).
+    """
+    from django.core.cache import cache
+
+    cached = cache.get(_PICKER_COUNTS_KEY)
+    if cached is not None:
+        return cached
+    from ..feature_index import feature_index_handle, index_access_filter
+    pipeline = [
+        {'$match': {'$and': [index_access_filter(None), {'harmonized': {'$ne': None}}]}},
+        {'$group': {'_id': '$sample_key',
+                    'path': {'$first': f'${PREFIX}cancer_type_path'},
+                    'groupings': {'$first': f'${PREFIX}groupings'}}},
+        {'$group': {'_id': {'path': '$path', 'groupings': '$groupings'}, 'samples': {'$sum': 1}}},
+    ]
+    counts = {'oncotree': {}, 'grouping': {}}
+    try:
+        combos = list(feature_index_handle.aggregate(pipeline, allowDiskUse=True))
+    except Exception:
+        logger.exception('Cancer-type picker counts could not be read')
+        return counts
+    for combo in combos:
+        for param, key in (('oncotree', 'path'), ('grouping', 'groupings')):
+            for value in dict.fromkeys(combo['_id'].get(key) or ()):
+                counts[param][value] = counts[param].get(value, 0) + combo['samples']
+    cache.set(_PICKER_COUNTS_KEY, counts, PICKER_COUNTS_TTL)
+    return counts
+
+
+def forget_picker_counts():
+    """Drop the cached counts; the next picker request recounts. Never raises.
+
+    The indexer calls this after it writes or removes a project's rows, so a
+    new upload's types are counted at once rather than within the hour.
+    """
+    from django.core.cache import cache
+
+    try:
+        cache.delete(_PICKER_COUNTS_KEY)
+    except Exception:
+        logger.exception('Cancer-type picker counts could not be dropped')
+
+
+def suggest_cancer_types(text, counts=None):
+    """Picker entries for *text*: every match, best first.
+
+    Matched against codes, names, the rule set's synonyms and legacy labels,
+    and the search groupings. What the text names exactly comes first: a code
+    or name, or text the harmonizer itself would read as a type (``lung
+    adenocarcinoma``, ``GBM``). Every other match follows by how many samples
+    it holds, so typing "sarcoma" lists Osteosarcoma before Mast Cell Sarcoma
+    although only the second has the word at the start. Nothing is left out:
+    a type with no samples is listed last, not dropped.
+
+    *counts* is ``picker_counts()`` unless given.
+    """
+    if counts is None:
+        counts = picker_counts()
+    resolver = _resolver()
+    tree, rules = resolver.tree, resolver.rules
+    folded = fold(text or '')
+    if not folded:
+        return []
+    best = {}
+
+    def offer(kind, value, rank, matched=None):
+        key = (kind, value)
+        if key not in best or rank < best[key][0]:
+            best[key] = (rank, matched)
+
+    legacy_groupings = {}
+    for grouping in rules.groupings:
+        for label in grouping.get('legacy_labels') or ():
+            legacy_groupings[label] = grouping['name']
+        for name in (grouping['name'], grouping.get('label') or ''):
+            fname = fold(name)
+            if fname == folded:
+                offer('grouping', grouping['name'], EXACT)
+            elif len(folded) >= SUGGEST_PREFIX_FROM and _word_prefix(fname, folded):
+                offer('grouping', grouping['name'], NAME_PREFIX)
+
+    code = tree.by_code.get(folded)
+    if code and code != ROOT:
+        offer('oncotree', code, EXACT)
+    code = tree.by_name.get(folded)
+    if code and code != ROOT:
+        offer('oncotree', code, EXACT)
+    for code, legacy in _read_as_sheet_text(text):
+        if legacy in legacy_groupings:
+            offer('grouping', legacy_groupings[legacy], READ, text.strip())
+        else:
+            offer('oncotree', code, READ, text.strip())
+
+    if len(folded) >= SUGGEST_PREFIX_FROM:
+        for code, node in tree.nodes.items():
+            if code == ROOT:
+                continue
+            fname = fold(node['name'])
+            if fold(code).startswith(folded):
+                offer('oncotree', code, CODE_PREFIX)
+            if _word_prefix(fname, folded):
+                offer('oncotree', code, NAME_PREFIX)
+            elif len(folded) >= SUBSTRING_FROM and folded in fname:
+                offer('oncotree', code, INSIDE)
+        synonyms = dict(rules.synonyms.get('cancer_type', {}))
+        synonyms.update(rules.crosswalk.get('label', {}))
+        for key, entry in synonyms.items():
+            if entry is None or not _word_prefix(key, folded):
+                continue
+            target = entry['code'] if isinstance(entry, dict) else entry
+            legacy = entry.get('legacy_label') if isinstance(entry, dict) else None
+            if legacy in legacy_groupings:
+                offer('grouping', legacy_groupings[legacy], SYNONYM_PREFIX, key)
+            elif target in tree.nodes:
+                offer('oncotree', target, SYNONYM_PREFIX, key)
+
+    # Exact first; then by samples; then, among equal counts (the types with
+    # none, above all), how the text matched, names that start with it, and
+    # shorter names, which are the broader types.
+    def order(item):
+        (kind, value), (rank, _matched) = item
+        held = counts.get(kind, {}).get(value, 0)
+        if kind == 'grouping':
+            return (rank > READ, -held, rank, False, 0, 0, value)
+        node = tree.nodes[value]
+        name = fold(node['name'])
+        return (rank > READ, -held, rank, not name.startswith(folded), len(name), node['level'], value)
+
+    counted = bool(counts.get('oncotree'))
+    return [_entry(kind, value, rank, matched,
+                   counts.get(kind, {}).get(value, 0) if counted else None)
+            for (kind, value), (rank, matched) in sorted(best.items(), key=order)]
+
+
+def _entry(kind, value, rank, matched, count=None):
+    """One picker entry; *count* is its samples, None when they could not be counted."""
+    tree = _resolver().tree
+    if kind == 'grouping':
+        grouping = _grouping(value)
+        return {'param': 'grouping', 'value': value, 'name': grouping.get('label') or value,
+                'text': grouping_text(value), 'exact': rank <= READ,
+                'detail': _group_detail(grouping),
+                'matched': matched, 'count': count}
+    node = tree.nodes[value]
+    above = [tree.nodes[c]['name'] for c in tree.path(value)[:-1]]
+    return {'param': 'oncotree', 'value': value, 'name': node['name'], 'text': node_text(value),
+            'exact': rank <= READ, 'detail': ' › '.join(above) if above else 'Tissue',
+            'matched': matched if matched and fold(matched) != fold(node['name']) else None,
+            'count': count}
+
+
+def _group_detail(grouping, shown=3):
+    names = [node_text(code) for code in grouping.get('subtrees') or ()]
+    more = f' and {len(names) - shown} more' if len(names) > shown else ''
+    return 'Group: ' + ', '.join(names[:shown]) + more
+
+
+def resolve_typed(text):
+    """Text typed in the picker and not picked from its list: ``(entry, candidates)``.
+
+    *entry* is set when the text names one cancer type exactly, as a code, a
+    name, or text the harmonizer reads as one; or names a grouping and types
+    under it. Otherwise *entry* is None and *candidates* are what the visitor
+    can choose from: the search is not run on a guess.
+    """
+    entries = suggest_cancer_types(text)
+    exact = [e for e in entries if e['exact']]
+    groupings = [e for e in exact if e['param'] == 'grouping']
+    if len(groupings) == 1:
+        grouping = _grouping(groupings[0]['value'])
+        tree = _resolver().tree
+        inside = all(e['param'] == 'grouping' or any(
+            tree.is_ancestor_or_self(top, e['value']) for top in grouping.get('subtrees') or ())
+            for e in exact)
+        if inside:
+            return groupings[0], entries
+    codes = {e['value'] for e in exact}
+    if len(codes) == 1:
+        return exact[0], entries
+    return None, entries

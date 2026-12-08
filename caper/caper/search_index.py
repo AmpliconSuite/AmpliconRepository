@@ -27,6 +27,11 @@ match. Reproducing that against a document store means reproducing the
 accident, and approximating it means returning different samples. The old path
 still serves those, and says so.
 
+The reverse also holds: harmonized filters (cancer type by OncoTree node, sex,
+age...) are served here only. Their values are on the index rows and nowhere a
+project document can be searched, so ``perform_search`` refuses a harmonized
+search the index cannot serve instead of answering it without the filters.
+
 ## Names are resolved against a smaller collection first
 
 DocumentDB will not use an index for a regex, anchored or not -- ``/^MY/`` was
@@ -246,7 +251,7 @@ def _metadata_query(field_paths, pattern):
 def build_index_query(genequery=None, project_name=None, classquery=None,
                       metadata_sample_name=None, metadata_sample_type=None,
                       metadata_cancer_type=None, metadata_tissue_origin=None,
-                      access=None):
+                      access=None, harmonized=None):
     """The whole search as one query, or None when nothing can match.
 
     None is returned rather than a query that matches nothing, because a name
@@ -295,6 +300,12 @@ def build_index_query(genequery=None, project_name=None, classquery=None,
         if clause:
             clauses.append(clause)
 
+    if harmonized:
+        # Parsed by harmonize.query, which the API reads too: the same
+        # parameters ask the same question on both.
+        from .harmonize.query import clauses as harmonized_clauses
+        clauses.extend(harmonized_clauses(harmonized))
+
     if not clauses:
         return {}
     if len(clauses) == 1:
@@ -314,14 +325,33 @@ def build_index_query(genequery=None, project_name=None, classquery=None,
 RESULT_ROW_KEYS = (
     'Sample_name', 'Feature_ID', 'Classification', 'All_genes', 'Oncogenes',
     'Sample_type', 'Cancer_type', 'Tissue_of_origin',
+    'Sample_type_std', 'Cancer_type_std', 'Tissue_std',
     'project_name', 'project_linkid', 'project_url',
 )
 
 
-def _result_row(row, project_url):
-    """One index row in the shape ``get_samples_from_features`` returns."""
+def _result_row(row, project_url, cells=None):
+    """One index row in the shape ``get_samples_from_features`` returns.
+
+    Plus the sample's standardized sample type, cancer type and tissue in words
+    (``*_std``), which the table shows in place of the uploader's text when
+    there are any. Kept apart from the uploader's keys, which the scan path
+    returns too. *cells* memoizes them per sample: a sample has one set, over
+    however many rows.
+    """
     metadata = row.get('metadata') or {}
+    key = row.get('sample_key')
+    if cells is None or key not in cells:
+        from .harmonize.query import table_cells
+        found = table_cells(row.get('harmonized'))
+        if cells is None:
+            cells = {}
+        cells[key] = found
+    sample_type_std, cancer_type_std, tissue_std = cells[key]
     return {
+        'Sample_type_std': sample_type_std,
+        'Cancer_type_std': cancer_type_std,
+        'Tissue_std': tissue_std,
         'Sample_name': row.get('sample_name'),
         'Feature_ID': row.get('feature_id'),
         'Classification': row.get('classification'),
@@ -396,7 +426,7 @@ def search_from_index(genequery=None, project_name=None, classquery=None,
                       metadata_sample_name=None, metadata_sample_type=None,
                       metadata_cancer_type=None, metadata_tissue_origin=None,
                       extra_metadata=None, include_no_amp=True, no_filter=False,
-                      user=None, gene_same_sample=False):
+                      user=None, gene_same_sample=False, harmonized=None):
     """``perform_search``, served from the feature index.
 
     Returns the same four keys with the same contents. The public/private split
@@ -425,7 +455,7 @@ def search_from_index(genequery=None, project_name=None, classquery=None,
             metadata_sample_type=metadata_sample_type,
             metadata_cancer_type=metadata_cancer_type,
             metadata_tissue_origin=metadata_tissue_origin,
-            access=access)
+            access=access, harmonized=harmonized)
         if query is not None and filters:
             query = {'$and': [query, filters]} if query else filters
         return query
@@ -457,11 +487,12 @@ def search_from_index(genequery=None, project_name=None, classquery=None,
             urls[project_id] = reverse('project_page',
                                        kwargs={'project_name': str(project_id)})
 
+    cells = {}
     return {
         'public_projects': _projects_for(public_rows, user_is_member_view=False),
         'private_projects': _projects_for(private_rows, user_is_member_view=True),
-        'public_sample_data': [_result_row(row, urls.get(row.get('project_id')))
+        'public_sample_data': [_result_row(row, urls.get(row.get('project_id')), cells)
                                for row in public_rows],
-        'private_sample_data': [_result_row(row, urls.get(row.get('project_id')))
+        'private_sample_data': [_result_row(row, urls.get(row.get('project_id')), cells)
                                 for row in private_rows],
     }

@@ -43,7 +43,10 @@
       "DOID:769": "NBL"
     },
     "ncit": {
-      "C3058": {"code": "ADIFG", "legacy_label": "GBM", "_why": "NCIt 'Glioblastoma' is the pre-2021 diagnosis, IDH status not stated. OncoTree attaches it to GB (IDH-wildtype) and, from oncotree_2026_11_20, to GIDH (IDH-mutant glioma) as well."}
+      "C3058": {"code": "ADIFG", "legacy_label": "GBM", "_why": "NCIt 'Glioblastoma' is the pre-2021 diagnosis, IDH status not stated. OncoTree attaches it to GB (IDH-wildtype) and, from oncotree_2026_11_20, to GIDH (IDH-mutant glioma) as well."},
+      "C45662": {"code": "PLMESO", "_why": "Pleural epithelioid mesothelioma: under NCIt C9351 (Pleural Mesothelial Neoplasm), OncoTree's PLMESO, by way of C222813. Cellosaurus gives it for DepMap's pleural mesothelioma lines."},
+      "C45663": {"code": "PLMESO", "_why": "Pleural sarcomatoid mesothelioma: under NCIt C9351, as C45662."},
+      "C45665": {"code": "PLMESO", "_why": "Pleural biphasic mesothelioma: under NCIt C9351, as C45662."}
     },
     "label": {
       "Glioblastoma": {"code": "ADIFG", "legacy_label": "GBM"},
@@ -63,11 +66,20 @@
     "GBM": {"from": "ADIFG", "idh_wildtype": "GB", "idh_mutant": "ASTR"}
   },
 
+  "by_site": {
+    "cancer_type": {
+      "_why": "Urothelial carcinoma is one label for several OncoTree nodes below the Bladder/Urinary Tract tissue, told apart only by the primary site. CUGA (Lv et al., Cancer Discov 2025) writes it in tumor_site: 605 of its 1,402 samples say Pelvis or Ureter, which are upper-tract tumours; HMF writes it in primary_sublocation (Pyelum is the renal pelvis). Measured on prod's public corpus, 2026-12-05 snapshot. 'Pelvis' qualifies only a urothelial label, where it can only mean the renal pelvis.",
+      "Urothelial carcinoma": {"Bladder": "BLCA", "Urinary bladder": "BLCA", "Pelvis": "UTUC", "Renal pelvis": "UTUC", "Pyelum": "UTUC", "Ureter": "UTUC", "Upper urinary tract": "UTUC", "Urethra": "UCU", "Urachus": "URCA"},
+      "Urothelial carcinoma, other": {"Bladder": "BLCA", "Urinary bladder": "BLCA", "Pelvis": "UTUC", "Renal pelvis": "UTUC", "Pyelum": "UTUC", "Ureter": "UTUC", "Upper urinary tract": "UTUC", "Urethra": "UCU", "Urachus": "URCA"}
+    }
+  },
+
   "by_tissue": {
     "cancer_type": {
-      "_why": "OncoTree has pleural, peritoneal and testicular mesothelioma and no node above them below the root, so the label alone names no node. The tissue must come from the sample's own primary-site columns (HMF primary_sublocation, a DepMap lineage), never from where a metastasis was biopsied.",
-      "Mesothelioma": {"PLEURA": "PLMESO", "PERITONEUM": "PEMESO", "TESTIS": "TMESO"},
-      "Malignant mesothelioma": {"PLEURA": "PLMESO", "PERITONEUM": "PEMESO", "TESTIS": "TMESO"},
+      "_why": "OncoTree has pleural, peritoneal and testicular mesothelioma and no node above them below the root. The tissue must come from the sample's own primary-site columns (HMF primary_sublocation, a DepMap lineage), never from where a metastasis was biopsied; with none stated the sample is AR:MESO, mesothelioma with the site not stated, so it is still found by cancer type (Jens, 2026-12-05). HMF writes 'Mesothelium' as the primary location of its mesotheliomas.",
+      "Mesothelioma": {"PLEURA": "PLMESO", "PERITONEUM": "PEMESO", "TESTIS": "TMESO", "otherwise": "AR:MESO"},
+      "Malignant mesothelioma": {"PLEURA": "PLMESO", "PERITONEUM": "PEMESO", "TESTIS": "TMESO", "otherwise": "AR:MESO"},
+      "Mesothelium": {"PLEURA": "PLMESO", "PERITONEUM": "PEMESO", "TESTIS": "TMESO", "otherwise": "AR:MESO"},
       "Uterus": {"CERVIX": "CERVIX", "otherwise": "UTERUS", "_why": "HMF files cervical cancers under the location Uterus with the sub-location Cervix; OncoTree's Cervix is not below Uterus, so the stated sub-location decides. Every HMF Uterus/Cervix sample was curated as a cervical cancer (Martinez-Jimenez et al. 2023, Supplementary Table 5)."}
     }
   },
@@ -106,12 +118,18 @@
     {"code": "AR:PANIN", "name": "Pancreatic Intraepithelial Neoplasia", "parent": "PANCREAS", "ncit": "C4845"},
     {"code": "AR:PANINLG", "name": "Low Grade Pancreatic Intraepithelial Neoplasia", "parent": "AR:PANIN", "ncit": "C172803"},
     {"code": "AR:PANINHG", "name": "High Grade Pancreatic Intraepithelial Neoplasia", "parent": "AR:PANIN", "ncit": "C95432"},
-    {"code": "AR:SMM", "name": "Smoldering Multiple Myeloma", "parent": "PCM", "ncit": "C7149"}
+    {"code": "AR:SMM", "name": "Smoldering Multiple Myeloma", "parent": "PCM", "ncit": "C7149"},
+    {"code": "AR:MESOTHELIUM", "name": "Mesothelium", "parent": "TISSUE",
+     "_why": "A tissue of its own for AR:MESO: mesothelioma arises from mesothelium, and with the organ unstated it is neither Pleura, Peritoneum nor Testis."},
+    {"code": "AR:MESO", "name": "Mesothelioma, Site Not Stated", "parent": "AR:MESOTHELIUM", "ncit": "C3234"}
   ],
 
   "groupings": [
     {"name": "GBM", "label": "Glioblastoma (any IDH status)",
      "subtrees": ["GB"], "legacy_labels": ["GBM"]},
+    {"name": "MESOTHELIOMA", "label": "Mesothelioma (any site)",
+     "_why": "Pleural, peritoneal and testicular mesothelioma, and mesothelioma whose site the source does not state (AR:MESO), so one search finds them all.",
+     "subtrees": ["PLMESO", "PEMESO", "TMESO", "AR:MESO"], "legacy_labels": []},
     {"name": "PRECURSOR", "label": "Precursor lesions",
      "_why": "Lesions recognised as precursors of a malignancy: in-situ carcinomas (STIC included), in-situ lymphoid neoplasia, MGUS, smoldering myeloma and MBL, IPMN and PanIN, colorectal adenomas, cervical intraepithelial neoplasia, oral leukoplakia and dysplasia, Barrett esophagus, and the cartilage lesions that give rise to secondary chondrosarcoma.",
      "subtrees": ["DCIS", "LCIS", "AIS", "LAIS", "CAIS", "CEAIS", "ISFN", "ISMCL", "MGUS", "MCBCL",
@@ -128,6 +146,7 @@
     "AR:CHDR": "A chondroma of bone (enchondroma, periosteal chondroma). NCIt's definition also admits soft-tissue chondroma, which is not a bone lesion: leave it to review rather than place it here.",
     "AR:CIN": "Cervical squamous or glandular intraepithelial neoplasia, grade unstated. CIN1 is low grade; CIN2 and CIN3 are high grade (two-tier LAST/WHO terminology). Bare \"CIN\" is not a synonym: it also means chromosomal instability. Bare HSIL/LSIL are not synonyms either: they are used for anal and vulvar lesions too.",
     "AR:PANIN": "PanIN-1 and PanIN-2 are low grade and PanIN-3 is high grade, under the current two-tier WHO grading.",
+    "AR:MESO": "Mesothelioma whose source names no site, or only a mesothelium-wide one (HMF 'Mesothelium'). A stated pleural, peritoneal or testicular primary goes to PLMESO, PEMESO or TMESO instead; the MESOTHELIOMA grouping finds all four.",
     "AR:SMM": "Smoldering (asymptomatic) myeloma, under PCM as NCIt places it. MGUS has its own release node (MGUS); symptomatic or treated myeloma is PCM.",
     "AR:STIC": "The fallopian-tube precursor of high-grade serous carcinoma. An invasive tubal carcinoma is HGSFT.",
     "AR:OLK": "A clinical description, not a histology. Use AR:OED when dysplasia is stated; a value naming both is left to review.",
@@ -264,7 +283,7 @@
       "Non-diffuse glioma": "BRAIN",
       "Glioma": "BRAIN",
       "Brain Cancer": "BRAIN",
-      "Lung Cancer": "LUNG",
+      "Lung Cancer": {"code": "LUNG", "refined_by": ["PLEURA", "AR:MESOTHELIUM"], "_why": "DepMap files its mesothelioma lines under primary_disease Lung Cancer; a stated pleural or site-less mesothelioma is the sample's cancer, not a disagreement with it."},
       "Breast Cancer": "BREAST",
       "Ovarian Cancer": "OVARY",
       "Skin Cancer": "SKIN",
@@ -285,6 +304,17 @@
       "Undifferentiated pleomorphic sarcoma": "MFH",
       "Cervical Cancer": "CERVIX",
       "Lung cancer, not otherwise specified": "LUNG",
+      "_why_2026_12_05": "Added for public samples the earlier rules left unmapped (prod, read-only, 2026-12-05). Turner et al. 2017 (Nature) labels brain metastases 'Organ/BM' ('BM, brain metastasis', Figure 1 legend): the organ is the primary. 'CNS' is the NCI-60 panel name. 'Bone neoplasm, epithelioid' is PCAWG's Bone-Epith cohort, organ only.",
+      "CNS": "BRAIN",
+      "Breast/BM": "BREAST",
+      "Lung/BM": "LUNG",
+      "Colon/BM": "BOWEL",
+      "Kidney/BM": "KIDNEY",
+      "Melanoma/BM": "MEL",
+      "Bone neoplasm, epithelioid": "BONE",
+      "Skin Squamous cell carcinoma": "CSCC",
+      "Epithelial Sarcoma": "EPIS",
+      "Soft tissue sarcoma": "SOFT_TISSUE",
       "Vagina": "VULVA",
       "Vulva and vagina cancer": "VULVA"
     },
@@ -379,7 +409,13 @@
       "TP": "primary",
       "R1": "recurrent",
       "R2": "recurrent",
-      "Metastatic tumor biopsy": "metastatic"
+      "Metastatic tumor biopsy": "metastatic",
+      "Additional - New Primary": "second_malignancy",
+      "Additional Primary": "second_malignancy",
+      "Second malignancy": "second_malignancy",
+      "Progressive": "recurrent",
+      "Progression": "recurrent",
+      "Relapse": "recurrent"
     },
     "sex": {},
     "species": {
@@ -431,6 +467,13 @@
       "ctDNA": "cell_free_dna",
       "Circulating tumor DNA": "cell_free_dna",
       "Circulating tumour DNA": "cell_free_dna",
+      "ccfDNA": "cell_free_dna",
+      "Circulating cell-free DNA": "cell_free_dna",
+      "Extracellular vesicle DNA": "cell_free_dna",
+      "EV DNA": "cell_free_dna",
+      "Exosomal DNA": "cell_free_dna",
+      "Exosome DNA": "cell_free_dna",
+      "Microvesicle DNA": "cell_free_dna",
       "Genomic DNA": "genomic_dna",
       "gDNA": "genomic_dna"
     },

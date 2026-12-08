@@ -11,9 +11,12 @@ they carry to the project's later versions.
     manage.py harmonization_decide <project id> --decided-by <username> --file decisions.tsv
     manage.py harmonization_decide <project id> --decided-by <username> --file decisions.tsv --apply
 
-The file is tab-separated with a header: ``sample_name``, ``value`` (an OncoTree
-code), ``basis`` (shown_evidence, publication, lab_records or other) and
-``note`` (required for other). Without ``--apply`` nothing is written: every
+The file is tab-separated with a header: ``sample_name``, ``value``, ``basis``
+(shown_evidence, publication, lab_records or other), ``note`` (required for
+other) and, optionally, ``confidence`` (high, medium or low; blank for a plain
+human value). ``--field`` names the field decided: ``cancer_type`` (the
+default; the value is an OncoTree code), ``disease_state`` (one of the disease
+states) or ``assay_analyte`` (one of the analytes). Without ``--apply`` nothing is written: every
 row is checked and each sample's value now and after the decision is printed.
 ``--revert`` ends the listed samples' standing decisions instead; their
 evidence decides again. With ``--apply`` the decisions are appended and the
@@ -35,7 +38,7 @@ from caper import feature_index, ops_lock
 from caper.harmonize import indexing, store
 from caper.harmonize.evidence import sample_columns
 from caper.harmonize.normalize import fold
-from caper.harmonize.resolve import DECIDABLE_FIELDS
+from caper.harmonize.resolve import DECIDABLE_FIELDS, DECISION_CONFIDENCES
 from caper.utils import collection_handle_primary
 
 
@@ -52,7 +55,8 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('project_id', help='The project the decisions are made on.')
         parser.add_argument('--file', required=True,
-                            help='Tab-separated decisions: sample_name, value, basis, note.')
+                            help='Tab-separated decisions: sample_name, value, basis, note, '
+                                 'and optionally confidence.')
         parser.add_argument('--field', default='cancer_type', choices=DECIDABLE_FIELDS)
         parser.add_argument('--decided-by', required=True,
                             help='Username of the person accountable for the decisions: '
@@ -77,8 +81,8 @@ class Command(BaseCommand):
         project = collection_handle_primary.find_one(query, feature_index.INDEX_SOURCE_PROJECTION)
         if project is None:
             raise CommandError(f'{project_id} is not an indexable project')
-        if not indexing.harmonizable(project):
-            raise CommandError(f"{project.get('project_name')!r} is not harmonized (not public or hidden)")
+        # A private project is harmonized for its members, and a decision on
+        # it applies like any other; it only stays out of review.
         user = self._decider(project, options['decided_by'])
 
         field = options['field']
@@ -99,8 +103,12 @@ class Command(BaseCommand):
                 if field not in standing.get(name, {}):
                     problems.append(f'{name}: has no standing {field} decision to revert')
                 continue
-            if resolver.tree.by_code.get(fold(row['value'])) is None:
-                problems.append(f"{name}: {row['value']!r} is not a code of {resolver.tree.release}")
+            _, error = resolver.decision_value(field, row['value'])
+            if error:
+                problems.append(f'{name}: {error}')
+            if row['confidence'] and row['confidence'] not in DECISION_CONFIDENCES:
+                problems.append(f"{name}: confidence {row['confidence']!r} is not one of "
+                                f"{', '.join(DECISION_CONFIDENCES)}")
             if row['basis'] not in store.DECISION_BASES:
                 problems.append(f"{name}: basis {row['basis']!r} is not one of {', '.join(store.DECISION_BASES)}")
             elif row['basis'] == 'other' and not row['note']:
@@ -124,8 +132,9 @@ class Command(BaseCommand):
                 'sample_name': row['sample_name'],
                 'field': field,
                 'action': 'revert' if options['revert'] else 'correct',
-                'value': None if options['revert'] else resolver.tree.by_code[fold(row['value'])],
+                'value': None if options['revert'] else self._stored_value(resolver, field, row['value']),
                 'basis': None if options['revert'] else row['basis'],
+                'confidence': None if options['revert'] else (row['confidence'] or None),
                 'note': row['note'] or None,
                 'decided_by': user.username,
                 'recorded_by': recorded_by,
@@ -138,15 +147,16 @@ class Command(BaseCommand):
                           f"decided by {user.username}")
         for decision in decisions:
             name = decision['sample_name']
-            columns = sample_columns(samples[name], build)
+            columns = sample_columns(samples[name], build, name, resolver.rules.sample_identities)
             before = resolver.resolve(columns, standing.get(name))
             after_decisions = {k: v for k, v in (standing.get(name) or {}).items() if k != field}
             if decision['action'] == 'correct':
                 after_decisions[field] = decision
             after = resolver.resolve(columns, after_decisions)
+            tissue = (f", tissue {_code_of(before['tissue'])} -> {_code_of(after['tissue'])}"
+                      if field == 'cancer_type' else '')
             self.stdout.write(
-                f"  {name}: {field} {_code_of(before[field])} -> {_code_of(after[field])}, "
-                f"tissue {_code_of(before['tissue'])} -> {_code_of(after['tissue'])}"
+                f"  {name}: {field} {_code_of(before[field])} -> {_code_of(after[field])}{tissue}"
                 + (f"  [{after[field]['decision_error']}]" if after[field].get('decision_error') else ''))
 
         if not options['apply']:
@@ -174,6 +184,13 @@ class Command(BaseCommand):
         return user
 
     @staticmethod
+    def _stored_value(resolver, field, stated):
+        """What a decision stores: the release's own spelling of a code, or the disease state."""
+        if field == 'cancer_type':
+            return resolver.tree.by_code[fold(stated)]
+        return stated
+
+    @staticmethod
     def _read(path, revert):
         wanted = ('sample_name',) if revert else ('sample_name', 'value', 'basis')
         with open(path, newline='', encoding='utf-8') as handle:
@@ -181,7 +198,8 @@ class Command(BaseCommand):
             missing = [c for c in wanted if c not in (reader.fieldnames or [])]
             if missing:
                 raise CommandError(f"{path}: missing column(s) {', '.join(missing)}")
-            rows = [{key: (row.get(key) or '').strip() for key in ('sample_name', 'value', 'basis', 'note')}
+            rows = [{key: (row.get(key) or '').strip()
+                     for key in ('sample_name', 'value', 'basis', 'note', 'confidence')}
                     for row in reader]
         rows = [row for row in rows if row['sample_name']]
         if not rows:

@@ -15,6 +15,12 @@ symbol (an alias, a former symbol, AmpliconSuite's own name for it, with the
 builds it is used in). In a plain box, choosing one writes the symbol into the
 box and submits the form; in the chip box it adds a chip, so a second gene can
 follow. Gene search has no wildcards; a term holding * gets no suggestions.
+
+The cancer-type picker of the Standardized Metadata section uses the same list
+with its own source (options.suggestUrl, /api/cancer-type-suggest/) and its own
+entries (options.label). It lists every type the text matches, with its
+samples, and stays open while types are ticked, so any subset of them, or all
+of them at once, can be added; CancerTypeChips below sets it up.
 {% endcomment %}
 <style>
     .gene-ac-list { position: absolute; z-index: 2100; margin: 0; padding: 4px 0; list-style: none;
@@ -31,16 +37,31 @@ follow. Gene search has no wildcards; a term holding * gets no suggestions.
     .gene-ac-more { position: sticky; bottom: -4px; background: #fff; border-top: 1px solid #e1e7ee;
         color: #2b5c94; font-size: 13px; }
     .gene-ac-item { scroll-margin-bottom: 34px; }   /* keep a highlighted entry clear of the last one */
-    .gene-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; height: auto; min-height: 38px; cursor: text; }
-    .gene-chip { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px 1px 8px; border-radius: 12px;
+    .gene-ac-all { position: sticky; top: -4px; background: #fff; border-bottom: 1px solid #e1e7ee;
+        color: #2b5c94; font-size: 13px; z-index: 1; }
+    .gene-ac-item { scroll-margin-top: 34px; }
+    .gene-ac-tick { display: inline-block; width: 1.2em; color: #2b5c94; font-weight: 700; }
+    .gene-ac-count { float: right; margin-left: 12px; color: #666; font-size: 12px; }
+    .cancer-chips { max-height: 9em; overflow-y: auto; }
+    .gene-chips, .cancer-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; height: auto; min-height: 38px; cursor: text; }
+    .gene-chip, .cancer-chip { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px 1px 8px; border-radius: 12px;
         background: #e8f0fb; border: 1px solid #b8cbe4; font-size: 0.9em; font-weight: 600; }
-    .gene-chip-remove { border: 0; background: none; padding: 0 4px; line-height: 1; color: #555; cursor: pointer; font-size: 1.1em; }
-    .gene-chip-remove:hover, .gene-chip-remove:focus { color: #000; }
-    .gene-chip-input { flex: 1 1 8em; min-width: 8em; border: 0; outline: 0; padding: 2px; background: transparent; }
+    .gene-chip-remove, .cancer-chip-remove { border: 0; background: none; padding: 0 4px; line-height: 1; color: #555; cursor: pointer; font-size: 1.1em; }
+    .gene-chip-remove:hover, .gene-chip-remove:focus, .cancer-chip-remove:hover, .cancer-chip-remove:focus { color: #000; }
+    .gene-chip-input, .cancer-chip-input { flex: 1 1 8em; min-width: 8em; border: 0; outline: 0; padding: 2px; background: transparent; }
     .gene-match { margin-top: 6px; font-size: 0.9em; }
     .gene-option { margin: 0 12px 0 0; font-weight: normal; cursor: pointer; }
     .gene-option input { margin-right: 3px; }
     .gene-scope { margin: 2px 0 0 1.2em; }
+    .harmonized-intro { font-size: 0.8rem; margin-bottom: 10px; }
+    .harmonized-sex { grid-column: span 2; min-width: 0; margin: 0; }
+    .harmonized-sex .harmonized-legend { width: auto; margin-bottom: 2px; }
+    .harmonized-sex .form-check-inline { font-size: 0.85rem; margin-right: .6rem; }
+    .harmonized-levels { font-size: 0.8rem; padding-left: 1.1rem; margin: 4px 0 0; }
+    .harmonized-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5em, 1fr)); gap: 6px 10px; }
+    .harmonized-grid .form-label { font-size: 0.85rem; margin-bottom: 2px; }
+    .harmonized-age { display: flex; gap: 4px; }
+    .harmonized-fields details summary { cursor: pointer; font-size: 0.9rem; }
 </style>
 <script>
 const SearchAutocomplete = (function () {
@@ -130,6 +151,13 @@ const SearchAutocomplete = (function () {
                 window.location.assign(entry.url);
                 return;
             }
+            if (options && options.onChoose && options.keepOpen) {
+                // A pick toggles; the list stays, redrawn to show what is ticked.
+                options.onChoose(entry);
+                render(items, 0);
+                highlight(index);
+                return;
+            }
             if (options && options.onChoose) { close(); options.onChoose(entry); return; }
             const parts = currentTerm(input.value);
             input.value = parts.prefix + entry.symbol;
@@ -157,7 +185,9 @@ const SearchAutocomplete = (function () {
             list.innerHTML = '';
             if (!suggestions.length) { close(); return; }
             suggestions.forEach(function (s, i) {
-                addEntry(input.name === 'metadata_sample_name' ? sampleLabel(s) : geneLabel(s), 'gene-ac-item', i);
+                const label = options && options.label ? options.label(s)
+                    : (input.name === 'metadata_sample_name' ? sampleLabel(s) : geneLabel(s));
+                addEntry(label, s.all ? 'gene-ac-item gene-ac-all' : 'gene-ac-item', i);
             });
             if (more) {
                 addEntry(more.toLocaleString('en-US') + ' more. Search for the full list',
@@ -211,10 +241,12 @@ const SearchAutocomplete = (function () {
         }
 
         input.addEventListener('input', function (event) {
-            const sample = input.name === 'metadata_sample_name';
-            const term = sample ? input.value.trim() : currentTerm(input.value).term;
+            const custom = options && options.suggestUrl;
+            const sample = !custom && input.name === 'metadata_sample_name';
+            const term = sample || custom ? input.value.trim() : currentTerm(input.value).term;
             const key = sample ? sampleKeyOf(term) : '';
-            if (event.isComposing || (!sample && input.name !== 'genequery') || !term || term.includes('*')
+            if (event.isComposing || (!sample && !custom && input.name !== 'genequery') || !term
+                    || (!custom && term.includes('*'))
                     || (sample && (key.length < 3 || term.length > 128))) {
                 close();
                 return;
@@ -231,9 +263,12 @@ const SearchAutocomplete = (function () {
             if (retained.length) { render(retained, 0); }
             const mine = session, number = ++requested;
             timer = setTimeout(function () {
-                fetch((sample ? sampleUrl : geneUrl) + '?q=' + encodeURIComponent(term), {headers: {'X-Requested-With': 'XMLHttpRequest'}})
+                fetch((custom || (sample ? sampleUrl : geneUrl)) + '?q=' + encodeURIComponent(term), {headers: {'X-Requested-With': 'XMLHttpRequest'}})
                     .then(function (response) { return response.ok ? response.json() : {suggestions: []}; })
-                    .then(function (data) { reply(mine, number, data.suggestions || [], data.more || 0); })
+                    .then(function (data) {
+                        const found = data.suggestions || [];
+                        reply(mine, number, options && options.prepare ? options.prepare(found) : found, data.more || 0);
+                    })
                     .catch(function () { if (mine === session && number === requested) { close(); } });
             }, 120);
         });
@@ -264,7 +299,130 @@ const SearchAutocomplete = (function () {
         return {close: close};
     }
 
-    return {attach: attach};
+    return {attach: attach, escapeHtml: escapeHtml};
+})();
+
+// The Standardized Metadata section's cancer-type box: one chip (and one hidden
+// ``oncotree`` or ``grouping`` input) per type ticked in the list.  The list
+// shows every match with its samples and stays open, so several can be
+// ticked, or all at once from its first entry; ticking one again removes it.
+// Text from which nothing was ticked stays in the box and is posted as
+// ``cancer_type_text``; the server searches it only when it names one type
+// exactly, and otherwise lists what it could mean.
+const CancerTypeChips = (function () {
+    const suggestUrl = "{% url 'cancer_type_suggest' %}";
+    const esc = SearchAutocomplete.escapeHtml;
+
+    function samples(count) {
+        if (count === null || count === undefined) { return ''; }
+        return count ? count.toLocaleString('en-US') + (count === 1 ? ' sample' : ' samples') : 'no samples';
+    }
+
+    function setup(form) {
+        const box = form.querySelector('[data-cancer-chips]');
+        const input = box.querySelector('.cancer-chip-input');
+        // Set once a type is taken from the list: the text typed was for
+        // finding it, and is not also a search of its own.
+        let picked = false;
+
+        function chips() { return Array.prototype.slice.call(box.querySelectorAll('.cancer-chip')); }
+
+        function chipOf(entry) {
+            return chips().find(function (c) { return c.dataset.param === entry.param && c.dataset.value === entry.value; });
+        }
+
+        function refresh() { input.placeholder = chips().length ? 'Add a type' : 'e.g. lung, LUAD, sarcoma'; }
+
+        function add(entry) {
+            if (chipOf(entry)) { return; }
+            const chip = document.createElement('span');
+            chip.className = 'cancer-chip';
+            chip.dataset.param = entry.param;
+            chip.dataset.value = entry.value;
+            chip.title = entry.detail;
+            const hidden = document.createElement('input');
+            hidden.type = 'hidden';
+            hidden.name = entry.param;
+            hidden.value = entry.value;
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'cancer-chip-remove';
+            remove.setAttribute('aria-label', 'Remove ' + entry.text);
+            remove.innerHTML = '&times;';
+            chip.appendChild(hidden);
+            chip.appendChild(document.createTextNode(entry.text));
+            chip.appendChild(remove);
+            box.insertBefore(chip, input);
+        }
+
+        function label(s) {
+            if (s.all) {
+                const missing = s.entries.filter(function (e) { return !chipOf(e); }).length;
+                return missing
+                    ? 'Add all ' + s.entries.length + ' matching types'
+                    : 'Remove all ' + s.entries.length + ' matching types';
+            }
+            const matched = s.matched ? ' &middot; matched &ldquo;' + esc(s.matched) + '&rdquo;' : '';
+            const count = samples(s.count);
+            return '<span class="gene-ac-tick">' + (chipOf(s) ? '&#10003;' : '') + '</span>'
+                + (count ? '<span class="gene-ac-count">' + count + '</span>' : '')
+                + '<span class="gene-ac-symbol">' + esc(s.name) + '</span> '
+                + '<span class="gene-ac-full">' + esc(s.value) + '</span>'
+                + '<div class="gene-ac-meta">' + esc(s.detail) + matched + '</div>';
+        }
+
+        // An entry for all of them heads a list of more than one.
+        function prepare(found) {
+            return found.length > 1 ? [{all: true, entries: found}].concat(found) : found;
+        }
+
+        function toggle(entry) {
+            if (entry.all) {
+                const missing = entry.entries.filter(function (e) { return !chipOf(e); });
+                if (missing.length) {
+                    missing.forEach(add);
+                } else {
+                    entry.entries.forEach(function (e) { chipOf(e).remove(); });
+                }
+            } else if (chipOf(entry)) {
+                chipOf(entry).remove();
+            } else {
+                add(entry);
+            }
+            picked = true;
+            refresh();
+        }
+
+        function dropTyped() {
+            if (picked) { input.value = ''; picked = false; }
+        }
+
+        input.addEventListener('input', function () { picked = false; });
+        input.addEventListener('blur', dropTyped);
+        form.addEventListener('submit', dropTyped);
+        input.addEventListener('keydown', function (event) {
+            if (event.key === 'Backspace' && !input.value && chips().length) {
+                chips().pop().remove();
+                refresh();
+            }
+        });
+        box.addEventListener('click', function (event) {
+            const remove = event.target.closest('.cancer-chip-remove');
+            if (remove) {
+                remove.parentNode.remove();
+                refresh();
+            }
+            input.focus();
+        });
+        const heading = form.querySelector('[data-cancer-label]');
+        if (heading) { heading.addEventListener('click', function () { input.focus(); }); }
+
+        SearchAutocomplete.attach(input, {suggestUrl: suggestUrl, label: label, prepare: prepare,
+                                          keepOpen: true, onChoose: toggle});
+        refresh();
+    }
+
+    return {setup: setup};
 })();
 
 // The Advanced search's gene box: one chip (and one hidden ``gene`` input) per
@@ -363,6 +521,7 @@ document.addEventListener('DOMContentLoaded', function () {
     document.querySelectorAll('form#searchForm').forEach(function (form) {
         const sample = form.querySelector('input[name="metadata_sample_name"]');
         if (sample) { SearchAutocomplete.attach(sample); }
+        if (form.querySelector('[data-cancer-chips]')) { CancerTypeChips.setup(form); }
         if (form.querySelector('[data-gene-chips]')) {
             GeneChips.setup(form);
         } else {

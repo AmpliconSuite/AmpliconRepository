@@ -35,11 +35,35 @@ from .normalize import as_number, fold, parts
 # indexer folds it into each harmonized project's digest, as it folds in the
 # rule-set version, so the drift check reports every such project stale until
 # it is reindexed under the new code.
-RESOLVER_VERSION = 2
+RESOLVER_VERSION = 3
 
 # Fields a human decision can set. Tissue and every field read from cancer type
 # follow a decided cancer type, as they follow a resolved one.
-DECIDABLE_FIELDS = ('cancer_type',)
+DECIDABLE_FIELDS = ('cancer_type', 'disease_state', 'assay_analyte')
+
+# Decidable fields whose value is one of a closed set.
+DECIDED_ENUMS = {'disease_state': vocab.DISEASE_STATES,
+                 'assay_analyte': vocab.ASSAY_PARTS['assay_analyte']}
+
+# How sure a decision may say its person is. A decision that states none is a
+# plain human value; one that states a confidence carries it, so a filter on
+# confidence treats it as that confidence rather than above every source.
+DECISION_CONFIDENCES = ('high', 'medium', 'low')
+
+# Cancer-type context columns that name the primary site, read by ``by_site``.
+SITE_CONTEXT_COLUMNS = ('primary_tumor_site', 'primary_site', 'organ_of_origin', 'tissue_of_origin',
+                        'tumor_site', 'primary_sublocation')
+
+# What an identity-table row must state to be evidence for a field. A row
+# silent on a field -- a line treated before resection has no disease state --
+# is no evidence for it, so the field is missing rather than unmappable.
+IDENTITY_STATES = {
+    'cancer_type': ('oncotree_code',),
+    'specimen_kind': ('specimen_kind',),
+    'model': ('line_name', 'cellosaurus_id'),
+    'disease_state': ('disease_state',),
+    'sex': ('sex',),
+}
 
 SOURCE_RANK = {'id_lookup': 0, 'column': 1, 'synonym': 2}
 CONFIDENCE_RANK = {'high': 0, 'medium': 1, 'low': 2}
@@ -53,9 +77,10 @@ IDH_TEXT = {'idh wildtype': 'idh_wildtype', 'idh wild type': 'idh_wildtype',
 
 
 class Candidate:
-    __slots__ = ('value', 'source', 'confidence', 'column', 'raw', 'rule', 'legacy_label')
+    __slots__ = ('value', 'source', 'confidence', 'column', 'raw', 'rule', 'legacy_label', 'refined_by')
 
-    def __init__(self, value, source, confidence, column, raw, rule, legacy_label=None):
+    def __init__(self, value, source, confidence, column, raw, rule, legacy_label=None,
+                 refined_by=frozenset()):
         self.value = value
         self.source = source
         self.confidence = confidence
@@ -63,6 +88,10 @@ class Candidate:
         self.raw = raw
         self.rule = rule
         self.legacy_label = legacy_label
+        # A by_tissue ``otherwise`` value stands for "this label, site not
+        # stated"; a candidate under one of the label's site-specific nodes
+        # refines it rather than contradicting it.
+        self.refined_by = refined_by
 
     def rank(self):
         return (SOURCE_RANK[self.source], CONFIDENCE_RANK[self.confidence])
@@ -137,13 +166,20 @@ class Resolver:
             return self.rules.rule_id('extension_nodes', code)
         return f'{rule}@{self.tree.release}'
 
-    def _cancer_text(self, column, raw, tissue):
+    def _cancer_text(self, column, raw, tissue, sites=frozenset()):
         for folded in parts(raw):
+            code = self.rules.site_qualified('cancer_type', folded, sites)
+            if code is not None:
+                yield Candidate(code, 'synonym', 'medium', column, raw,
+                                self.rules.rule_id('by_site.cancer_type', folded))
+                continue
             code, qualified = self.rules.tissue_qualified('cancer_type', folded, tissue)
             if qualified:
                 if code is not None:
+                    alternatives = self.rules.tissue_alternatives('cancer_type', folded)
                     yield Candidate(code, 'synonym', 'medium', column, raw,
-                                    self.rules.rule_id('by_tissue.cancer_type', folded))
+                                    self.rules.rule_id('by_tissue.cancer_type', folded),
+                                    refined_by=alternatives - {code})
                 continue
             target = self.rules.crosswalk_entry('label', folded)
             if target is not None:
@@ -154,12 +190,22 @@ class Resolver:
             if entry is not None:
                 code = entry['code'] if isinstance(entry, dict) else entry
                 legacy = entry.get('legacy_label') if isinstance(entry, dict) else None
+                refined_by = frozenset(entry.get('refined_by') or ()) if isinstance(entry, dict) else frozenset()
                 yield Candidate(code, 'synonym', 'medium', column, raw,
-                                self.rules.rule_id('synonyms.cancer_type', folded), legacy)
+                                self.rules.rule_id('synonyms.cancer_type', folded), legacy,
+                                refined_by=refined_by)
                 continue
             code, rule = self._tree_match(folded)
             if code is not None:
                 yield Candidate(code, 'synonym', 'high', column, raw, rule)
+
+    def read_cancer_text(self, text):
+        """What a cancer-type text cell holding *text* yields, with no tissue stated.
+
+        For the search page's picker, so typed text resolves the way the same
+        text in a sheet would.
+        """
+        return list(self._cancer_text('search', text, None))
 
     def _cancer_identifier(self, column, raw, kind):
         key = raw.strip().upper()
@@ -200,15 +246,48 @@ class Resolver:
                   for c in self._tissue_candidates('tissue', column, raw)}
         return stated.pop() if len(stated) == 1 else None
 
+    @staticmethod
+    def _stated_sites(evidence, tissue_evidence):
+        """Every primary site a sample's site columns state, folded: the cancer-type
+        context columns that name a site, and the tissue columns."""
+        items = [(column, raw) for column, raw, kind in evidence.items
+                 if kind == 'context' and column in SITE_CONTEXT_COLUMNS]
+        if tissue_evidence is not None:
+            items += [(column, raw) for column, raw, _ in tissue_evidence.items]
+        return frozenset(folded for _, raw in items for folded in parts(raw))
+
+    def _without_silent_identity(self, evidence):
+        """*evidence* less an identity-table item whose row states nothing for its field."""
+        wanted = IDENTITY_STATES.get(evidence.field)
+        if not any(kind == 'identity' for _, _, kind in evidence.items):
+            return evidence
+        items = tuple(item for item in evidence.items
+                      if item[2] != 'identity' or (wanted and any(
+                          (self.rules.identity(fold(item[1])) or {}).get(key) for key in wanted)))
+        return evidence._replace(items=items)
+
+    def _identity_candidates(self, field, items):
+        """Candidates from the reviewed identity row of a sample named in the rule set's table."""
+        for column, raw, kind in items:
+            if kind != 'identity':
+                continue
+            row = self.rules.identity(fold(raw))
+            if row and row.get(field):
+                yield Candidate(row[field], 'id_lookup', row.get('confidence') or 'high', column, raw,
+                                self.rules.rule_id('sample_identities', fold(raw)))
+
     def cancer_type(self, evidence, tissue_evidence=None):
         items = evidence.items
         resolvable = [i for i in items if i[2] not in ('context', 'idh')]
         idh = self._stated_idh(evidence)
         tissue = self._stated_tissue(tissue_evidence) if tissue_evidence is not None else None
+        sites = self._stated_sites(evidence, tissue_evidence)
         candidates, named_nothing = [], False
         for column, raw, kind in resolvable:
-            if kind == 'text':
-                found = list(self._cancer_text(column, raw, tissue))
+            if kind == 'identity':
+                found = list(self._identity_candidates('oncotree_code', [(column, raw, kind)]))
+            elif kind == 'text':
+                found = list(self._cancer_text(column, raw, tissue, sites))
             else:
                 found = [c for c in [self._cancer_identifier(column, raw, kind)] if c]
             for candidate in found:
@@ -221,6 +300,7 @@ class Resolver:
             reason = 'unmappable' if (resolvable or named_nothing) else 'missing'
             return self._record(absence=reason, items=items, vocab_version=release)
 
+        candidates = [c for c in candidates if not self._refined(c, candidates)] or candidates
         deepest = max(candidates, key=lambda c: len(self.tree.path(c.value)))
         if any(not self.tree.is_ancestor_or_self(c.value, deepest.value) for c in candidates):
             return self._record(absence='conflicting', items=items, vocab_version=release)
@@ -239,35 +319,59 @@ class Resolver:
             value['legacy_label'] = legacy[0]
         return self._record(value=value, candidates=supporting, vocab_version=release)
 
+    def _refined(self, candidate, candidates):
+        """Whether another candidate lies under one of the nodes that refine *candidate*."""
+        if not candidate.refined_by:
+            return False
+        return any(other is not candidate and candidate.refined_by & set(self.tree.path(other.value))
+                   for other in candidates)
+
     def decided(self, field, decision, computed):
         """The record a human decision makes of *computed*, the field's own record.
 
         The decision replaces the value and keeps the evidence it was made
-        against. A decision naming a code the release lacks -- the release moved
-        on, say -- does not apply: the computed record stands, carrying
-        ``decision_error`` so the decision is seen to need redoing rather than
-        silently ignored.
+        against. A decision naming a value the field cannot take -- a code the
+        release has since dropped, say -- does not apply: the computed record
+        stands, carrying ``decision_error`` so the decision is seen to need
+        redoing rather than silently ignored.
         """
         if field not in DECIDABLE_FIELDS:
             return dict(computed, decision_error=f'{field} cannot be decided')
-        code = self.tree.by_code.get(fold(str(decision.get('value') or '')))
-        if code is None:
-            return dict(computed, decision_error=f"{decision.get('value')!r} is not a code of {self.tree.release}")
-        value = self.tree.describe(code)
-        value['path'] = list(self.tree.path(code))
+        value, error = self.decision_value(field, decision.get('value'))
+        if error:
+            return dict(computed, decision_error=error)
+        confidence = decision.get('confidence') or None
+        if confidence is not None and confidence not in DECISION_CONFIDENCES:
+            return dict(computed, decision_error=f'{confidence!r} is not a confidence')
         record = dict(computed)
         record.update({
             'value': value,
             'absence_reason': None,
             'source': 'human',
-            'confidence': None,
+            'confidence': confidence,
             'rule': f"decision:{decision.get('basis')}",
-            'vocab_version': self.tree.release,
+            'vocab_version': self.tree.release if field == 'cancer_type' else computed.get('vocab_version'),
             'review_status': 'corrected',
             'decision': {key: decision.get(key)
                          for key in ('decided_by', 'decided_at', 'basis', 'note')},
         })
         return record
+
+    def decision_value(self, field, stated):
+        """``(value, None)`` for a decided *field*, or ``(None, why)`` when *stated* is not one it takes."""
+        stated = str(stated or '')
+        if field == 'cancer_type':
+            code = self.tree.by_code.get(fold(stated))
+            if code is None:
+                return None, f'{stated!r} is not a code of {self.tree.release}'
+            value = self.tree.describe(code)
+            value['path'] = list(self.tree.path(code))
+            return value, None
+        if field in DECIDED_ENUMS:
+            if stated not in DECIDED_ENUMS[field]:
+                return None, f"{stated!r} is not one of {', '.join(DECIDED_ENUMS[field])}"
+            return stated, None
+        return None, f'{field} cannot be decided'
 
     def _requires(self, candidate, idh):
         rule = self.rules.requires.get(candidate.value)
@@ -365,7 +469,9 @@ class Resolver:
         solid = None if code is None else code not in vocab.HAEMATOLOGICAL_TISSUES
         candidates, forms = [], []
         for column, raw, kind in evidence.items:
-            if kind == 'model_present':
+            if kind == 'identity':
+                candidates.extend(self._identity_candidates('specimen_kind', [(column, raw, kind)]))
+            elif kind == 'model_present':
                 candidates.append(Candidate('cell_line', 'id_lookup', 'high', column, raw,
                                             'model_identity'))
             else:
@@ -380,24 +486,37 @@ class Resolver:
         return self._single_valued(evidence, candidates, refines=vocab.SPECIMEN_KIND_REFINES)
 
     def disease_state(self, evidence):
-        candidates = [c for column, raw, _ in evidence.items
-                      for c in self._enum_candidates('disease_state', column, raw,
-                                                     vocab.DISEASE_STATES)]
+        candidates = []
+        for column, raw, kind in evidence.items:
+            if kind == 'identity':
+                candidates.extend(self._identity_candidates('disease_state', [(column, raw, kind)]))
+                continue
+            if kind == 'tcga_sample_type':
+                state = vocab.TCGA_SAMPLE_TYPE_STATES.get(raw)
+                if state is not None:
+                    candidates.append(Candidate(state, 'id_lookup', 'high', column, raw,
+                                                f'tcga_barcode:{raw}'))
+                continue
+            candidates.extend(self._enum_candidates('disease_state', column, raw,
+                                                    vocab.DISEASE_STATES))
         return self._single_valued(evidence, candidates)
 
     def sex(self, evidence):
-        candidates = [c for column, raw, _ in evidence.items
-                      for c in self._enum_candidates('sex', column, raw, vocab.SEXES)]
+        candidates = list(self._identity_candidates('sex', evidence.items))
+        candidates += [c for column, raw, kind in evidence.items if kind != 'identity'
+                       for c in self._enum_candidates('sex', column, raw, vocab.SEXES)]
         return self._single_valued(evidence, candidates)
 
     def assay_part(self, part, evidence):
         """One part of the sequencing assay (``vocab.ASSAY_PARTS``).
 
-        Only what a column states. Most samples on the site are bulk short-read
-        WGS, but nothing here assumes it: an unstated part is ``missing``, so a
-        cfDNA or exome project uploaded without saying so is never labelled
-        bulk WGS. A whole project usually shares one assay, so its unstated
-        samples form one review group per part.
+        What a column states, and otherwise what is true of every sample on the
+        site (``vocab.SITE_ASSAY``): a part no column states, or states only in
+        words that name no value ("PromethION"), takes the site's value. Values
+        that disagree stay ``conflicting``. Read type has no site value: the
+        site hosts short and long reads. A read type nothing states is short
+        reads when the aggregation recorded no tool (``vocab.READ_TYPE_WITHOUT_TOOL``);
+        a recorded tool that is neither AmpliconArchitect nor CoRAL leaves it ``unmappable``.
         """
         candidates, names_nothing = [], False
         for column, raw, kind in evidence.items:
@@ -414,11 +533,22 @@ class Resolver:
             if not found and kind == 'text' and not self._names_an_assay_part(column, raw):
                 names_nothing = True
         if not candidates:
+            if part in vocab.SITE_ASSAY:
+                return self._site_value(part, evidence.items, vocab.SITE_ASSAY[part],
+                                        f'site_assay.{part}')
+            if part == 'assay_read_type' and not any(kind == 'tool' for *_, kind in evidence.items):
+                return self._site_value(part, evidence.items, vocab.READ_TYPE_WITHOUT_TOOL,
+                                        'site_assay.no_tool_recorded')
             # The columns are shared by the four parts: "WGS" says nothing about
             # the analyte, so for the analyte it is no evidence, not unmappable.
             reason = 'unmappable' if names_nothing else 'missing'
             return self._record(absence=reason, items=evidence.items)
         return self._single_valued(evidence, candidates)
+
+    def _site_value(self, part, items, value, rule):
+        record = self._record(value=value, items=items)
+        record.update(source='site_default', confidence='high', rule=rule)
+        return record
 
     def _names_an_assay_part(self, column, raw):
         return any(next(self._enum_candidates(part, column, raw, allowed), None)
@@ -431,11 +561,21 @@ class Resolver:
         names = evidence.of_kind('model_name')
         value = {'name': names[0][1] if names else None, 'cellosaurus_id': None,
                  'depmap_id': None, 'other_ids': {}}
-        used = []
+        used, identified = [], []
+        for column, raw in evidence.of_kind('identity'):
+            # A reviewed identity names the line, and its Cellosaurus record when it has one.
+            row = self.rules.identity(fold(raw)) or {}
+            if row.get('line_name') or row.get('cellosaurus_id'):
+                value['name'] = value['name'] or row.get('line_name') or None
+                if row.get('cellosaurus_id'):
+                    ids.setdefault('rrid', row['cellosaurus_id'])
+                identified.append(Candidate('model', 'id_lookup', row.get('confidence') or 'high', column, raw,
+                                            self.rules.rule_id('sample_identities', fold(raw))))
         rrid = ids.get('rrid', '').strip().upper()
         if CELLOSAURUS_ID.match(rrid):
             value['cellosaurus_id'] = rrid
-            used.append(('rrid', ids['rrid']))
+            if 'rrid' in dict(evidence.of_kind('model_id')):
+                used.append(('rrid', ids['rrid']))
         depmap = ids.get('depmap_id', '').strip().upper()
         if DEPMAP_ID.match(depmap):
             value['depmap_id'] = depmap
@@ -443,9 +583,9 @@ class Resolver:
         if ids.get('sanger_model_id'):
             value['other_ids']['sanger_model_id'] = ids['sanger_model_id']
             used.append(('sanger_model_id', ids['sanger_model_id']))
-        if used:
-            candidates = [Candidate('model', 'id_lookup', 'high', column, raw, 'model_identity')
-                          for column, raw in used + names[:1]]
+        if used or identified:
+            candidates = identified + [Candidate('model', 'id_lookup', 'high', column, raw, 'model_identity')
+                                       for column, raw in used + names[:1]]
             return self._record(value=value, candidates=candidates)
         if specimen_kind['value'] in vocab.PATIENT_SPECIMEN_KINDS:
             return self._record(absence='not_applicable', items=evidence.items)
@@ -547,7 +687,7 @@ class Resolver:
         decisions; each replaces its field's value before any field that reads
         it is resolved.
         """
-        evidence = extract(columns)
+        evidence = {field: self._without_silent_identity(item) for field, item in extract(columns).items()}
         decisions = decisions or {}
         out = {}
         out['cancer_type'] = self.cancer_type(evidence['cancer_type'], evidence['tissue'])
@@ -558,6 +698,9 @@ class Resolver:
         out['specimen_kind'] = self.specimen_kind(evidence['specimen_kind'], out['tissue'])
         out['model'] = self.model(evidence['model'], out['specimen_kind'])
         out['disease_state'] = self.disease_state(evidence['disease_state'])
+        if 'disease_state' in decisions:
+            out['disease_state'] = self.decided('disease_state', decisions['disease_state'],
+                                                out['disease_state'])
         out['species'] = self.species(evidence['species'])
         out['sex'] = self.sex(evidence['sex'])
         out['age'] = self.age(evidence['age'])
@@ -568,4 +711,6 @@ class Resolver:
             evidence['progression_free_survival'], out['specimen_kind'])
         for part in vocab.ASSAY_PARTS:
             out[part] = self.assay_part(part, evidence[part])
+            if part in decisions and part in DECIDABLE_FIELDS:
+                out[part] = self.decided(part, decisions[part], out[part])
         return out

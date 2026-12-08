@@ -15,8 +15,8 @@ FIELDS = ('cancer_type', 'tissue', 'specimen_site', 'specimen_kind', 'model', 'd
           'assay_strategy', 'assay_analyte', 'assay_resolution', 'assay_read_type')
 
 # Outcomes as indexing.coverage_outcome labels them: values first, then absences.
-VALUE_OUTCOMES = ('id_lookup', 'column', 'synonym/high', 'synonym/medium', 'human', 'curator',
-                  'project_inference')
+VALUE_OUTCOMES = ('id_lookup', 'column', 'synonym/high', 'synonym/medium', 'site_default',
+                  'human', 'curator', 'project_inference')
 ABSENCE_OUTCOMES = ('conflicting', 'unmappable', 'missing', 'not_applicable')
 OUTCOMES = VALUE_OUTCOMES + ABSENCE_OUTCOMES
 
@@ -61,7 +61,10 @@ def corpus_report():
     for manifest in manifest_handle.find({}, {'project_id': 1, 'project_name': 1, 'harmonization': 1}):
         record = manifest.get('harmonization') or {}
         status = record.get('status')
-        if status == 'not_harmonizable':
+        # Private projects are harmonized, but this report is the public
+        # corpus's, and it names projects. Before private projects were
+        # harmonized their record said not_harmonizable.
+        if status == 'not_harmonizable' or record.get('reviewable') is False:
             not_harmonizable += 1
             continue
         if status != 'ok':
@@ -94,6 +97,7 @@ def corpus_report():
         'header_top': header_top,
         'header_sub': header_sub,
         'outcomes': OUTCOMES,
+        'first_absence': len(VALUE_OUTCOMES),
         'projects': sorted(projects, key=lambda p: (-p['samples'], str(p['project_name']))),
         'failed': failed,
         'not_harmonizable': not_harmonizable,
@@ -142,6 +146,7 @@ def project_report(project_id, limit=200):
         'samples': samples,
         'groups': record.get('groups'),
         'outcomes': OUTCOMES,
+        'first_absence': len(VALUE_OUTCOMES),
         'field_rows': fields,
         'unmappable': unmappable,
         'unmappable_total': unmappable_total,
