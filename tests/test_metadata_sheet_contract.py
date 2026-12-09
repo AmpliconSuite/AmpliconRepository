@@ -188,3 +188,25 @@ def test_the_sheet_download_holds_only_the_stored_sheet_and_round_trips(monkeypa
     path.write_text(text)
     process_metadata_no_request(runs, file_path=str(path), old_extra_metadata=get_extra_metadata_from_project(project))
     assert repr(runs) == before
+
+
+def test_a_blank_stored_by_an_older_upload_survives_the_round_trip(monkeypatch, tmp_path):
+    """Older uploads stored blank cells as NaN (CCLE on dev, 2026-12-08)."""
+    from django.contrib.auth.models import User
+    from django.test import RequestFactory
+    from caper import views
+    runs = {'s1': _rows('S1', 1)}
+    runs['s1'][0][METADATA_KEY] = {'original_sample_name': 'S1', 'alias': float('nan'), 'sex': 'male'}
+    project = {'_id': 'P', 'project_name': 'P', 'runs': runs}
+    monkeypatch.setattr(views, 'get_one_project', lambda name: project)
+    monkeypatch.setattr(views, 'project_access_refusal', lambda *a: None)
+    request = RequestFactory().get('/')
+    request.user = User(username='probe')
+    request.session = {}
+    text = views.project_sheet_download(request, project_name='P').content.decode()
+    assert text == 'sample_name\toriginal_sample_name\talias\tsex\nS1\tS1\t\tmale\n'
+    before = repr(runs)
+    path = tmp_path / 'back.tsv'
+    path.write_text(text)
+    process_metadata_no_request(runs, file_path=str(path), old_extra_metadata=get_extra_metadata_from_project(project))
+    assert repr(runs) == before

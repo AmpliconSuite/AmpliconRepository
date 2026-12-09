@@ -151,6 +151,7 @@ from .project_version_cleanup import (
 )
 
 from .extra_metadata import *
+from .extra_metadata import _has_metadata_value
 from .sample_metadata_rows import sample_metadata_of
 from .project_record_size import (
     LIMIT_BYTES, refuse_new_version_over_limit, size_after_metadata_edit, too_large_message)
@@ -1915,7 +1916,9 @@ def project_sheet_download(request, project_name):
     writer.writerow(columns)
     for name, metadata in stored.items():
         cells = {'sample_name': name, **metadata}
-        writer.writerow(['' if cells.get(c) is None else str(cells.get(c)) for c in columns])
+        # NaN is how older uploads stored a blank cell: written blank, so the
+        # sheet reads as it was uploaded.
+        writer.writerow([str(cells.get(c)) if _has_metadata_value(cells.get(c)) else '' for c in columns])
     safe_name = project.get('project_name', project_name).replace(' ', '_').replace('/', '_')
     response = HttpResponse(output.getvalue(), content_type='text/tab-separated-values')
     response['Content-Disposition'] = f'attachment; filename="{safe_name}_sheet.tsv"'

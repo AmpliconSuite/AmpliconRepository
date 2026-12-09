@@ -305,6 +305,10 @@ def _apply_metadata_to_runs(project_runs, metadata_lookup, old_extra_metadata=No
                         if key in metadata and _same_cell(metadata[key], value):
                             continue
                         metadata[key] = value
+                    elif key in metadata and not _has_metadata_value(metadata[key]):
+                        # Older uploads stored a blank cell as NaN. Blank over
+                        # blank is no change; dropping the key would be one.
+                        continue
                     else:
                         metadata.pop(key, None)
             else:
