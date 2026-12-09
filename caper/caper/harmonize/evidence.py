@@ -65,6 +65,12 @@ Column = namedtuple('Column', 'name kind')
 #                  from the sample name or a barcode column, not a sheet column
 #   identity       the sample's name, read through the rule set's reviewed
 #                  sample identity table; not a sheet column
+#   enum           the field's own standard column (docs/metadata-sheet-contract.md):
+#                  a value spelled as one of the field's values is read as it
+#                  stands (source ``column``); other wording goes through the
+#                  synonyms like text, and wording that names nothing is
+#                  unmappable, never a site value
+#   number_days    a number of days, converted to years
 FIELD_COLUMNS = {
     'cancer_type': (
         Column(SAMPLE_IDENTITY_COLUMN, 'identity'),
@@ -111,6 +117,7 @@ FIELD_COLUMNS = {
         Column('primary_sublocation', 'text'),
     ),
     'specimen_site': (
+        Column('specimen_site', 'enum'),
         Column('biopsy_site', 'text'),
         Column('site_of_resection_or_biopsy', 'text'),
         Column('sample_collection_site', 'text'),
@@ -118,6 +125,7 @@ FIELD_COLUMNS = {
     ),
     'specimen_kind': (
         Column(SAMPLE_IDENTITY_COLUMN, 'identity'),
+        Column('specimen_kind', 'enum'),
         Column('rrid', 'model_present'),
         Column('depmap_id', 'model_present'),
         Column('sanger_model_id', 'model_present'),
@@ -136,6 +144,7 @@ FIELD_COLUMNS = {
     'disease_state': (
         Column(SAMPLE_IDENTITY_COLUMN, 'identity'),
         Column(TCGA_SAMPLE_TYPE_COLUMN, 'tcga_sample_type'),
+        Column('disease_state', 'enum'),
         Column('primary_or_metastasis', 'text'),
         Column('tumor_status', 'text'),
         Column('tm_sample_type_original', 'text'),
@@ -151,11 +160,15 @@ FIELD_COLUMNS = {
         Column('sex', 'text'),
         Column('patient_sex', 'text'),
         Column('gender', 'text'),
+        Column('biological_sex', 'text'),
     ),
     'age': (
         Column('age', 'number'),
+        Column('age_years', 'number'),
+        Column('age_in_years', 'number'),
         Column('age_at_diagnosis', 'number'),
         Column('age_at_biopsy', 'number'),
+        Column('age_in_days', 'number_days'),
         Column('age_group', 'group_label'),
     ),
     'overall_survival': (
@@ -187,10 +200,12 @@ _ASSAY_TEXT = (
     Column('instrument_model', 'text'),
     Column('sample_type', 'hint'),
 )
-FIELD_COLUMNS['assay_strategy'] = _ASSAY_TEXT
-FIELD_COLUMNS['assay_analyte'] = _ASSAY_TEXT
-FIELD_COLUMNS['assay_resolution'] = _ASSAY_TEXT
-FIELD_COLUMNS['assay_read_type'] = (Column('reconstruction_tool', 'tool'),) + _ASSAY_TEXT
+# Each part's own standard column comes first, and only that part reads it.
+FIELD_COLUMNS['assay_strategy'] = (Column('assay_strategy', 'enum'),) + _ASSAY_TEXT
+FIELD_COLUMNS['assay_analyte'] = (Column('assay_analyte', 'enum'),) + _ASSAY_TEXT
+FIELD_COLUMNS['assay_resolution'] = (Column('assay_resolution', 'enum'),) + _ASSAY_TEXT
+FIELD_COLUMNS['assay_read_type'] = ((Column('assay_read_type', 'enum'), Column('reconstruction_tool', 'tool'))
+                                    + _ASSAY_TEXT)
 
 FIELDS = tuple(FIELD_COLUMNS)
 

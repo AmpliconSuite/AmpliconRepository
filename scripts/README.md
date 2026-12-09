@@ -72,6 +72,7 @@ Read-only unless the row says otherwise.
 | File | What it is | Added | Status |
 |---|---|---|---|
 | `check_disk.py` | Emails an alert when the host's disk is low (#517) | 2026-03-31 `73e94c9` | scheduled (every 5 minutes, both hosts; output goes to `/dev/null`, so a failure is silent) |
+| `check_metadata_sheet.py` | Reports how the site will read a metadata sheet before upload: per standardized field, the columns read, how many samples resolve and at which confidence, the values that resolve to nothing; read-only, no database (#708) | 2026-12-08 `e318848` | standing: the same check the upload page runs |
 | `harmonization_baseline.py` | Fetches the public corpus from the read API and reports what the deterministic harmonization stages resolve, per field; `--acceptance` checks the spec's criteria (#708) | 2026-12-03 `e58575d` | standing: rerun after any rule-set or vocabulary change |
 | `report_gridfs_orphans.py` | Accounts for every GridFS file in exactly one bucket; deletes nothing | 2026-08-29 `4931346` | standing |
 | `report_upload_rates.py` | How fast each upload wrote to GridFS, from the backlinks | 2026-10-13 `fa0b4a4` | standing |

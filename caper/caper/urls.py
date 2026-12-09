@@ -81,6 +81,7 @@ urlpatterns += [
     path("project/<project_name>/download_summary", views.project_summary_download, name="project_summary_download"),
     path("project/<project_name>/download_metadata", views.project_metadata_download, name="project_metadata_download"),
     path("project/<project_name>/download_metadata/", views.project_metadata_download, name="project_metadata_download_slash"),
+    path("project/<project_name>/download_sheet", views.project_sheet_download, name="project_sheet_download"),
     path("project/<project_name>/delete", views.delete_whole_project, name="project_delete"),
     path("project/<project_name>/delete_version/<version_id>", views.delete_project_version, name="delete_project_version"),
     path("project/<project_name>/publication_tag/<version_id>", views.tag_publication_version, name="tag_publication_version"),
@@ -186,6 +187,8 @@ urlpatterns += [
     path('api/sample-suggest/', SampleSuggestView.as_view(), name='sample_suggest'),
     path('api/gene-suggest/', views.gene_suggest, name='gene_suggest'),
     path('api/cancer-type-suggest/', views.cancer_type_suggest, name='cancer_type_suggest'),
+    path('api/metadata-sheet-check/', views.metadata_sheet_check, name='metadata_sheet_check'),
+    path('metadata-sheet-template.tsv', views.metadata_sheet_template, name='metadata_sheet_template'),
     path('api/gene-resolve/', views.gene_resolve, name='gene_resolve'),
 
 ]

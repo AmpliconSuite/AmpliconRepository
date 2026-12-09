@@ -417,7 +417,11 @@
       "Progression": "recurrent",
       "Relapse": "recurrent"
     },
-    "sex": {},
+    "sex": {
+      "_why": "The one-letter abbreviations, unambiguous in a sex column. The metadata sheet contract recommends female and male; no production sample's sex was unreadable before this (2026-12-08).",
+      "F": "female",
+      "M": "male"
+    },
     "species": {
       "Homo sapiens": 9606,
       "Human": 9606,

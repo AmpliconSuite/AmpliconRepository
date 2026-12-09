@@ -24,6 +24,7 @@ from .gene_ids import (BLOCKING_OUTCOMES, describe_gene_request, filter_resoluti
 from .feature_index import (gene_term_clause, project_harmonized_records, sample_harmonized_records)
 from .harmonize import display as harmonized_display
 from .harmonize import query as harmonized_query
+from .harmonize import sheet as harmonized_sheet
 from .harmonize.query import HarmonizedSearchUnavailable
 
 logging.basicConfig(format='%(asctime)s %(levelname)-8s %(message)s',
@@ -150,6 +151,7 @@ from .project_version_cleanup import (
 )
 
 from .extra_metadata import *
+from .extra_metadata import _has_metadata_value
 from .sample_metadata_rows import sample_metadata_of
 from .project_record_size import (
     LIMIT_BYTES, refuse_new_version_over_limit, size_after_metadata_edit, too_large_message)
@@ -1741,6 +1743,13 @@ def project_summary_download(request, project_name):
         return redirect(request.META.get('HTTP_REFERER', '/'))
 
 
+def _standardized_prefix(taken):
+    """``std_``, or ``amprepo_std_`` when an uploaded column already has one of the names."""
+    if taken & set(harmonized_display.export_columns('std_')):
+        return 'amprepo_std_'
+    return 'std_'
+
+
 def standardized_export(project_id, sample_meta, taken):
     """``(columns, {sample name: {column: cell}})``: the standardized columns of the metadata TSV.
 
@@ -1758,9 +1767,7 @@ def standardized_export(project_id, sample_meta, taken):
         return [], {}
     if not records or not any(name in records for name in sample_meta):
         return [], {}
-    prefix = 'std_'
-    if taken & set(harmonized_display.export_columns(prefix)):
-        prefix = 'amprepo_std_'
+    prefix = _standardized_prefix(taken)
     columns = harmonized_display.export_columns(prefix)
     cells = {name: harmonized_display.export_cells(records[name], prefix)
              for name in sample_meta if name in records}
@@ -1873,6 +1880,89 @@ def project_metadata_download(request, project_name):
     response = HttpResponse(output.getvalue(), content_type='text/tab-separated-values')
     response['Content-Disposition'] = f'attachment; filename="{safe_name}_metadata.tsv"'
     return response
+
+
+@download_gate
+def project_sheet_download(request, project_name):
+    """The project's metadata sheet as stored: the file to edit and upload back.
+
+    Only what sheets put there -- ``sample_name``, the identity columns and
+    every uploaded column -- with each cell as stored. Uploaded back unedited on
+    the edit page it changes nothing (docs/metadata-sheet-contract.md §5.1),
+    which the full metadata TSV cannot promise: that one adds the analysis's own
+    values and the standardized ones.
+    """
+    import csv
+    import io
+
+    project = get_one_project(project_name)
+    if not project:
+        raise Http404("Project not found")
+    refusal = project_access_refusal(request, project)
+    if refusal is not None:
+        return refusal
+    stored = get_extra_metadata_from_project(project)
+    if not stored:
+        raise Http404("No metadata sheet has been uploaded for this project")
+    identity = ['sample_name'] + [c for c in ('original_sample_name', 'sample_name_alias')
+                                  if any(c in m for m in stored.values())]
+    columns = list(identity)
+    for metadata in stored.values():
+        for key in metadata:
+            if key not in columns and str(key).lower() not in identity:
+                columns.append(key)
+    output = io.StringIO()
+    writer = csv.writer(output, delimiter='\t', lineterminator='\n')
+    writer.writerow(columns)
+    for name, metadata in stored.items():
+        cells = {'sample_name': name, **metadata}
+        # NaN is how older uploads stored a blank cell: written blank, so the
+        # sheet reads as it was uploaded.
+        writer.writerow([str(cells.get(c)) if _has_metadata_value(cells.get(c)) else '' for c in columns])
+    safe_name = project.get('project_name', project_name).replace(' ', '_').replace('/', '_')
+    response = HttpResponse(output.getvalue(), content_type='text/tab-separated-values')
+    response['Content-Disposition'] = f'attachment; filename="{safe_name}_sheet.tsv"'
+    return response
+
+
+def metadata_sheet_template(request):
+    """A sheet with the standard columns as its header row (docs/metadata-sheet-contract.md §4.3)."""
+    response = HttpResponse('\t'.join(harmonized_sheet.template_header()) + '\n',
+                            content_type='text/tab-separated-values')
+    response['Content-Disposition'] = 'attachment; filename="amplicon_repository_metadata_template.tsv"'
+    return response
+
+
+# The most rows the upload-time check reads; a larger sheet is checked with
+# scripts/diagnostics/check_metadata_sheet.py instead.
+SHEET_CHECK_MAX_ROWS = 100000
+
+
+def metadata_sheet_check(request):
+    """The upload preview's check: ``POST {headers, rows}`` -> how the site will read the sheet.
+
+    *rows* carry only the columns the site reads (the page filters them with
+    ``harmonize.sheet.READ_COLUMNS``); *headers* is every column of the sheet.
+    Signed-in users only, as uploads are. Nothing is stored.
+    """
+    if request.method != 'POST':
+        return JsonResponse({'error': 'POST only'}, status=405)
+    if not request.user.is_authenticated:
+        return JsonResponse({'error': 'Sign in to check a sheet.'}, status=403)
+    try:
+        body = json.loads(request.body)
+        headers = [str(h) for h in body.get('headers') or []]
+        rows = body.get('rows') or []
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+            raise ValueError('rows must be a list of objects')
+    except (ValueError, TypeError, AttributeError) as e:
+        return JsonResponse({'error': f'Unreadable request: {e}'}, status=400)
+    if len(rows) > SHEET_CHECK_MAX_ROWS:
+        return JsonResponse({'error': f'The sheet has more than {SHEET_CHECK_MAX_ROWS:,} rows, '
+                                      'too many to check here.'}, status=413)
+    from .feature_index import harmonization_resolver
+    report = harmonized_sheet.check(rows, harmonization_resolver(), headers=headers)
+    return JsonResponse(report)
 
 
 def update_project_download_count(project, project_name):
@@ -2088,6 +2178,16 @@ def sample_metadata_download(request, project_name, sample_name):
     if not sample_metadata:
         # The page hides the button in this case; this answers a direct link.
         raise Http404("No metadata recorded for this sample")
+    # The standardized values follow, keyed as the project TSV's columns are, so
+    # one script reads both files. A failure costs these keys, never the file.
+    try:
+        records = sample_harmonized_records(project['_id'], sample_name)
+    except Exception:
+        logging.exception('standardized values for the sample metadata download of %s', sample_name)
+        records = None
+    if records:
+        prefix = _standardized_prefix(set(sample_metadata))
+        sample_metadata = {**sample_metadata, **harmonized_display.export_cells(records, prefix)}
     response = HttpResponse(sample_metadata_json(sample_metadata).encode('utf-8'),
                             content_type='application/json')
     response['Content-Disposition'] = f'attachment; filename={sample_name}.json'
@@ -4834,6 +4934,15 @@ def edit_project_page(request, project_name):
         if not form.is_valid():
             return _render_edit_project_page(request, project, form, status=400)
 
+        # A sheet the edit could not apply is refused before anything is written.
+        # Without a new archive it applies to these samples, so it must name one.
+        if metadata_file:
+            refusal = metadata_sheet_refusal(
+                metadata_file, None if request.FILES.getlist('document') else project)
+            if refusal is not None:
+                return _render_edit_project_page(request, project, form, status=400,
+                                                 alert_message=refusal)
+
         # Also before anything is written. A sheet with no new archive applies to
         # these samples, so its size can be known exactly and refused right away.
         if (metadata_file and not request.FILES.getlist('document')
@@ -6234,6 +6343,16 @@ def create_project(request):
                           {'run': form, 'all_alias': json.dumps(get_all_alias())},
                           status=400)
         
+        # The project's samples do not exist until the archive is aggregated, so
+        # only the sheet's own shape can be checked here.
+        sheet = request.FILES.get("metadataFile")
+        refusal = metadata_sheet_refusal(sheet) if sheet else None
+        if refusal is not None:
+            return render(request, 'pages/create_project.html',
+                          {'run': form, 'all_alias': json.dumps(get_all_alias()),
+                           'alert_message': refusal},
+                          status=400)
+
         # Get the remap_sample_names parameter from POST request
         remap_sample_names = request.POST.get('remap_sample_names', 'false').lower() == 'true'
         print(f'Remap sample names with sample_name_alias: {remap_sample_names}')
