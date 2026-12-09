@@ -86,7 +86,8 @@ The host page drives this via MetadataPreview.attach(); see the two call sites.
   .metadata-check-title { font-weight: 600; margin-bottom: 4px; }
   .metadata-check table { font-size: 0.9em; border-collapse: collapse; margin-bottom: 4px; }
   .metadata-check td { padding: 2px 10px 2px 0; vertical-align: top; }
-  .metadata-check .unread-value { color: #842029; }
+  .metadata-check-intro { color: #495057; font-size: 0.9em; margin-bottom: 6px; }
+  .metadata-check .unread-value { color: #495057; font-size: 0.9em; padding-left: 1em; }
   .metadata-check .muted { color: #6c757d; font-size: 0.9em; }
   .metadata-preview-tablewrap {
     max-height: 320px;
@@ -543,6 +544,11 @@ window.MetadataPreview = (function () {
         title.className = 'metadata-check-title';
         title.textContent = 'How the site will read this sheet';
         block.appendChild(title);
+        var intro = document.createElement('div');
+        intro.className = 'metadata-check-intro';
+        intro.textContent = 'Every value is stored exactly as you wrote it. This shows which of them the site ' +
+            'can also turn into standardized metadata for search. Nothing here stops the upload.';
+        block.appendChild(intro);
 
         if (report.dropped && report.dropped.length) {
             block.appendChild(makeNote('info', 'Ignored on upload, because the site\'s own download adds them: ' +
@@ -561,21 +567,23 @@ window.MetadataPreview = (function () {
             var cell = tr.insertCell();
             cell.appendChild(document.createTextNode(describeOutcomes(info.outcomes) +
                 (info.columns.length ? ', from ' + info.columns.join(', ') : ', from the cancer type')));
-            [['unmappable', 'not recognised'], ['conflicting', 'columns disagree']].forEach(function (pair) {
+            [['unmappable', 'Not standardized, kept as written'],
+             ['conflicting', 'Columns disagree, left for review']].forEach(function (pair) {
                 var entries = info[pair[0]] || [];
                 entries.slice(0, MAX_LISTED_VALUES).forEach(function (entry) {
                     var line = document.createElement('div');
                     line.className = 'unread-value';
                     var cells = Object.keys(entry.evidence).map(function (column) {
-                        return column + ' = "' + entry.evidence[column] + '"';
-                    }).join('; ');
-                    line.textContent = '• ' + pair[1] + ': ' + cells + ' (' + num(entry.samples) + ')';
+                        return '"' + entry.evidence[column] + '" in ' + column;
+                    }).join(', ');
+                    line.textContent = pair[1] + ': ' + cells + ' (' + num(entry.samples) +
+                        (entry.samples === 1 ? ' sample)' : ' samples)');
                     cell.appendChild(line);
                 });
                 if (entries.length > MAX_LISTED_VALUES) {
                     var more = document.createElement('div');
-                    more.className = 'muted';
-                    more.textContent = '• and ' + num(entries.length - MAX_LISTED_VALUES) + ' more ' + pair[1];
+                    more.className = 'unread-value';
+                    more.textContent = '… and ' + num(entries.length - MAX_LISTED_VALUES) + ' more like these';
                     cell.appendChild(more);
                 }
             });

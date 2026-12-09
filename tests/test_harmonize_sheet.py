@@ -17,14 +17,14 @@ def resolver():
 
 def test_the_check_reads_what_indexing_reads(resolver):
     rows = [{'sample_name': f'S{i}', 'Cancer_Type': 'Lung adenocarcinoma', 'specimen_kind': 'tumor_tissue',
-             'sex': 'F' if i == 0 else 'female', 'notes': 'x'} for i in range(3)]
+             'sex': 'x' if i == 0 else 'female', 'notes': 'x'} for i in range(3)]
     report = check(rows, resolver)
     assert report['has_sample_name'] and report['samples'] == 3
     assert report['fields']['cancer_type']['outcomes'] == {'synonym/high': 3}
     assert report['fields']['specimen_kind']['outcomes'] == {'column/high': 3}
     sex = report['fields']['sex']
     assert sex['outcomes'] == {'synonym/high': 2, 'unmappable': 1}
-    assert sex['unmappable'] == [{'evidence': {'sex': 'F'}, 'samples': 1}]
+    assert sex['unmappable'] == [{'evidence': {'sex': 'x'}, 'samples': 1}]
     assert report['unread'] == ['notes']
     assert 'assay_analyte' in report['not_stated']
 

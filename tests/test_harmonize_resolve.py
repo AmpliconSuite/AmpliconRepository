@@ -954,3 +954,8 @@ def test_an_age_in_days_is_converted_and_a_column_in_years_wins(resolver):
     # 17,520 days is 47.97 years; the sheet's own years column stands.
     both = resolver.resolve({'age_in_years': '48', 'age_in_days': '17520'})['age']
     assert both['value']['years'] == 48 and both['absence_reason'] is None
+
+
+def test_one_letter_sex_abbreviations(resolver):
+    assert resolver.resolve({'sex': 'F'})['sex']['value'] == 'female'
+    assert resolver.resolve({'patient_sex': 'm'})['sex']['value'] == 'male'
