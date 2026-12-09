@@ -173,8 +173,9 @@ consumers read (§15); the review interface (§16).
   `Sample_type`, `Tissue_of_origin` and `Sample_metadata_JSON` stay exactly as
   they are and keep every current use (§17, I1).
 - Validating or constraining metadata at upload. Uploads keep accepting any
-  sheet. (A later change may suggest vocabulary terms at upload; nothing here
-  requires or forbids it.)
+  sheet's content. What a sheet is, its standard columns, the structural checks
+  that refuse a sheet and the check shown when an upload begins are defined in
+  [metadata-sheet-contract.md](metadata-sheet-contract.md).
 - Harmonizing project-level fields other than as evidence for samples.
 - Treatment, stage, grade, race and ethnicity. They are present in some
   projects (`tumor_stage`, `pathologic_stage`, `treatment_status`, `race`) and
@@ -489,6 +490,8 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
   diagnosis/sampling as the source states it, and is the canonical form. Units
   other than years (days, months) are converted and the conversion recorded in
   the evidence.
+  An age in days (`age_in_days`) becomes completed years, and a column in
+  years wins over it.
   `source_group` is set only when the source gives a category instead of a
   number — HCMI's `age_group` (`Pediatrics`/`AYA`/`Adults`), or a non-numeric
   `age` such as "Adult" — and holds the source's label verbatim.
@@ -546,7 +549,10 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
   or that is stated only in words naming no value ("PromethION"), takes the
   site's value: `wgs`, `genomic_dna`, `bulk` (source
   `site_default`, confidence `high`, rule `site_assay.<part>`). Values that
-  disagree stay `conflicting`. A read type nothing states, on a sample whose
+  disagree stay `conflicting`. A part's own standard column (`assay_analyte`
+  and so on, docs/metadata-sheet-contract.md §2) is a statement: a value
+  spelled as one of the part's values is read as it stands (source `column`),
+  and wording there that names no value is `unmappable`, never the site value. A read type nothing states, on a sample whose
   aggregation recorded no tool, is `short_read` (rule
   `site_assay.no_tool_recorded`).
 - The aggregator writes AmpliconArchitect as the tool unless it finds a CoRAL

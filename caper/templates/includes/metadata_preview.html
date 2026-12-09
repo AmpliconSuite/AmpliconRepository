@@ -82,6 +82,12 @@ The host page drives this via MetadataPreview.attach(); see the two call sites.
     color: #41464b;
   }
   .metadata-chip.recognized { background-color: #d1e7dd; color: #0f5132; }
+  .metadata-check { margin: 8px 0; }
+  .metadata-check-title { font-weight: 600; margin-bottom: 4px; }
+  .metadata-check table { font-size: 0.9em; border-collapse: collapse; margin-bottom: 4px; }
+  .metadata-check td { padding: 2px 10px 2px 0; vertical-align: top; }
+  .metadata-check .unread-value { color: #842029; }
+  .metadata-check .muted { color: #6c757d; font-size: 0.9em; }
   .metadata-preview-tablewrap {
     max-height: 320px;
     overflow: auto;
@@ -121,12 +127,14 @@ The host page drives this via MetadataPreview.attach(); see the two call sites.
   }
 </style>
 
-<div id="metadataPreviewPanel" class="metadata-preview-panel" style="display: none;">
+<div id="metadataPreviewPanel" class="metadata-preview-panel" style="display: none;"
+     data-check-url="{% url 'metadata_sheet_check' %}">
   <div class="metadata-preview-title">
     Metadata preview <span class="metadata-preview-filename" id="metadataPreviewFilename"></span>
   </div>
   <div id="metadataPreviewCoverage"></div>
   <div id="metadataPreviewNotes"></div>
+  <div id="metadataPreviewCheck"></div>
   <div id="metadataPreviewColumns"></div>
   <div class="metadata-preview-tablewrap" id="metadataPreviewTableWrap">
     <table class="metadata-preview-table" id="metadataPreviewTable">
@@ -470,11 +478,148 @@ window.MetadataPreview = (function () {
         document.getElementById('metadataPreviewCoverage').textContent = '';
         document.getElementById('metadataPreviewColumns').textContent = '';
         document.getElementById('metadataPreviewFooter').textContent = '';
+        document.getElementById('metadataPreviewCheck').textContent = '';
         document.getElementById('metadataPreviewTableWrap').style.display = 'none';
         var notes = document.getElementById('metadataPreviewNotes');
         notes.textContent = '';
         notes.appendChild(makeNote('error', message));
         panel.style.display = '';
+    }
+
+    // ── How the site will read the sheet (harmonize.sheet.check, on the server) ──
+
+    var ABSENT = ['missing', 'unmappable', 'conflicting', 'not_applicable'];
+    var MAX_LISTED_VALUES = 6;
+
+    function readColumns() {
+        var node = document.getElementById('metadata-read-columns');
+        if (!node) { return null; }
+        try { return JSON.parse(node.textContent); } catch (e) { return null; }
+    }
+
+    function csrfToken() {
+        var field = document.querySelector('input[name="csrfmiddlewaretoken"]');
+        if (field) { return field.value; }
+        var match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+        return match ? decodeURIComponent(match[1]) : '';
+    }
+
+    /** The rows as objects, holding only sample_name and the columns the site reads. */
+    function rowsToSend(result, wanted) {
+        var keep = [];
+        result.header.forEach(function (name, index) {
+            var lower = name.toLowerCase();
+            if (lower === 'sample_name' || wanted.indexOf(lower) >= 0) { keep.push(index); }
+        });
+        return result.rows.map(function (row) {
+            var out = {};
+            keep.forEach(function (index) { out[result.header[index]] = text(row[index]); });
+            return out;
+        });
+    }
+
+    function describeOutcomes(outcomes) {
+        var total = 0, valued = 0, byConfidence = {};
+        Object.keys(outcomes).forEach(function (key) {
+            total += outcomes[key];
+            if (ABSENT.indexOf(key) < 0) {
+                valued += outcomes[key];
+                var confidence = key.indexOf('/') >= 0 ? key.split('/')[1] : key;
+                byConfidence[confidence] = (byConfidence[confidence] || 0) + outcomes[key];
+            }
+        });
+        var parts = Object.keys(byConfidence).map(function (c) {
+            return num(byConfidence[c]) + ' ' + c;
+        });
+        return num(valued) + ' of ' + num(total) + ' samples standardized' +
+            (parts.length ? ' (' + parts.join(', ') + ' confidence)' : '');
+    }
+
+    function renderCheck(container, report) {
+        container.textContent = '';
+        var block = document.createElement('div');
+        block.className = 'metadata-check';
+        var title = document.createElement('div');
+        title.className = 'metadata-check-title';
+        title.textContent = 'How the site will read this sheet';
+        block.appendChild(title);
+
+        if (report.dropped && report.dropped.length) {
+            block.appendChild(makeNote('info', 'Ignored on upload, because the site\'s own download adds them: ' +
+                report.dropped.join(', ') + '.'));
+        }
+        var fields = Object.keys(report.fields || {});
+        if (!fields.length) {
+            block.appendChild(makeNote('info', 'No column of this sheet is a standard column, so it adds ' +
+                'no standardized metadata. Every column is still kept and shown.'));
+        }
+        var table = document.createElement('table');
+        fields.forEach(function (field) {
+            var info = report.fields[field];
+            var tr = table.insertRow();
+            tr.insertCell().textContent = info.label;
+            var cell = tr.insertCell();
+            cell.appendChild(document.createTextNode(describeOutcomes(info.outcomes) +
+                (info.columns.length ? ', from ' + info.columns.join(', ') : ', from the cancer type')));
+            [['unmappable', 'not recognised'], ['conflicting', 'columns disagree']].forEach(function (pair) {
+                var entries = info[pair[0]] || [];
+                entries.slice(0, MAX_LISTED_VALUES).forEach(function (entry) {
+                    var line = document.createElement('div');
+                    line.className = 'unread-value';
+                    var cells = Object.keys(entry.evidence).map(function (column) {
+                        return column + ' = "' + entry.evidence[column] + '"';
+                    }).join('; ');
+                    line.textContent = '• ' + pair[1] + ': ' + cells + ' (' + num(entry.samples) + ')';
+                    cell.appendChild(line);
+                });
+                if (entries.length > MAX_LISTED_VALUES) {
+                    var more = document.createElement('div');
+                    more.className = 'muted';
+                    more.textContent = '• and ' + num(entries.length - MAX_LISTED_VALUES) + ' more ' + pair[1];
+                    cell.appendChild(more);
+                }
+            });
+        });
+        if (fields.length) { block.appendChild(table); }
+        if (report.unread && report.unread.length) {
+            var unread = document.createElement('div');
+            unread.className = 'muted';
+            unread.textContent = 'Kept and shown, not standardized: ' + report.unread.join(', ') + '.';
+            block.appendChild(unread);
+        }
+        container.appendChild(block);
+    }
+
+    /** Ask the server how it will read the parsed sheet; silent where it cannot. */
+    function checkOnServer(result) {
+        var container = document.getElementById('metadataPreviewCheck');
+        var panel = document.getElementById('metadataPreviewPanel');
+        var wanted = readColumns();
+        if (!container) { return; }
+        container.textContent = '';
+        if (!wanted || !panel || !panel.dataset.checkUrl || result.sampleNameIndex < 0 || !result.rowCount) {
+            return;
+        }
+        container.appendChild(makeNote('info', 'Checking how the site will read this sheet…'));
+        fetch(panel.dataset.checkUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrfToken()},
+            body: JSON.stringify({headers: result.header, rows: rowsToSend(result, wanted)})
+        }).then(function (response) {
+            return response.json().then(function (body) { return {ok: response.ok, body: body}; });
+        }).then(function (answer) {
+            if (!answer.ok) {
+                container.textContent = '';
+                container.appendChild(makeNote('warning', 'The sheet could not be checked: ' +
+                    (answer.body.error || 'unknown error') + ' It can still be uploaded.'));
+                return;
+            }
+            renderCheck(container, answer.body);
+        }).catch(function () {
+            container.textContent = '';
+            container.appendChild(makeNote('warning', 'The sheet could not be checked. It can still be uploaded.'));
+        });
     }
 
     function hide() {
@@ -503,6 +648,7 @@ window.MetadataPreview = (function () {
             readGrid(file).then(function (grid) {
                 var result = analyze(grid, options.projectSampleNames || null);
                 render(result, file.name);
+                checkOnServer(result);
                 if (options.onResult) { options.onResult(result); }
             }).catch(function (err) {
                 renderError(err.message, file.name);

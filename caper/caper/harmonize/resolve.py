@@ -25,6 +25,7 @@ age-group label kept verbatim -- are source ``column``, with the column as their
 rule. A sex column's "Male" is a ``synonym``: it is mapped to a term.
 """
 
+import math
 import re
 
 from . import vocab
@@ -35,7 +36,7 @@ from .normalize import as_number, fold, parts
 # indexer folds it into each harmonized project's digest, as it folds in the
 # rule-set version, so the drift check reports every such project stale until
 # it is reindexed under the new code.
-RESOLVER_VERSION = 3
+RESOLVER_VERSION = 4
 
 # Fields a human decision can set. Tissue and every field read from cancer type
 # follow a decided cancer type, as they follow a resolved one.
@@ -85,6 +86,8 @@ CELLOSAURUS_ID = re.compile(r'^CVCL_[A-Z0-9]{4}$')
 DEPMAP_ID = re.compile(r'^ACH-\d{6}$')
 
 MAX_AGE_YEARS = 130
+# Days in a year, for an age stated in days.
+DAYS_PER_YEAR = 365.25
 IDH_TEXT = {'idh wildtype': 'idh_wildtype', 'idh wild type': 'idh_wildtype',
             'idh mutant': 'idh_mutant', 'idh mutated': 'idh_mutant'}
 
@@ -445,12 +448,33 @@ class Resolver:
         return self._single_valued(evidence, candidates, vocab_version=release)
 
     def specimen_site(self, evidence):
-        candidates = [c for column, raw, kind in evidence.items
-                      for c in self._tissue_candidates('specimen_site', column, raw,
-                                                       tree_match=kind != 'hint')]
+        candidates = []
+        for column, raw, kind in evidence.items:
+            stated = self._as_stated(column, raw, vocab.SPECIMEN_SITES_EXTRA) if kind == 'enum' else None
+            if stated is not None:
+                candidates.append(stated)
+                continue
+            candidates.extend(self._tissue_candidates('specimen_site', column, raw,
+                                                      tree_match=kind != 'hint'))
         return self._single_valued(evidence, candidates, vocab_version=self.tree.release)
 
     # ── enumerations ────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _as_stated(column, raw, allowed):
+        """A standard column's cell spelled as one of the field's values, as a candidate, or None."""
+        value = fold(raw).replace(' ', '_')
+        if value in allowed:
+            return Candidate(value, 'column', 'high', column, raw, f'column:{column}')
+        return None
+
+    def _stated_candidates(self, field, column, raw, kind, allowed):
+        """Candidates from a text or ``enum`` cell: the stated value first, else the synonyms."""
+        if kind == 'enum':
+            stated = self._as_stated(column, raw, allowed)
+            if stated is not None:
+                return [stated]
+        return list(self._enum_candidates(field, column, raw, allowed))
 
     def _enum_candidates(self, field, column, raw, allowed):
         for folded in parts(raw):
@@ -509,8 +533,8 @@ class Resolver:
                 candidates.append(Candidate('cell_line', 'id_lookup', 'high', column, raw,
                                             'model_identity'))
             else:
-                found = list(self._enum_candidates('specimen_kind', column, raw, vocab.SPECIMEN_KINDS))
-                if kind == 'text':
+                found = self._stated_candidates('specimen_kind', column, raw, kind, vocab.SPECIMEN_KINDS)
+                if kind == 'text' or (kind == 'enum' and not any(c.source == 'column' for c in found)):
                     found += self._cancer_qualified('specimen_kind', column, raw, solid)
                 (forms if kind == 'model_form' else candidates).extend(found)
         # A stated form counts only once something else says the sample is a model.
@@ -531,8 +555,8 @@ class Resolver:
                     candidates.append(Candidate(state, 'id_lookup', 'high', column, raw,
                                                 f'tcga_barcode:{raw}'))
                 continue
-            candidates.extend(self._enum_candidates('disease_state', column, raw,
-                                                    vocab.DISEASE_STATES))
+            candidates.extend(self._stated_candidates('disease_state', column, raw, kind,
+                                                      vocab.DISEASE_STATES))
         return self._single_valued(evidence, candidates)
 
     def sex(self, evidence):
@@ -552,7 +576,7 @@ class Resolver:
         reads when the aggregation recorded no tool (``vocab.READ_TYPE_WITHOUT_TOOL``);
         a recorded tool that is neither AmpliconArchitect nor CoRAL leaves it ``unmappable``.
         """
-        candidates, names_nothing = [], False
+        candidates, names_nothing, stated_unread = [], False, False
         for column, raw, kind in evidence.items:
             if kind == 'tool':
                 read_type = vocab.READ_TYPE_OF_TOOL.get(fold(raw))
@@ -562,10 +586,16 @@ class Resolver:
                     candidates.append(Candidate(read_type, 'id_lookup', 'high', column, raw,
                                                 'reconstruction_tool'))
                 continue
-            found = list(self._enum_candidates(part, column, raw, vocab.ASSAY_PARTS[part]))
+            found = self._stated_candidates(part, column, raw, kind, vocab.ASSAY_PARTS[part])
             candidates.extend(found)
-            if not found and kind == 'text' and not self._names_an_assay_part(column, raw):
+            if not found and kind == 'enum':
+                # The part's own column states it: wording that names no value
+                # is unreadable, not a reason to fall back on the site's value.
+                stated_unread = True
+            elif not found and kind == 'text' and not self._names_an_assay_part(column, raw):
                 names_nothing = True
+        if not candidates and stated_unread:
+            return self._record(absence='unmappable', items=evidence.items)
         if not candidates:
             if part in vocab.SITE_ASSAY:
                 return self._site_value(part, evidence.items, vocab.SITE_ASSAY[part],
@@ -648,13 +678,20 @@ class Resolver:
     # ── age, survival ───────────────────────────────────────────────────────
 
     def age(self, evidence):
-        years, groups = [], []
+        years, from_days, groups = [], [], []
         for column, raw, kind in evidence.items:
-            number = as_number(raw) if kind == 'number' else None
-            if number is not None and 0 <= number <= MAX_AGE_YEARS:
+            number = as_number(raw) if kind in ('number', 'number_days') else None
+            if number is not None and kind == 'number_days':
+                # Completed years, as an age is stated. A column in years wins.
+                number = math.floor(number / DAYS_PER_YEAR) if number >= 0 else None
+                if number is not None and number <= MAX_AGE_YEARS:
+                    from_days.append(Candidate(number, 'column', 'high', column, raw,
+                                               f'column:{column}/{DAYS_PER_YEAR}'))
+            elif number is not None and 0 <= number <= MAX_AGE_YEARS:
                 years.append(Candidate(number, 'column', 'high', column, raw, f'column:{column}'))
             elif kind in ('number', 'group_label') and as_number(raw) is None:
                 groups.append(Candidate(raw, 'column', 'high', column, raw, f'column:{column}'))
+        years = years or from_days
         if len({c.value for c in years}) > 1:
             return self._record(absence='conflicting', items=evidence.items)
         if not years and not groups:

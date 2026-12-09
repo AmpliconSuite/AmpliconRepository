@@ -901,3 +901,56 @@ def test_a_cellosaurus_pleural_mesothelioma_is_pleural(resolver):
     out = cancer(resolver, cellosaurus_ncit_id='C45663', cancer_type='Mesothelioma',
                  primary_disease='Lung Cancer', lineage='lung')
     assert code_of(out) == 'PLMESO'
+
+
+# ── standard columns (docs/metadata-sheet-contract.md §2) ───────────────────
+
+@pytest.mark.parametrize('column, written, field, value', [
+    ('specimen_kind', 'tumor_tissue', 'specimen_kind', 'tumor_tissue'),
+    ('specimen_kind', 'Cell line', 'specimen_kind', 'cell_line'),
+    ('specimen_site', 'bone_marrow', 'specimen_site', 'bone_marrow'),
+    ('disease_state', 'Metastatic', 'disease_state', 'metastatic'),
+    ('assay_strategy', 'wes', 'assay_strategy', 'wes'),
+    ('assay_analyte', 'cell_free_dna', 'assay_analyte', 'cell_free_dna'),
+    ('assay_resolution', 'single_cell', 'assay_resolution', 'single_cell'),
+    ('assay_read_type', 'long_read', 'assay_read_type', 'long_read'),
+])
+def test_a_standard_column_spelled_as_a_value_is_read_as_it_stands(resolver, column, written, field, value):
+    record = resolver.resolve({column: written})[field]
+    assert record['value'] == value
+    assert (record['source'], record['confidence'], record['rule']) == ('column', 'high', f'column:{column}')
+
+
+def test_other_wording_in_a_standard_column_goes_through_the_synonyms(resolver):
+    record = resolver.resolve({'specimen_kind': 'Tumor'})['specimen_kind']
+    assert (record['value'], record['source']) == ('tumor_tissue', 'synonym')
+    # An organ in the specimen-site column is a tissue node, as in biopsy_site.
+    assert resolver.resolve({'specimen_site': 'Lung'})['specimen_site']['value'] == 'LUNG'
+
+
+def test_two_values_in_a_standard_column_are_conflicting(resolver):
+    assert resolver.resolve({'disease_state': 'primary | metastatic'})['disease_state']['absence_reason'] == 'conflicting'
+
+
+def test_a_stated_analyte_beats_the_site_value_and_an_unreadable_one_does_not_fall_back(resolver):
+    # Before the contract the column was not read, and the site value hid the statement.
+    assert resolver.resolve({'assay_analyte': 'cell_free_dna'})['assay_analyte']['value'] == 'cell_free_dna'
+    record = resolver.resolve({'assay_analyte': 'plasma'})['assay_analyte']
+    assert (record['value'], record['absence_reason']) == (None, 'unmappable')
+    # A part's own column is no evidence for another part.
+    assert resolver.resolve({'assay_analyte': 'cell_free_dna'})['assay_strategy']['source'] == 'site_default'
+
+
+def test_column_synonyms_for_sex_and_age(resolver):
+    assert resolver.resolve({'biological_sex': 'female'})['sex']['value'] == 'female'
+    assert resolver.resolve({'age_in_years': '48'})['age']['value']['years'] == 48
+    assert resolver.resolve({'age_years': '7'})['pediatric']['value'] is True
+
+
+def test_an_age_in_days_is_converted_and_a_column_in_years_wins(resolver):
+    record = resolver.resolve({'age_in_days': '6500'})['age']
+    assert record['value']['years'] == 17
+    assert record['rule'] == 'column:age_in_days/365.25'
+    # 17,520 days is 47.97 years; the sheet's own years column stands.
+    both = resolver.resolve({'age_in_years': '48', 'age_in_days': '17520'})['age']
+    assert both['value']['years'] == 48 and both['absence_reason'] is None

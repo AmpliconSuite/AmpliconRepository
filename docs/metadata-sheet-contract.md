@@ -85,10 +85,16 @@ write the other.
 column is invisible to the harmonizer. Checked locally against rules at
 `a62be38` (2026-12-08); the same holds for `specimen_kind` and `disease_state`.
 
+In a standard column, wording that names no value is `unmappable`. For the
+assay parts this differs from the site value of D18: an `assay_analyte` cell
+reading "plasma" is a statement the site could not read, so the sample does not
+fall back to `genomic_dna`.
+
 Further spellings of existing facts are added as column synonyms, not as more
 recommended names: `biological_sex` → `sex`; `age_in_years`, `age_years` →
 `age`; `age_in_days` → `age`, converted, with years winning when both are
-given.
+given. An age in days becomes completed years (days / 365.25, rounded down),
+and the rule records the conversion (`column:age_in_days/365.25`).
 
 No sheet on the site uses any of the new names (production, 2026-12-08), so
 adding them changes no value on the site today. It does change the rule set, so
@@ -178,21 +184,34 @@ script written against one reads the other.
 
 ### 5.1 Round trip
 
-The contract's promise: **download the project TSV, edit cells, upload it on the
-edit page, and only the edited cells change.** Two things break it today
-(measured 2026-12-04, simulating uploads on copies of live documents):
+The promise: **download the project's sheet, edit cells, upload it on the edit
+page, and only the edited cells change.** It is made for the **sheet download**
+(`project/<id>/download_sheet`): `sample_name`, the identity columns and every
+uploaded column, each cell as stored. It is not made for the metadata TSV,
+which is an export. Uploading an unedited TSV back adds, as sheet columns, the
+analysis's own values the TSV merges in: `reference_genome`,
+`number_of_AA_amplicons`, `run_metadata_file`, `sample_description` and the
+rest of the aggregator's per-sample record (measured locally on PCAWG and
+GBM39, 2026-12-08). That record's keys are whatever the pipeline was given, so
+the upload cannot tell them from a submitter's columns without reading every
+sample's record. Sheets on the site do state some of these names themselves
+(`reference_genome`, `sample_description`; production, 2026-12-08), so they
+cannot simply be reserved.
 
-1. Older uploads stored some numbers as numbers. The TSV writes `64.0`, the
-   upload reads the text `"64.0"`, and the stored value changes type. Review
-   groups are keyed on the text, so they re-key. Fix: a cell whose text equals
-   the stored value's text keeps the stored value.
+Two things broke even the sheet's round trip (measured 2026-12-04, simulating
+uploads on copies of live documents), and both are fixed:
+
+1. Older uploads stored some numbers as numbers. The download writes `64.0`,
+   the upload reads the text `"64.0"`, and the stored value changed type.
+   Review groups are keyed on the text, so they re-keyed. Now a cell whose text
+   equals the stored value's text keeps the stored value.
 2. A blank cell in a `cancer_type`, `sample_type` or `tissue_of_origin` column
-   writes NaN onto every feature row's copy of that field, over the value the
-   aggregator wrote. Fix: a blank cell clears the sheet's value only. The
-   feature row keeps what the aggregator gave it.
+   wrote NaN onto every feature row's copy of that field, over the value the
+   aggregator wrote. Now a blank cell clears what an earlier sheet put there
+   (the row goes back to the aggregator's `Not Provided`) and leaves a value
+   the aggregator wrote alone.
 
-With §3.2 (derived columns dropped) and these two fixes, an unedited TSV
-uploaded back changes nothing. A test pins that.
+A test downloads a sheet, uploads it back and asserts the project is unchanged.
 
 ## 6 · Columns the site has no use for
 

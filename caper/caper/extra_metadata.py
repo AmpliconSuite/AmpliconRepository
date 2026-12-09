@@ -13,6 +13,13 @@ from .sample_metadata_rows import METADATA_KEY, sample_metadata_of
 # copied verbatim into extra_metadata_from_csv.
 IDENTITY_COLUMNS = ('sample_name', 'original_sample_name', 'sample_name_alias')
 
+# Per-row copies of three sheet columns, read per row by search among others.
+PROMOTED_COLUMNS = {'cancer_type': 'Cancer_type', 'sample_type': 'Sample_type',
+                    'tissue_of_origin': 'Tissue_of_origin'}
+
+# What the aggregator writes in a per-row field nothing stated.
+NOT_PROVIDED = 'Not Provided'
+
 # Bucket for samples that have metadata but no usable cancer_type value.
 UNSPECIFIED_CATEGORY = 'Not specified'
 
@@ -38,6 +45,24 @@ def _has_metadata_value(value):
     except (TypeError, ValueError):
         pass
     return bool(str(value).strip())
+
+
+def _same_cell(stored, value):
+    """Whether an uploaded cell restates a stored value. Uploads read every cell
+    as text, while older uploads stored numbers as numbers: 64.0 comes back from
+    the download as "64.0", and storing that would change the value's type."""
+    return str(stored).strip() == str(value).strip()
+
+
+def drop_derived_columns(df):
+    """*df* without the ``std_`` columns the site's own TSV download appends, and their names.
+
+    They are the site's output, not the submitter's statement
+    (docs/metadata-sheet-contract.md §3.2).
+    """
+    from .harmonize.sheet import DERIVED_COLUMNS
+    dropped = [c for c in df.columns if str(c).strip().lower() in DERIVED_COLUMNS]
+    return df.drop(columns=dropped), dropped
 
 
 def _metadata_value(row, key):
@@ -249,6 +274,8 @@ def _apply_metadata_to_runs(project_runs, metadata_lookup, old_extra_metadata=No
 
             samples_updated += 1
 
+            # The sheet's previous value of each promoted column, before this one applies.
+            previous = old_metadata_lookup.get(sample_name) or {}
             holder = holders.get(sample_name)
             if holder is None:
                 holders[sample_name] = sample
@@ -275,6 +302,8 @@ def _apply_metadata_to_runs(project_runs, metadata_lookup, old_extra_metadata=No
                     if str(key).lower() in IDENTITY_COLUMNS:
                         continue
                     if _has_metadata_value(value):
+                        if key in metadata and _same_cell(metadata[key], value):
+                            continue
                         metadata[key] = value
                     else:
                         metadata.pop(key, None)
@@ -288,14 +317,19 @@ def _apply_metadata_to_runs(project_runs, metadata_lookup, old_extra_metadata=No
 
             # These three are read per row, by search among others, so every row
             # keeps them.
+            # A blank cell clears what an earlier sheet put there, and leaves a
+            # value the aggregator wrote alone; it never writes a blank.
             for key, value in row.items():
-                normalized_key = str(key).lower()
-                if normalized_key == 'cancer_type':
-                    sample["Cancer_type"] = value
-                if normalized_key == 'sample_type':
-                    sample["Sample_type"] = value
-                if normalized_key == 'tissue_of_origin':
-                    sample["Tissue_of_origin"] = value
+                field = PROMOTED_COLUMNS.get(str(key).lower())
+                if field is None:
+                    continue
+                if _has_metadata_value(value):
+                    if not _same_cell(sample.get(field), value):
+                        sample[field] = value
+                else:
+                    earlier = _metadata_value(previous, key)
+                    if _has_metadata_value(earlier) and _same_cell(sample.get(field), earlier):
+                        sample[field] = NOT_PROVIDED
 
             # Metadata attachment and sample renaming are separate operations.
             # When remapping is declined, retain the name supplied by the new
@@ -342,6 +376,9 @@ def process_metadata_no_request(project_runs, metadata_file=None, old_extra_meta
     try:
         # Read metadata file
         df = _read_metadata_file(metadata_file=metadata_file, file_path=file_path)
+        df, dropped = drop_derived_columns(df)
+        if dropped:
+            logging.info(f"process_metadata_no_request: dropped derived columns {dropped}")
 
         file_read_time = time.time()
         logging.info(f"process_metadata_no_request: File read took {file_read_time - start_time:.4f}s")
@@ -367,6 +404,36 @@ def process_metadata_no_request(project_runs, metadata_file=None, old_extra_meta
     except Exception as e:
         logging.exception("Error processing metadata")
         raise ValueError(f"Error processing file: {str(e)}")
+
+
+def metadata_sheet_refusal(metadata_file, project=None):
+    """Why an uploaded sheet is refused, or None (docs/metadata-sheet-contract.md §4.1).
+
+    Content is never a reason: only a sheet that cannot be read, one without a
+    ``sample_name`` column, and -- when *project* is given, its samples being
+    the ones the sheet applies to -- one none of whose rows names one of them.
+    Each of these would otherwise be accepted and apply nothing. The file is
+    left rewound for the caller.
+    """
+    try:
+        df = _read_metadata_file(metadata_file=metadata_file)
+    except Exception as e:
+        return f'The metadata sheet could not be read: {e}'
+    finally:
+        if hasattr(metadata_file, 'seek'):
+            metadata_file.seek(0)
+    if not any(str(c).strip().lower() == 'sample_name' for c in df.columns):
+        return ('The metadata sheet has no "sample_name" column. Without it no metadata '
+                'can be matched to samples, so nothing was changed.')
+    if project is None or not project.get('runs'):
+        return None
+    known = set(_build_retained_metadata_lookup(get_extra_metadata_from_project(project)))
+    known.update(str(row.get('Sample_name')) for rows in project['runs'].values()
+                 for row in rows or () if row.get('Sample_name'))
+    if not set(_build_metadata_lookup_from_dataframe(df)) & known:
+        return ('No row of the metadata sheet names a sample of this project, so nothing '
+                'was changed. Check that sample_name holds the names the project uses.')
+    return None
 
 
 def get_metadata_file_from_request(request):
