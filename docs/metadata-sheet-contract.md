@@ -211,7 +211,20 @@ uploads on copies of live documents), and both are fixed:
    (the row goes back to the aggregator's `Not Provided`) and leaves a value
    the aggregator wrote alone.
 
+A third came up on dev: older uploads stored a blank cell as NaN, and the
+upload dropped such keys. Blank over a stored blank is now no change, and the
+download writes it as an empty cell.
+
 A test downloads a sheet, uploads it back and asserts the project is unchanged.
+Measured against production (2026-12-08 PST; a read-only copy of the sheet
+fields of all 17 current projects with a sheet, run through the download and
+the upload locally): 16 come back with every sample's metadata and every
+feature row unchanged. In one, 140 samples that never had an
+`original_sample_name` get one, from their current name. The upload records
+that identity whenever a sheet names a sample, so it is a one-time fill.
+A second round trip changes nothing anywhere. A project still in the older
+storage form, with the metadata copied onto every feature row, is converted to
+one copy per sample by any upload; its samples read the same.
 
 ## 6 · Columns the site has no use for
 
