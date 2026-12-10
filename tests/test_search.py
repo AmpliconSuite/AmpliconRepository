@@ -1039,6 +1039,20 @@ def test_fulltext_search_returns_200(loaded_datasets, request_factory, test_user
     assert resp.status_code == 200
 
 
+def _project_list(content):
+    """The projects the page's project picker offers (every one the user may search)."""
+    import json
+    import re as _re
+    found = _re.search(rb'<script id="adv-projects" type="application/json">(.*?)</script>', content, _re.S)
+    return json.loads(found.group(1)) if found else []
+
+
+def _without_project_list(content):
+    """The page less the picker's list of project names, which every search page carries."""
+    import re as _re
+    return _re.sub(rb'<script id="adv-projects" type="application/json">.*?</script>', b'', content, flags=_re.S)
+
+
 @pytest.mark.integration
 @pytest.mark.functional
 def test_fulltext_search_no_match(loaded_datasets, request_factory, test_user):
@@ -1051,8 +1065,9 @@ def test_fulltext_search_no_match(loaded_datasets, request_factory, test_user):
     # Neither of the loaded projects should appear in results.
     # (The query string itself is echoed back in the form, so we check known project
     # names from loaded_datasets rather than the query string.)
-    assert b'FuncTest_Small' not in resp.content
-    assert b'FuncTest_Medium' not in resp.content
+    page = _without_project_list(resp.content)
+    assert b'FuncTest_Small' not in page
+    assert b'FuncTest_Medium' not in page
 
 
 @pytest.mark.integration
@@ -1097,8 +1112,10 @@ def test_search_private_hidden_to_nonmember(
     assert resp.status_code == 200
     # The project name is echoed as the form's search-field value, so we check
     # for the actual sample name (GBM39) which only appears in rendered result rows.
-    assert b'GBM39' not in resp.content, \
+    assert b'GBM39' not in _without_project_list(resp.content), \
         "Private project samples must not appear in search results for non-members"
+    # Nor is the project offered in the page's project picker.
+    assert 'FuncTest_Small' not in [p['name'] for p in _project_list(resp.content)]
 
 
 @pytest.mark.slow

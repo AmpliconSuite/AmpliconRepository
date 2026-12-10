@@ -1,0 +1,305 @@
+// The Advanced search form (advanced_search.html). Genes, cancer types and the
+// sample box are wired by gene_autocomplete.html; this adds the project and
+// specimen-site pickers, the tissue list, the pills and All filters, and says
+// in words what is set.
+(function () {
+  var form = document.getElementById('searchForm');
+  if (!form || !form.classList.contains('adv-search')) { return; }
+  var ov = form.querySelector('.adv-ov');
+  function $(s, r) { return (r || form).querySelector(s); }
+  function $$(s, r) { return Array.prototype.slice.call((r || form).querySelectorAll(s)); }
+  function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+  function fold(t) { return String(t || '').toLowerCase(); }
+  function data(id) { var el = document.getElementById(id); return el ? JSON.parse(el.textContent) : []; }
+  var PROJECTS = data('adv-projects'), SITES = data('adv-sites');
+
+  // ---- chips that carry a hidden input; removed with their x ----
+  function makeChip(cls, name, value, text, label) {
+    var c = document.createElement('span');
+    c.className = 'adv-chip ' + cls;
+    c.dataset.value = value;
+    c.dataset.text = text;
+    var hidden = document.createElement('input');
+    hidden.type = 'hidden'; hidden.name = name; hidden.value = value;
+    var remove = document.createElement('button');
+    remove.type = 'button'; remove.innerHTML = '&times;';
+    remove.setAttribute('aria-label', 'Remove ' + text);
+    c.appendChild(hidden);
+    c.appendChild(document.createTextNode(label || text));
+    c.appendChild(remove);
+    return c;
+  }
+  form.addEventListener('click', function (ev) {
+    var b = ev.target.closest('.adv-chip > button');
+    if (b) { ev.stopPropagation(); b.parentNode.remove(); sync(); }
+  });
+
+  // A list under a text box: every match, the list scrolls; Enter takes the first.
+  function picker(input, list, rows, choose, onEmpty) {
+    function show() {
+      var r = rows(input.value.trim());
+      list.innerHTML = r.head + r.items.join('');
+      list.hidden = false;
+    }
+    input.addEventListener('input', show);
+    input.addEventListener('focus', show);
+    input.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && !list.hidden) { list.hidden = true; ev.stopPropagation(); }
+      else if (ev.key === 'Enter') {
+        var first = !list.hidden && $('.adv-sug', list);
+        if (first) { ev.preventDefault(); first.click(); }
+        else if (onEmpty) { onEmpty(ev); }
+      } else if (ev.key === 'ArrowDown' && !list.hidden) {
+        var f = $('.adv-sug', list); if (f) { ev.preventDefault(); f.focus(); }
+      }
+    });
+    list.addEventListener('keydown', function (ev) {
+      var cur = ev.target.closest('.adv-sug'); if (!cur) { return; }
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        var all = $$('.adv-sug', list), i = all.indexOf(cur) + (ev.key === 'ArrowDown' ? 1 : -1);
+        if (i < 0) { input.focus(); } else if (all[i]) { all[i].focus(); }
+      } else if (ev.key === 'Escape') { list.hidden = true; input.focus(); }
+    });
+    list.addEventListener('mousedown', function (ev) { if (ev.target.closest('.adv-sug')) { ev.preventDefault(); } });
+    list.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      var b = ev.target.closest('.adv-sug'); if (!b) { return; }
+      choose(b); input.value = ''; input.focus(); show();
+    });
+    document.addEventListener('click', function (ev) {
+      if (ev.target !== input && !list.contains(ev.target)) { list.hidden = true; }
+    });
+    return show;
+  }
+
+  // ---- projects: picked from the list, each a chip; or one "name contains" chip ----
+  var pbox = $('[data-project-chips]'), pIn = $('.adv-proj-in'), psug = $('.adv-psug');
+  function pchips() { return $$('.adv-chip', pbox); }
+  picker(pIn, psug, function (text) {
+    var t = fold(text), taken = pchips().map(function (c) { return c.dataset.value; });
+    var hits = PROJECTS.filter(function (p) { return taken.indexOf(p.id) < 0 && (!t || fold(p.name).indexOf(t) >= 0); });
+    if (t) {
+      hits.sort(function (a, b) { return (fold(a.name).indexOf(t) === 0 ? 0 : 1) - (fold(b.name).indexOf(t) === 0 ? 0 : 1) || b.n - a.n; });
+    }
+    var head = '<div class="adv-sug-head">' + (hits.length
+      ? hits.length + ' project' + (hits.length > 1 ? 's' : '') + (t ? ' match' : '') + ' &middot; samples in each'
+      : (t ? 'No project name contains &ldquo;' + esc(text) + '&rdquo;' : 'No more projects')) + '</div>';
+    var items = hits.map(function (p) {
+      return '<button type="button" class="adv-sug" data-id="' + esc(p.id) + '" data-name="' + esc(p.name) + '"><b>' + esc(p.name) + '</b>'
+        + (p.restricted ? '<span>private</span>' : '') + '<span class="adv-n">' + Number(p.n).toLocaleString('en-US') + '</span></button>';
+    });
+    if (t) {
+      items.push('<button type="button" class="adv-sug adv-sug-any" data-any="' + esc(text) + '"><span>Every project whose name contains &ldquo;<b>' + esc(text) + '</b>&rdquo;</span></button>');
+    }
+    return {head: head, items: items};
+  }, function (b) {
+    if (b.dataset.any !== undefined) {
+      pchips().forEach(function (c) { if (c.dataset.value === '~') { c.remove(); } });
+      // One: the name search reads | and & as operators, so two texts cannot be joined safely.
+      var c = makeChip('adv-chip-p', 'project_name', b.dataset.any, 'name contains ' + b.dataset.any,
+                       'name contains “' + b.dataset.any + '”');
+      c.dataset.value = '~';
+      pbox.insertBefore(c, pIn);
+    } else {
+      pbox.insertBefore(makeChip('adv-chip-p', 'project_id', b.dataset.id, b.dataset.name), pIn);
+    }
+    sync();
+  });
+  pIn.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Backspace' && !pIn.value) { var l = pchips().pop(); if (l) { l.remove(); sync(); } }
+  });
+  pbox.addEventListener('click', function () { pIn.focus(); });
+
+  // ---- specimen site: every site listed with its samples ----
+  var sbox = $('[data-site-chips]'), sIn = $('.adv-site-in'), ssug = $('.adv-ssug');
+  function schips() { return $$('.adv-chip', sbox); }
+  picker(sIn, ssug, function (text) {
+    var t = fold(text), taken = schips().map(function (c) { return c.dataset.value; });
+    var hits = SITES.filter(function (r) {
+      return taken.indexOf(r.value) < 0 && (!t || fold(r.name).indexOf(t) >= 0 || fold(r.value.replace(/_/g, ' ')).indexOf(t) >= 0);
+    });
+    var head = '<div class="adv-sug-head">' + (hits.length
+      ? hits.length + ' site' + (hits.length > 1 ? 's' : '') + (t ? ' match' : '') + ' &middot; public samples'
+      : 'No site matches &ldquo;' + esc(text) + '&rdquo;') + '</div>';
+    return {head: head, items: hits.map(function (r) {
+      return '<button type="button" class="adv-sug' + (r.n ? '' : ' is-zero') + '" data-v="' + esc(r.value) + '" data-t="' + esc(r.name) + '"><b>'
+        + esc(r.name) + '</b><span>' + esc(r.kind) + '</span><span class="adv-n">' + Number(r.n).toLocaleString('en-US') + '</span></button>';
+    })};
+  }, function (b) {
+    sbox.appendChild(makeChip('', 'specimen_site', b.dataset.v, b.dataset.t));
+    sync();
+  });
+  sIn.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Backspace' && !sIn.value) { var l = schips().pop(); if (l) { l.remove(); sync(); } }
+  });
+
+  // ---- the tissue list and the cancer-type chips say the same thing ----
+  var cbox = $('[data-cancer-chips]'), cIn = $('.cancer-chip-input');
+  function cchips() { return $$('.cancer-chip', cbox); }
+  function cancerChip(param, value) {
+    return cchips().filter(function (c) { return c.dataset.param === param && c.dataset.value === value; })[0];
+  }
+  function tickTissues() {
+    $$('[data-tissue],[data-group]').forEach(function (i) {
+      i.checked = !!cancerChip(i.dataset.group ? 'grouping' : 'oncotree', i.dataset.group || i.dataset.tissue);
+    });
+  }
+  $$('[data-tissue],[data-group]').forEach(function (i) {
+    i.addEventListener('change', function () {
+      var param = i.dataset.group ? 'grouping' : 'oncotree', value = i.dataset.group || i.dataset.tissue;
+      var have = cancerChip(param, value);
+      if (i.checked && !have) {
+        var c = document.createElement('span');
+        c.className = 'cancer-chip'; c.dataset.param = param; c.dataset.value = value;
+        c.innerHTML = '<input type="hidden" name="' + param + '" value="' + esc(value) + '">' + esc(i.dataset.name)
+          + '<button type="button" class="cancer-chip-remove" aria-label="Remove ' + esc(i.dataset.name) + '">&times;</button>';
+        cbox.insertBefore(c, cIn);
+      } else if (!i.checked && have) {
+        have.remove();
+      }
+    });
+  });
+  new MutationObserver(function () { tickTissues(); sync(); }).observe(cbox, {childList: true});
+
+  // ---- pills open their filter; All filters shows every filter at once ----
+  function closePops() {
+    $$('.adv-pop').forEach(function (p) { p.hidden = true; });
+    $$('.adv-pill').forEach(function (b) { b.classList.remove('is-open'); b.setAttribute('aria-expanded', 'false'); });
+  }
+  $$('.adv-f').forEach(function (f) {
+    var pill = $('.adv-pill', f), pop = $('.adv-pop', f);
+    pill.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      var open = pop.hidden; closePops();
+      if (open) {
+        pop.hidden = false; pill.classList.add('is-open'); pill.setAttribute('aria-expanded', 'true');
+        if (f.dataset.f === 'cancer') { cIn.focus(); }
+      }
+    });
+    pop.addEventListener('click', function (ev) { ev.stopPropagation(); });
+    $('.adv-pdone', f).addEventListener('click', closePops);
+    $('.adv-pclear', f).addEventListener('click', function (ev) {
+      ev.preventDefault(); clearBody(document.querySelector('[data-body="' + f.dataset.f + '"]'));
+    });
+  });
+  document.addEventListener('click', function (ev) {
+    // The autocomplete lists hang off <body>: a pick there is a click inside the filter.
+    if (!ev.target.closest('.adv-ov') && !ev.target.closest('.gene-ac-list')) { closePops(); }
+  });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { closePops(); closeAll(); } });
+
+  var TITLES = {};
+  $$('.adv-f').forEach(function (f) { TITLES[f.dataset.f] = $('.adv-pill', f).dataset.title; });
+  function openAll() {
+    closePops();
+    $$('[data-slots]', ov).forEach(function (col) {
+      col.innerHTML = '';
+      col.dataset.slots.split(' ').forEach(function (k) {
+        var h = document.createElement('h3'); h.textContent = TITLES[k]; col.appendChild(h);
+        col.appendChild(document.querySelector('[data-body="' + k + '"]'));
+      });
+    });
+    ov.hidden = false; sync();
+    $('.adv-x', ov).focus();
+  }
+  function closeAll() {
+    if (ov.hidden) { return; }
+    $$('.adv-f').forEach(function (f) {
+      var b = document.querySelector('[data-body="' + f.dataset.f + '"]');
+      $('.adv-pop', f).insertBefore(b, $('.adv-pop-foot', f));
+    });
+    ov.hidden = true; sync();
+  }
+  $('.adv-allbtn').addEventListener('click', function (ev) { ev.stopPropagation(); openAll(); });
+  $('.adv-x', ov).addEventListener('click', closeAll);
+  ov.addEventListener('click', function (ev) { if (ev.target === ov) { closeAll(); } });
+  $('.adv-clear2', ov).addEventListener('click', function (ev) { ev.preventDefault(); clearAll(); });
+
+  // ---- what is set, in words; the pills say their values ----
+  function ticked(name) { return $$('input[name="' + name + '"]:checked').map(function (i) { return i.dataset.label; }); }
+  function val(name) { var i = $('input[name="' + name + '"]'); return i ? i.value.trim() : ''; }
+  function chipText(c) {
+    return c.dataset.text || Array.prototype.filter.call(c.childNodes, function (n) { return n.nodeType === 3; })
+      .map(function (n) { return n.textContent; }).join('').trim();
+  }
+  function short(list) { return list.length ? list[0] + (list.length > 1 ? ' +' + (list.length - 1) : '') : ''; }
+  function state() {
+    var lo = val('age_min'), hi = val('age_max');
+    var age = lo || hi ? 'age ' + (lo && hi ? lo + '–' + hi : lo ? lo + '+' : 'up to ' + hi) : '';
+    var species = $('input[name="species"]:checked');
+    return {
+      cancer: cchips().map(chipText),
+      specimen: ticked('specimen_kind').concat(schips().map(function (c) { return 'from ' + c.dataset.text; })),
+      disease: ticked('disease_state'),
+      patient: ticked('sex').concat([age, species && species.value ? species.dataset.label : ''].filter(Boolean), ticked('has_os')),
+      seq: ticked('assay_read_type').concat(ticked('assay_analyte')),
+      conf: ticked('confidence')
+    };
+  }
+  function snapshot() {
+    var params = new URLSearchParams(new FormData(form));
+    var kept = [];
+    params.forEach(function (v, k) { if (v.trim()) { kept.push(k + '=' + v.trim()); } });
+    return kept.sort().join('&');
+  }
+  // The form as the results below were searched with; set once the other
+  // scripts (gene_autocomplete.html, on DOMContentLoaded) have set up its boxes.
+  var searched = null;
+  function sync() {
+    var s = state(), any = false, words = [];
+    $$('.adv-f').forEach(function (f) {
+      var pill = $('.adv-pill', f), v = s[f.dataset.f];
+      pill.classList.toggle('is-set', v.length > 0);
+      pill.innerHTML = (v.length ? esc(pill.dataset.title) + ': <b>' + esc(short(v)) + '</b>' : esc(pill.dataset.title)) + ' <i class="fas fa-caret-down" aria-hidden="true"></i>';
+      pill.title = v.join(', ');
+      if (v.length) { any = true; words.push(esc(pill.dataset.title) + ' <b>' + esc(v.join(' or ')) + '</b>'); }
+    });
+    var amps = ticked('classquery').length;
+    var genes = $$('.gene-chip').length;
+    $('.adv-clear').hidden = !(any || genes || pchips().length || val('metadata_sample_name') || amps < 6 || $$('.adv-chip-x').length);
+    $('.adv-amphint').textContent = amps === 6 ? 'All types: click one to leave it out' : amps === 0 ? 'None ticked: all types are searched' : '';
+    $('.adv-dlg-sum', ov).innerHTML = words.length ? words.join(' &middot; ') : 'No sample filters set.';
+    var stale = searched !== null && snapshot() !== searched;
+    $('.adv-stale').hidden = !stale;
+    $$('.adv-go').forEach(function (b) { b.classList.toggle('is-stale', stale); });
+  }
+  form.addEventListener('change', sync);
+  form.addEventListener('input', function (ev) { if (ev.target !== pIn && ev.target !== sIn) { sync(); } });
+  new MutationObserver(sync).observe($('[data-gene-chips]'), {childList: true});
+
+  function clearBody(b) {
+    if (!b) { return; }
+    $$('input[type=checkbox]', b).forEach(function (i) { i.checked = false; });
+    $$('.adv-seg', b).forEach(function (s) { s.querySelector('input').checked = true; });
+    $$('input[type=number],input[type=text]', b).forEach(function (i) { i.value = ''; });
+    $$('.cancer-chip,.adv-chip', b).forEach(function (c) { c.remove(); });
+    sync();
+  }
+  function clearAll() {
+    $$('.gene-chip,.cancer-chip,.adv-chip').forEach(function (c) { c.remove(); });
+    $$('input[type=checkbox]').forEach(function (i) { i.checked = i.name === 'classquery'; });
+    $$('input[name="species"]')[0].checked = true;
+    $$('input[type=number],input[type=text]').forEach(function (i) { i.value = ''; });
+    $('.gene-match').hidden = true;
+    sync();
+  }
+  $('.adv-clear').addEventListener('click', function (ev) { ev.preventDefault(); clearAll(); });
+
+  // Empty boxes stay out of the link: it holds what the search was made with.
+  form.addEventListener('submit', function () {
+    closeAll();
+    $$('input[name]').forEach(function (i) {
+      var empty = (i.type === 'text' || i.type === 'number' || i.type === 'radio' || i.type === 'hidden') && !i.value.trim();
+      var oneGene = (i.name === 'gene_match' || i.name === 'gene_scope') && $$('.gene-chip').length < 2;
+      if (empty || oneGene) { i.disabled = true; }
+    });
+  });
+  // Back to a page whose fields were disabled on the way out: enable them again.
+  window.addEventListener('pageshow', function () { $$('input[disabled]').forEach(function (i) { i.disabled = false; }); });
+
+  tickTissues();
+  sync();
+  function remember() { if ('searched' in form.dataset) { searched = snapshot(); sync(); } }
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', remember); } else { remember(); }
+})();

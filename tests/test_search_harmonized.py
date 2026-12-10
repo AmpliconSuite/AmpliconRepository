@@ -5,13 +5,11 @@ the same filter must return the same samples from both. Harmonized values exist
 only on feature-index rows; a search that asks for one when the index cannot
 serve it is refused, never answered without the filter.
 """
-import re
-
 import pytest
 from django.http import HttpResponse
 
 from caper.harmonize import query
-from caper.harmonize.vocab import ASSAY_PARTS, DISEASE_STATES, SEXES, SPECIES, SPECIMEN_KINDS
+from caper.harmonize.vocab import DISEASE_STATES, SEXES, SPECIES, SPECIMEN_KINDS
 
 from test_api_harmonized import _names, harmonized  # noqa: F401  (fixture)
 
@@ -134,25 +132,45 @@ def test_the_suggest_route_answers_from_memory(request_factory):
 
 # ── The form ────────────────────────────────────────────────────────────────
 
+def _offered(form):
+    """Every name the form sends, with the values it offers, as the page writes them."""
+    offered = {f['name']: [o['value'] for o in f['options']]
+               for f in (form['specimen_kind'], form['disease_state'], form['sex'],
+                         form['read_type'], form['analyte'], form['confidence'])}
+    offered['oncotree'] = [t['value'] for t in form['tissues']]
+    offered['grouping'] = [form['precursor']['value']]
+    offered['specimen_site'] = [r['value'] for r in form['sites']]
+    offered['species'] = [o['value'] for o in form['species'] if o['value']]
+    return offered
+
+
 def test_the_form_offers_exactly_the_values_the_filters_accept():
-    fields = query.form_fields({})
-    offered = {f['name']: [o['value'] for o in f['options']] for f in fields['fields'] + fields['assay']}
+    form = query.advanced_form({})
+    offered = _offered(form)
     assert offered['specimen_kind'] == list(SPECIMEN_KINDS)
-    assert offered['disease_state'] == list(DISEASE_STATES)
-    assert [o['value'] for o in fields['sex']['options']] == list(SEXES) + ['not_stated']
-    offered['sex'] = [o['value'] for o in fields['sex']['options']]
-    assert offered['species'] == list(SPECIES)
-    for part, values in query.PAGE_ASSAY.items():
-        assert offered[part] == [v for v in ASSAY_PARTS[part] if v in values]
-    assert set(offered) & set(ASSAY_PARTS) == set(query.PAGE_ASSAY)
+    assert offered['disease_state'] == list(DISEASE_STATES) + ['not_stated']
+    assert offered['sex'] == list(SEXES) + ['not_stated']
+    assert offered['species'] == [str(v) for v in SPECIES]
+    assert offered['confidence'] == list(query.CONFIDENCE_LEVELS)
+    assert offered['specimen_site'][-1] == 'not_stated'
+    assert set(offered['specimen_site'][:-1]) == set(query.specimen_sites())
     for name, values in offered.items():
         for value in values:
             query.parse(lambda param, n=name, v=value: [str(v)] if param == n else [])
 
 
+def test_every_tissue_is_offered_with_its_samples():
+    """All of them, in two columns: a tissue with no samples yet is still a choice."""
+    form = query.advanced_form({}, counts={'oncotree': {'LUNG': 7}, 'grouping': {}, 'specimen_site': {}})
+    tissues = form['tissues']
+    assert len(tissues) == len([n for n in query.specimen_sites() if n.isupper()])
+    assert tissues[0] == {'value': 'LUNG', 'name': 'Lung', 'count': 7, 'checked': False}
+    assert all(t['count'] == 0 for t in tissues[1:])
+
+
 def test_sex_is_ticked_in_any_combination():
     parsed = query.parse(lambda name: {'sex': ['female', 'not_stated']}.get(name, []))
-    sex = query.form_fields(parsed)['sex']
+    sex = query.advanced_form(parsed)['sex']
     assert [o['value'] for o in sex['options'] if o['checked']] == ['female', 'not_stated']
     assert {'label': 'Sex', 'text': 'Female or Not stated'} in [
         {k: line[k] for k in ('label', 'text')} for line in query.describe(parsed)]
@@ -163,29 +181,40 @@ def test_sex_is_ticked_in_any_combination():
 
 
 def test_the_page_offers_only_the_assays_ampliconsuite_analyses():
-    offered = {f['name']: [o['value'] for o in f['options']] for f in query.form_fields({})['assay']}
-    assert offered == {'assay_analyte': ['genomic_dna', 'cell_free_dna'],
-                       'assay_read_type': ['short_read', 'long_read']}
+    form = query.advanced_form({})
+    assert [o['value'] for o in form['read_type']['options']] == ['short_read', 'long_read']
+    assert [o['value'] for o in form['analyte']['options']] == ['genomic_dna', 'cell_free_dna']
 
 
-def test_an_assay_a_search_was_made_with_stays_on_the_page():
-    parsed = query.parse(lambda name: {'assay_analyte': ['cell_free_dna'], 'assay_strategy': ['wes']}.get(name, []))
-    fields = {f['name']: f for f in query.form_fields(parsed)['assay']}
-    assert [o['value'] for o in fields['assay_analyte']['options'] if o['selected']] == ['cell_free_dna']
-    assert [o['value'] for o in fields['assay_strategy']['options']] == ['wes']
-    assert [o['value'] for o in fields['assay_strategy']['options'] if o['selected']] == ['wes']
+def test_a_filter_the_page_has_no_control_for_stays_on_the_page():
+    """A link may carry any filter the API takes; the page keeps it as a chip, never drops it."""
+    parsed = query.parse(lambda name: {'assay_analyte': ['cell_free_dna'], 'assay_strategy': ['wes'],
+                                       'pediatric': ['false'], 'min_confidence': ['medium']}.get(name, []))
+    form = query.advanced_form(parsed)
+    assert [o['value'] for o in form['analyte']['options'] if o['checked']] == ['cell_free_dna']
+    extra = {x['name']: x['value'] for x in form['extra']}
+    assert extra == {'assay_strategy': 'wes', 'pediatric': 'false', 'min_confidence': 'medium'}
+    for x in form['extra']:
+        query.parse(lambda param, x=x: [x['value']] if param == x['name'] else [])
+    assert form['active']
 
 
 def test_the_form_shows_the_filters_a_search_was_made_with():
-    parsed = query.parse(lambda name: {'oncotree': ['luad'], 'sex': ['female'], 'pediatric': ['false'],
-                                       'age_min': ['40']}.get(name, []))
-    fields = query.form_fields(parsed)
-    chosen = {f['name']: [o['value'] for o in f['options'] if o['selected']] for f in fields['fields']}
-    assert [o['value'] for o in fields['sex']['options'] if o['checked']] == ['female']
-    assert chosen['pediatric'] == ['false']
-    assert fields['age_min'] == '40'
-    assert fields['chips'] == [{'param': 'oncotree', 'value': 'LUAD', 'text': 'Lung Adenocarcinoma (LUAD)'}]
-    assert fields['active']
+    parsed = query.parse(lambda name: {'oncotree': ['luad', 'LUNG'], 'sex': ['female'], 'age_min': ['40'],
+                                       'specimen_site': ['liver', 'not_stated'], 'confidence': ['high'],
+                                       'species': ['10090'], 'has_os': ['true']}.get(name, []))
+    form = query.advanced_form(parsed)
+    assert [o['value'] for o in form['sex']['options'] if o['checked']] == ['female']
+    assert form['age_min'] == '40'
+    assert form['has_os'] is True
+    assert [o['value'] for o in form['species'] if o['checked']] == ['10090']
+    assert [o['value'] for o in form['confidence']['options'] if o['checked']] == ['high']
+    assert form['chips'] == [{'param': 'oncotree', 'value': 'LUAD', 'text': 'Lung Adenocarcinoma (LUAD)'},
+                             {'param': 'oncotree', 'value': 'LUNG', 'text': 'Lung (LUNG)'}]
+    assert [t['value'] for t in form['tissues'] if t['checked']] == ['LUNG']
+    assert [c['value'] for c in form['site_chips']] == ['LIVER', 'not_stated']
+    assert form['extra'] == []
+    assert form['active']
 
 
 # ── The page searches what the API searches ─────────────────────────────────
@@ -377,7 +406,7 @@ def test_an_unavailable_index_is_said_on_the_page(search_page, monkeypatch):
 
 @pytest.mark.integration
 def test_the_results_page_renders_the_filters_and_the_picker(monkeypatch, harmonized):  # noqa: F811
-    """Rendered for real: the form (twice, with the header's copy) and the note in words."""
+    """Rendered for real: the form, once, and the note in words."""
     from django.conf import settings
     from django.contrib.auth.models import AnonymousUser
     from django.contrib.messages.storage.fallback import FallbackStorage
@@ -395,9 +424,63 @@ def test_the_results_page_renders_the_filters_and_the_picker(monkeypatch, harmon
     html = search_results(request).content.decode()
     assert 'Standardized metadata:' in html
     assert '<b>lung</b> &rarr; <b>Lung (LUNG)</b>' in html
-    assert html.count('class="cancer-chip-input" name="cancer_type_text"') == 2
-    assert html.count('<input type="hidden" name="oncotree" value="LUNG">') == 2
-    assert re.search(r'name="sex" value="male"\s+id="[^"]*h-sex-male" checked>', html)
+    assert html.count('class="cancer-chip-input" name="cancer_type_text"') == 1
+    assert html.count('<input type="hidden" name="oncotree" value="LUNG">') == 1
+    assert '<input type="checkbox" data-tissue="LUNG" data-name="Lung" checked>' in html
+    assert 'name="sex" value="male" data-label="Male" checked>' in html
+    # The project name searched with stays, as its one "name contains" chip.
+    assert '<input type="hidden" name="project_name" value="&quot;pytest harmonized api&quot;">' in html
     assert 'pytest_ha_lusc' in html and 'pytest_ha_luad' not in html
     assert 'name="metadata_cancer_tissue"' not in html   # the free-text boxes are gone
     assert 'Lung Squamous Cell Carcinoma (LUSC)' in html
+    assert '<meta name="robots" content="noindex">' in html
+
+
+def _get(path, params=None):
+    from django.contrib.auth.models import AnonymousUser
+    from django.contrib.messages.storage.fallback import FallbackStorage
+    from django.contrib.sessions.backends.signed_cookies import SessionStore
+    from django.test import RequestFactory
+    from caper.views import search_results
+    request = RequestFactory().get(path, params or {})
+    request.user = AnonymousUser()
+    request.session = SessionStore()
+    request._messages = FallbackStorage(request)
+    return search_results(request)
+
+
+@pytest.mark.integration
+def test_the_search_page_with_nothing_asked_is_the_empty_form():
+    """GET /search_results/ is the Advanced search, waiting: no search runs, nothing is listed."""
+    response = _get('/search_results/')
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert 'id="searchForm" class="adv-search"' in html
+    assert 'class="adv-empty"' in html
+    assert 'class="results-container"' not in html
+
+
+@pytest.mark.integration
+def test_a_search_link_searches_as_the_form_does(monkeypatch, harmonized):  # noqa: F811
+    """The same names by GET: a search is a link, and the page says what it searched."""
+    from django.conf import settings
+    monkeypatch.setattr(settings, 'USE_FEATURE_INDEX_SEARCH', True, raising=False)
+    monkeypatch.setattr('caper.feature_index.index_is_usable', lambda: True)
+    html = _get('/search_results/', {'project_name': '"pytest harmonized api"', 'oncotree': 'LUNG',
+                                     'sex': 'male'}).content.decode()
+    assert 'class="results-container"' in html
+    assert 'Standardized metadata:' in html
+    assert 'pytest_ha_lusc' in html and 'pytest_ha_luad' not in html
+    # A link naming a filter the server does not take says so, and lists nothing.
+    html = _get('/search_results/', {'oncotree': 'NOT_A_CODE'}).content.decode()
+    assert 'NOT_A_CODE' in html
+    assert 'pytest_ha_lusc' not in html
+
+
+def test_a_link_with_no_search_names_is_not_a_search():
+    """Only the search's own names make a GET a search: ?utm_source=... is the empty form."""
+    from caper.views import SEARCH_PARAMS, _search_data
+    from django.test import RequestFactory
+    assert _search_data(RequestFactory().get('/search_results/', {'utm_source': 'paper'})) is None
+    assert _search_data(RequestFactory().get('/search_results/', {'gene': 'MYC'}))['gene'] == 'MYC'
+    assert {'gene', 'project_id', 'specimen_site', 'confidence', 'classquery'} <= SEARCH_PARAMS

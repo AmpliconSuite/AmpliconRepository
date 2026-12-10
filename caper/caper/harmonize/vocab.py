@@ -226,14 +226,6 @@ def oncotree(release=RELEASE):
         return OncoTree(release, json.load(handle))
 
 
-@lru_cache(maxsize=None)
-def specimen_sites(release=RELEASE):
-    """Every value ``specimen_site`` holds: the body sites, then the organs by OncoTree tissue code."""
-    tree = oncotree(release)
-    return SPECIMEN_SITES_EXTRA + tuple(sorted(code for code, node in tree.nodes.items()
-                                               if node.get('parent') == ROOT))
-
-
 @lru_cache(maxsize=1)
 def ncit_definitions():
     """``{ncit code: (preferred name, definition)}`` for the codes the release references."""

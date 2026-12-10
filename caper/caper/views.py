@@ -7724,212 +7724,259 @@ def _harmonized_search_request(post):
     return parsed, note
 
 
-def search_results(request):
-    """Handles user queries and renders search results."""
+# What a search request may carry. A GET holding any of these is a search link
+# and runs the search; a GET holding none is the Advanced search page, empty.
+SEARCH_PARAMS = frozenset({
+    'gene', 'genequery', 'gene_match', 'gene_scope', 'project_name', 'project_id', 'scope',
+    'classquery', 'metadata_sample_name', 'metadata_sample_type', 'metadata_cancer_tissue',
+    'cancer_type_text', *harmonized_query.PARAMS,
+})
 
+
+def _search_data(request):
+    """The search a request asks for: the form's POST, or a link's query string; None for neither."""
     if request.method == "POST":
-        # Extract search parameters from POST request.  Genes arrive as text
-        # from the home box and as one ``gene`` per chip from the Advanced
-        # search; gene_search_request reads both into one request.
-        gene_request = gene_search_request(
-            genes=[_search_field(g) for g in request.POST.getlist("gene")],
-            genequery=_search_field(request.POST.get("genequery", "")),
-            match=request.POST.get("gene_match"), scope=request.POST.get("gene_scope"))
-        gene_search = gene_request["query"]
-        project_name = _search_field(request.POST.get("project_name", ""))
+        return request.POST
+    if any(key in request.GET for key in SEARCH_PARAMS):
+        return request.GET
+    return None
 
-        # The home page's Projects scope asks which projects match a name, so it
-        # gets projects back. It used to get every feature row of every
-        # matching project, which both buried the answer and was the most
-        # expensive way to compute it. Only that form posts scope; the
-        # advanced form never does, so it still searches samples by project.
-        if _search_field(request.POST.get("scope", "")) == "project_name":
-            return render(request, "pages/project_search_results.html", {
-                "project_query": project_name,
-                "projects": find_projects_by_name(project_name, request.user),
-            })
 
-        classifications_list = [_search_field(c) for c in request.POST.getlist("classquery")]  # Get multiple selections
-        # Separate the "no-amp" pseudo-classification from the real amplicon classes
-        include_no_amp = "no-amp" in classifications_list
-        amp_classifications_list = [c for c in classifications_list if c.lower() != "no-amp"]
+def _project_choices(user):
+    """The projects the search page's project box offers *user*: every one they may search.
 
-        # Preserve the original user selections before any internal processing so the
-        # template can faithfully repopulate the checkboxes on the result page.
-        original_amp_classifications = "|".join(amp_classifications_list)
-        original_include_no_amp = include_no_amp
+    ``[{'id', 'name', 'n', 'restricted'}]``, the most samples first. The same
+    projects as the home page's project search, by the same function.
+    """
+    return sorted(({'id': str(p['_id']), 'name': p.get('project_name') or '', 'n': p.get('sample_count_display') or 0,
+                    'restricted': normalize_visibility_field(p.get('private')) != 'public'}
+                   for p in find_projects_by_name(None, user)),
+                  key=lambda p: (-p['n'], p['name'].lower()))
 
-        ALL_AMP_TYPES = {'ecdna', 'fan', 'linear amplification', 'bfb', 'complex non-cyclic'}
-        checked_amp_set = {c.lower() for c in amp_classifications_list}
-        none_checked = len(classifications_list) == 0
-        all_types_checked = include_no_amp and checked_amp_set >= ALL_AMP_TYPES
 
-        # "No filter" mode: no boxes checked, or every classification plus No-Amp.
-        # Both cases return every sample (all feature types + zero-feature samples).
-        no_filter = none_checked or all_types_checked
+def _project_chips(project_ids, project_name, choices):
+    """The chips the project box opens with: each project searched, and the name text if any."""
+    names = {choice['id']: choice['name'] for choice in choices}
+    found = [{'id': str(i), 'name': names.get(str(i), str(i))} for i in project_ids]
+    return found, project_name or ''
 
-        if no_filter:
-            include_no_amp = True   # always include zero-feature in no-filter mode
-            classifications = ""
-        elif checked_amp_set >= ALL_AMP_TYPES:
-            # All amp types checked but no-amp is NOT checked:
-            # no amp-type filter, but zero-feature samples are excluded.
-            classifications = ""
-        else:
-            # Partial amp selection (or only no-amp): join selected amp types.
-            # Empty string when only no-amp is checked; search.py handles that case.
-            classifications = "|".join(amp_classifications_list)
-        sample_name = _search_field(request.POST.get("metadata_sample_name", ""))
-        sample_type = _search_field(request.POST.get("metadata_sample_type", ""))
-        cancer_tissue = _search_field(request.POST.get("metadata_cancer_tissue", ""))
-        harmonized, harmonized_note = _harmonized_search_request(request.POST)
-        # Projects chosen by id, several at once, each searched as its current
-        # version. An id naming no project stops the search and is said, as a
-        # refused filter value is.
-        try:
-            project_ids = current_project_ids(request.POST.getlist("project_id"))
-        except ProjectIdError as error:
-            project_ids = []
-            harmonized_note['error'] = error.message
-            harmonized_note['blocking'] = True
 
-        # Build user_query dict so the template can re-populate the search form.
-        # Use the ORIGINAL user selections (not the internally-processed values) so
-        # the checkboxes are restored exactly as submitted.
-        user_query = {
-            "genequery": gene_search,
-            "gene_terms": gene_request["terms"],
-            "gene_chips": [{"term": term, "title": gene_chip_title(term)}
-                           for term in gene_request["terms"]],
-            "gene_match": gene_request["match"],
-            "gene_scope": gene_request["scope"],
-            "project_name": project_name,
-            "project_ids": [str(project_id) for project_id in project_ids],
-            "classquery": original_amp_classifications,
-            "include_no_amp": original_include_no_amp,
-            "metadata_sample_name": sample_name,
-            "metadata_sample_type": sample_type,
-            "metadata_cancer_tissue": cancer_tissue,
-            "harmonized": harmonized or {},
-            "search_submitted": True,
-        }
+def search_results(request):
+    """The Advanced search page: the search form, and under it the results of a search.
 
-        # What each gene term means (gene_ids.resolve_gene_term). A term that
-        # names several genes, or nothing AmpliconSuite annotates, is not
-        # searched: the page says which genes it could mean, and the visitor
-        # picks one (Jens, 2026-10-29). The others are searched by Gene ID.
-        gene_notes = gene_resolution_notes(
-            gene_search, resolve=lambda term: gene_term_clause(term)[1])
-        if (any(note['outcome'] in BLOCKING_OUTCOMES for note in gene_notes)
-                or harmonized_note['blocking']):
-            results = {'public_projects': [], 'private_projects': [],
-                       'public_sample_data': [], 'private_sample_data': []}
-        else:
-            results = None
-
-        # Delegate to the shared search helper
-        try:
-            results = results or perform_search(
-                gene_same_sample=gene_request["same_sample"],
-                genequery=gene_search.upper() if gene_search else None,
-                project_name=project_name.upper() if project_name else None,
-                project_ids=project_ids,
-                classquery=classifications.upper() if classifications else None,
-                metadata_sample_name=sample_name.upper() if sample_name else None,
-                metadata_sample_type=sample_type.upper() if sample_type else None,
-                metadata_cancer_type=cancer_tissue.upper() if cancer_tissue else None,
-                include_no_amp=include_no_amp,
-                no_filter=no_filter,
-                user=request.user,
-                harmonized=harmonized,
-            )
-        except HarmonizedSearchUnavailable as error:
-            harmonized_note['error'] = error.message
-            harmonized_note['blocking'] = True
-            results = {'public_projects': [], 'private_projects': [],
-                       'public_sample_data': [], 'private_sample_data': []}
-        except FeatureQueryError as error:
-            # The same-sample pass refuses a gene combination that matches more
-            # samples than it will intersect (api_features.MAX_AND_SAMPLE_KEYS).
-            gene_notes.append({'outcome': 'too_broad', 'message': error.message})
-            results = {'public_projects': [], 'private_projects': [],
-                       'public_sample_data': [], 'private_sample_data': []}
-
-        public_projects = results["public_projects"]
-        private_projects = results["private_projects"]
-        public_sample_data = results["public_sample_data"]
-        private_sample_data = results["private_sample_data"]
-
-        # Calculate project filter data with counts
-        def get_project_filters(sample_data):
-            """Generate a list of projects with sample counts for filtering"""
-            project_counts = {}
-            for sample in sample_data:
-                project_id = sample['project_linkid']
-                pname = sample['project_name']
-                sname = sample.get('Sample_name')
-
-                if project_id not in project_counts:
-                    project_counts[project_id] = {
-                        'id': project_id,
-                        'name': pname,
-                        'count': 0,
-                        'unique_samples': set()
-                    }
-
-                if sname:
-                    project_counts[project_id]['unique_samples'].add(sname)
-
-            for project_id in project_counts:
-                project_counts[project_id]['count'] = len(project_counts[project_id]['unique_samples'])
-                del project_counts[project_id]['unique_samples']
-
-            return sorted(project_counts.values(), key=lambda x: x['name'])
-
-        public_project_filters = get_project_filters(public_sample_data)
-        private_project_filters = get_project_filters(private_sample_data)
-
-        public_projects_count = len(public_projects)
-        private_projects_count = len(private_projects)
-        public_samples_count = len({s.get('Sample_name') for s in public_sample_data})
-        private_samples_count = len({s.get('Sample_name') for s in private_sample_data})
-
-        query_info = {
-            "Gene Name": describe_gene_request(gene_request),
-            "Project Name": project_name,
-            "Classification": classifications,
-            "Sample Name": sample_name,
-            "Sample Type": sample_type,
-            "Cancer Type or Tissue": cancer_tissue,
-        }
-
+    A search arrives as the form's POST (the home page's box) or as a link's
+    query string (the Advanced search form, which submits by GET so that the
+    address bar holds a link to the search). Without either, the page shows
+    the form alone.
+    """
+    data = _search_data(request)
+    if data is None:
+        choices = _project_choices(request.user)
         return render(request, "pages/gene_search.html", {
-            "query_info": {k: v for k, v in query_info.items() if v},
-            "user_query": user_query,
-            "public_projects": public_projects,
-            "private_projects": private_projects,
-            "public_sample_data": public_sample_data,
-            "private_sample_data": private_sample_data,
-            "public_project_filters": public_project_filters,
-            "private_project_filters": private_project_filters,
-            "public_projects_count": public_projects_count,
-            "private_projects_count": private_projects_count,
-            "public_samples_count": public_samples_count,
-            "private_samples_count": private_samples_count,
-            "gene_notes": gene_notes,
-            "harmonized_note": harmonized_note,
-            "gene_highlight": highlight_names(gene_search) if gene_search else [],
+            "landing": True,
+            "user_query": {},
+            "project_choices": choices,
+            "project_chips": [],
+            "project_contains": "",
         })
 
+    # Genes arrive as text from the home box and as one ``gene`` per chip
+    # from the Advanced search; gene_search_request reads both into one request.
+    gene_request = gene_search_request(
+        genes=[_search_field(g) for g in data.getlist("gene")],
+        genequery=_search_field(data.get("genequery", "")),
+        match=data.get("gene_match"), scope=data.get("gene_scope"))
+    gene_search = gene_request["query"]
+    project_name = _search_field(data.get("project_name", ""))
+
+    # The home page's Projects scope asks which projects match a name, so it
+    # gets projects back. It used to get every feature row of every
+    # matching project, which both buried the answer and was the most
+    # expensive way to compute it. Only that form posts scope; the
+    # advanced form never does, so it still searches samples by project.
+    if _search_field(data.get("scope", "")) == "project_name":
+        return render(request, "pages/project_search_results.html", {
+            "project_query": project_name,
+            "projects": find_projects_by_name(project_name, request.user),
+        })
+
+    classifications_list = [_search_field(c) for c in data.getlist("classquery")]  # Get multiple selections
+    # Separate the "no-amp" pseudo-classification from the real amplicon classes
+    include_no_amp = "no-amp" in classifications_list
+    amp_classifications_list = [c for c in classifications_list if c.lower() != "no-amp"]
+
+    # Preserve the original user selections before any internal processing so the
+    # template can faithfully repopulate the checkboxes on the result page.
+    original_amp_classifications = "|".join(amp_classifications_list)
+    original_include_no_amp = include_no_amp
+
+    ALL_AMP_TYPES = {'ecdna', 'fan', 'linear amplification', 'bfb', 'complex non-cyclic'}
+    checked_amp_set = {c.lower() for c in amp_classifications_list}
+    none_checked = len(classifications_list) == 0
+    all_types_checked = include_no_amp and checked_amp_set >= ALL_AMP_TYPES
+
+    # "No filter" mode: no boxes checked, or every classification plus No-Amp.
+    # Both cases return every sample (all feature types + zero-feature samples).
+    no_filter = none_checked or all_types_checked
+
+    if no_filter:
+        include_no_amp = True   # always include zero-feature in no-filter mode
+        classifications = ""
+    elif checked_amp_set >= ALL_AMP_TYPES:
+        # All amp types checked but no-amp is NOT checked:
+        # no amp-type filter, but zero-feature samples are excluded.
+        classifications = ""
     else:
-        # A GET here has no query to run: this route is the POST target of the
-        # search form, and after a search the address bar reads /search_results/,
-        # so anyone who bookmarks their results or reloads later comes back
-        # without a body.  That is not hypothetical -- it is the only way real
-        # users reached /gene-search/ in three days of production logs, and both
-        # of them abandoned the page it sent them to.  Send them to the home page,
-        # which carries the search box, rather than to the advanced form.
-        return redirect("index")
+        # Partial amp selection (or only no-amp): join selected amp types.
+        # Empty string when only no-amp is checked; search.py handles that case.
+        classifications = "|".join(amp_classifications_list)
+    sample_name = _search_field(data.get("metadata_sample_name", ""))
+    sample_type = _search_field(data.get("metadata_sample_type", ""))
+    cancer_tissue = _search_field(data.get("metadata_cancer_tissue", ""))
+    harmonized, harmonized_note = _harmonized_search_request(data)
+    # Projects chosen by id, several at once, each searched as its current
+    # version. An id naming no project stops the search and is said, as a
+    # refused filter value is.
+    try:
+        project_ids = current_project_ids(data.getlist("project_id"))
+    except ProjectIdError as error:
+        project_ids = []
+        harmonized_note['error'] = error.message
+        harmonized_note['blocking'] = True
+
+    # Build user_query dict so the template can re-populate the search form.
+    # Use the ORIGINAL user selections (not the internally-processed values) so
+    # the checkboxes are restored exactly as submitted.
+    user_query = {
+        "genequery": gene_search,
+        "gene_terms": gene_request["terms"],
+        "gene_chips": [{"term": term, "title": gene_chip_title(term)}
+                       for term in gene_request["terms"]],
+        "gene_match": gene_request["match"],
+        "gene_scope": gene_request["scope"],
+        "project_name": project_name,
+        "project_ids": [str(project_id) for project_id in project_ids],
+        "classquery": original_amp_classifications,
+        "include_no_amp": original_include_no_amp,
+        "metadata_sample_name": sample_name,
+        "metadata_sample_type": sample_type,
+        "metadata_cancer_tissue": cancer_tissue,
+        "harmonized": harmonized or {},
+        "search_submitted": True,
+    }
+
+    # What each gene term means (gene_ids.resolve_gene_term). A term that
+    # names several genes, or nothing AmpliconSuite annotates, is not
+    # searched: the page says which genes it could mean, and the visitor
+    # picks one (Jens, 2026-10-29). The others are searched by Gene ID.
+    gene_notes = gene_resolution_notes(
+        gene_search, resolve=lambda term: gene_term_clause(term)[1])
+    if (any(note['outcome'] in BLOCKING_OUTCOMES for note in gene_notes)
+            or harmonized_note['blocking']):
+        results = {'public_projects': [], 'private_projects': [],
+                   'public_sample_data': [], 'private_sample_data': []}
+    else:
+        results = None
+
+    # Delegate to the shared search helper
+    try:
+        results = results or perform_search(
+            gene_same_sample=gene_request["same_sample"],
+            genequery=gene_search.upper() if gene_search else None,
+            project_name=project_name.upper() if project_name else None,
+            project_ids=project_ids,
+            classquery=classifications.upper() if classifications else None,
+            metadata_sample_name=sample_name.upper() if sample_name else None,
+            metadata_sample_type=sample_type.upper() if sample_type else None,
+            metadata_cancer_type=cancer_tissue.upper() if cancer_tissue else None,
+            include_no_amp=include_no_amp,
+            no_filter=no_filter,
+            user=request.user,
+            harmonized=harmonized,
+        )
+    except HarmonizedSearchUnavailable as error:
+        harmonized_note['error'] = error.message
+        harmonized_note['blocking'] = True
+        results = {'public_projects': [], 'private_projects': [],
+                   'public_sample_data': [], 'private_sample_data': []}
+    except FeatureQueryError as error:
+        # The same-sample pass refuses a gene combination that matches more
+        # samples than it will intersect (api_features.MAX_AND_SAMPLE_KEYS).
+        gene_notes.append({'outcome': 'too_broad', 'message': error.message})
+        results = {'public_projects': [], 'private_projects': [],
+                   'public_sample_data': [], 'private_sample_data': []}
+
+    public_projects = results["public_projects"]
+    private_projects = results["private_projects"]
+    public_sample_data = results["public_sample_data"]
+    private_sample_data = results["private_sample_data"]
+
+    # Calculate project filter data with counts
+    def get_project_filters(sample_data):
+        """Generate a list of projects with sample counts for filtering"""
+        project_counts = {}
+        for sample in sample_data:
+            project_id = sample['project_linkid']
+            pname = sample['project_name']
+            sname = sample.get('Sample_name')
+
+            if project_id not in project_counts:
+                project_counts[project_id] = {
+                    'id': project_id,
+                    'name': pname,
+                    'count': 0,
+                    'unique_samples': set()
+                }
+
+            if sname:
+                project_counts[project_id]['unique_samples'].add(sname)
+
+        for project_id in project_counts:
+            project_counts[project_id]['count'] = len(project_counts[project_id]['unique_samples'])
+            del project_counts[project_id]['unique_samples']
+
+        return sorted(project_counts.values(), key=lambda x: x['name'])
+
+    public_project_filters = get_project_filters(public_sample_data)
+    private_project_filters = get_project_filters(private_sample_data)
+
+    public_projects_count = len(public_projects)
+    private_projects_count = len(private_projects)
+    public_samples_count = len({s.get('Sample_name') for s in public_sample_data})
+    private_samples_count = len({s.get('Sample_name') for s in private_sample_data})
+
+    query_info = {
+        "Gene Name": describe_gene_request(gene_request),
+        "Project Name": project_name,
+        "Classification": classifications,
+        "Sample Name": sample_name,
+        "Sample Type": sample_type,
+        "Cancer Type or Tissue": cancer_tissue,
+    }
+
+    choices = _project_choices(request.user)
+    project_chips, project_contains = _project_chips(project_ids, project_name, choices)
+    return render(request, "pages/gene_search.html", {
+        "project_choices": choices,
+        "project_chips": project_chips,
+        "project_contains": project_contains,
+        "query_info": {k: v for k, v in query_info.items() if v},
+        "user_query": user_query,
+        "public_projects": public_projects,
+        "private_projects": private_projects,
+        "public_sample_data": public_sample_data,
+        "private_sample_data": private_sample_data,
+        "public_project_filters": public_project_filters,
+        "private_project_filters": private_project_filters,
+        "public_projects_count": public_projects_count,
+        "private_projects_count": private_projects_count,
+        "public_samples_count": public_samples_count,
+        "private_samples_count": private_samples_count,
+        "gene_notes": gene_notes,
+        "harmonized_note": harmonized_note,
+        "gene_highlight": highlight_names(gene_search) if gene_search else [],
+    })
+
 
 
 def ec3d_visualization(request, sample_name):

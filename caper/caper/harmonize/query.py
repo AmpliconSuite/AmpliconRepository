@@ -18,11 +18,23 @@ Several values of one filter are an OR; different filters are an AND.
 import logging
 
 from .normalize import fold
-from .vocab import ABSENCE_REASONS, ASSAY_PARTS, DISEASE_STATES, ROOT, SEXES, SPECIES, SPECIMEN_KINDS, specimen_sites
+from .vocab import (ABSENCE_REASONS, ASSAY_PARTS, DISEASE_STATES, ROOT, SEXES, SPECIES, SPECIMEN_KINDS,
+                    SPECIMEN_SITES_EXTRA)
 
 PREFIX = 'harmonized.'
 
 logger = logging.getLogger(__name__)
+
+def specimen_sites():
+    """Every value ``specimen_site`` holds: the body sites, then the organs by tissue code.
+
+    The organs are the level-1 tissues of the tree harmonization resolves
+    against, the release with the rule set's additions (Mesothelium).
+    """
+    tree = _resolver().tree
+    return SPECIMEN_SITES_EXTRA + tuple(sorted(code for code, node in tree.nodes.items()
+                                               if node.get('parent') == ROOT))
+
 
 # Filters with a closed set of values: parameter -> (flat field, accepted values).
 # The values are a tuple, or a function returning one where they come from the
@@ -441,8 +453,8 @@ _VALUE_WORDS = {
     'non_malignant': 'Non-malignant', 'second_malignancy': 'Second malignancy', 'recurrent': 'Recurrent or progressive', 'patient_derived_other': 'Other patient-derived',
 }
 
-# What the page offers for confidence. ``human`` is left to the API: it is the
-# sample's lowest rank over every field, so it keeps almost nothing.
+# How a search made with ``min_confidence`` is said. The page itself offers
+# ``confidence`` levels; ``min_confidence`` reaches it from the API's names.
 PAGE_CONFIDENCES = (('medium', 'Medium or high (leave out low)'),
                     ('high', 'High only'))
 
@@ -516,45 +528,106 @@ def chips(parsed):
     return found
 
 
-def form_fields(parsed):
-    """The page's select boxes, each with its options and the one chosen.
+# What the page says under a value, where its name alone does not say enough.
+_VALUE_HINTS = {
+    'specimen_kind': {'biofluid': 'Urine, plasma, ascites, effusions, CSF',
+                      'pdx': 'Patient-derived xenograft',
+                      'patient_derived_other': 'Neurospheres, short-term cultures, form not stated'},
+    'disease_state': {'primary': 'Includes pre-invasive and in-situ lesions',
+                      'non_malignant': 'Normal tissue or normal cells',
+                      NOT_STATED: 'No value recorded'},
+    'assay_read_type': {'short_read': 'AmpliconArchitect', 'long_read': 'CoRAL'},
+    'assay_analyte': {'genomic_dna': 'From cells', 'cell_free_dna': 'E.g. from plasma'},
+    'confidence': {'high': 'From an identifier, an exact OncoTree name or a curator',
+                   'medium': 'A reviewed synonym',
+                   'low': 'Inferred, e.g. from the project description'},
+}
+
+# The grouping the cancer-type section offers beside the tissues, and its gist.
+PAGE_GROUPING = 'PRECURSOR'
+PAGE_GROUPING_HINT = 'In-situ carcinomas, adenomas, IPMN, MGUS, Barrett esophagus'
+
+
+def _options(name, values, chosen, words=value_label):
+    hints = _VALUE_HINTS.get(name, {})
+    return {'name': name, 'label': FIELD_LABELS[name],
+            'options': [{'value': value, 'label': words(value), 'hint': hints.get(value, ''),
+                         'checked': value in chosen} for value in values]}
+
+
+def advanced_form(parsed, counts=None):
+    """What the search page's filters show, for the search *parsed* was made with.
 
     Built from the enumerations, so the page cannot offer a value the filter
-    refuses or miss one it accepts. A select takes one value on the page; the
-    API takes several. Sex is checkboxes, ticked in any combination.
-    """
-    def select(name, options):
-        chosen = parsed.get(name)
-        chosen = chosen[0] if isinstance(chosen, list) and chosen else chosen
-        return {'name': name, 'label': FIELD_LABELS[name],
-                'options': [{'value': value if not isinstance(value, bool) else str(value).lower(),
-                             'label': label, 'selected': value == chosen}
-                            for value, label in options]}
+    refuses or miss one it accepts. Every control is a checkbox, ticked in any
+    combination, except species. *counts* is ``picker_counts()``: the tissues
+    and specimen sites are listed with their public samples, every one of
+    them, those with none last.
 
-    fields = [select(name, [(v, value_label(v)) for v in accepted(name)])
-              for name in ('specimen_kind', 'disease_state')]
-    ticked = parsed.get('sex') or []
-    sex = {'name': 'sex', 'label': FIELD_LABELS['sex'],
-           'options': [{'value': v, 'label': value_label(v), 'checked': v in ticked}
-                       for v in SEXES + (NOT_STATED,)]}
-    fields.append(select('species', [(taxon, name) for taxon, name in SPECIES.items()]))
-    fields.append(select('pediatric', [(True, _BOOL_WORDS['pediatric'][True]),
-                                       (False, _BOOL_WORDS['pediatric'][False])]))
-    assay = []
-    for part, values in ASSAY_PARTS.items():
-        chosen = parsed.get(part) or []
-        shown = [v for v in values if v in PAGE_ASSAY.get(part, ()) or v in chosen]
-        if shown:
-            assay.append(select(part, [(v, value_label(v)) for v in shown]))
+    ``extra`` holds the filters a search was made with that the page has no
+    control for (from a link, or the API's names): each stays in the form,
+    said in words, and can be removed.
+    """
+    counts = picker_counts() if counts is None else counts
+    tree = _resolver().tree
+    by_code = counts.get('oncotree') or {}
+    chosen_types = set(parsed.get('oncotree') or ())
+    tissues = sorted(({'value': code, 'name': node['name'], 'count': by_code.get(code, 0),
+                       'checked': code in chosen_types}
+                      for code, node in tree.nodes.items() if node.get('parent') == ROOT),
+                     key=lambda t: (-t['count'], t['name']))
+    grouping = _grouping(PAGE_GROUPING)
+    precursor = grouping and {
+        'value': PAGE_GROUPING, 'name': grouping.get('label') or PAGE_GROUPING,
+        'hint': PAGE_GROUPING_HINT, 'count': (counts.get('grouping') or {}).get(PAGE_GROUPING, 0),
+        'checked': PAGE_GROUPING in (parsed.get('grouping') or ())}
+
+    by_site = counts.get('specimen_site') or {}
+    sites = sorted(({'value': value, 'name': site_label(value), 'n': by_site.get(value, 0),
+                     'kind': 'organ' if value in tree.nodes else 'body site'}
+                    for value in accepted('specimen_site')),
+                   key=lambda r: (-r['n'], r['name']))
+    sites.append({'value': NOT_STATED, 'name': value_label(NOT_STATED), 'n': by_site.get(NOT_STATED, 0),
+                  'kind': 'no site recorded'})
+
+    species = parsed.get('species') or []
+    assay = {part: _options(part, PAGE_ASSAY[part], parsed.get(part) or ()) for part in PAGE_ASSAY}
+    extra = []
+    for part in ASSAY_PARTS:
+        for value in parsed.get(part) or ():
+            if value not in PAGE_ASSAY.get(part, ()):
+                extra.append({'name': part, 'value': value, 'text': f'{FIELD_LABELS[part]}: {value_label(value)}'})
+    for name in BOOL_FILTERS:
+        if name in parsed and name != 'has_os':
+            extra.append({'name': name, 'value': str(parsed[name]).lower(),
+                          'text': f'{FIELD_LABELS[name]}: {_BOOL_WORDS[name][parsed[name]]}'})
+    if 'min_confidence' in parsed:
+        extra.append({'name': 'min_confidence', 'value': parsed['min_confidence'],
+                      'text': f"Every value at least {parsed['min_confidence']}"})
+    for taxon in species[1:]:
+        extra.append({'name': 'species', 'value': str(taxon), 'text': f'Species: {SPECIES[taxon]}'})
+
     return {
-        'fields': fields,
-        'sex': sex,
-        'assay': assay,
-        'confidence': select('min_confidence', PAGE_CONFIDENCES),
-        'has_os': parsed.get('has_os') is True,
+        'chips': chips(parsed),
+        'tissues': tissues,
+        'precursor': precursor,
+        'specimen_kind': _options('specimen_kind', accepted('specimen_kind'), parsed.get('specimen_kind') or ()),
+        'site_chips': [{'value': v, 'text': site_label(v)} for v in parsed.get('specimen_site') or ()],
+        'sites': sites,
+        'disease_state': _options('disease_state', accepted('disease_state') + (NOT_STATED,),
+                                  parsed.get('disease_state') or ()),
+        'sex': _options('sex', SEXES + (NOT_STATED,), parsed.get('sex') or ()),
         'age_min': _age_text(parsed.get('age_min')),
         'age_max': _age_text(parsed.get('age_max')),
-        'chips': chips(parsed),
+        'has_os': parsed.get('has_os') is True,
+        'species': [{'value': '', 'label': 'Any', 'checked': not species}] + [
+            {'value': str(taxon), 'label': name, 'checked': bool(species) and species[0] == taxon}
+            for taxon, name in SPECIES.items()],
+        'read_type': assay['assay_read_type'],
+        'analyte': assay['assay_analyte'],
+        'confidence': _options('confidence', tuple(CONFIDENCE_LEVELS), parsed.get('confidence') or (),
+                               words=str.capitalize),
+        'extra': extra,
         'active': bool(parsed),
     }
 
@@ -634,11 +707,14 @@ def _read_as_sheet_text(text):
 # pass over the 19,901 public samples takes about 1 s. A count that lags an
 # upload by up to this long only orders the list; it filters nothing.
 PICKER_COUNTS_TTL = 3600
-_PICKER_COUNTS_KEY = 'harmonize:picker-counts:v1'
+_PICKER_COUNTS_KEY = 'harmonize:picker-counts:v2'
 
 
 def picker_counts():
-    """``{'oncotree': {code: samples}, 'grouping': {name: samples}}`` over public samples.
+    """``{'oncotree': {code: samples}, 'grouping': {name: samples}, 'specimen_site': {site: samples}}``.
+
+    Over public samples. A specimen site no sample states counts under
+    ``not_stated``, as the filter matches it.
 
     A node counts every sample under it, as filtering on it returns them.
     Public samples only, for everyone: one cache entry serves every visitor,
@@ -656,10 +732,12 @@ def picker_counts():
         {'$match': {'$and': [index_access_filter(None), {'harmonized': {'$ne': None}}]}},
         {'$group': {'_id': '$sample_key',
                     'path': {'$first': f'${PREFIX}cancer_type_path'},
-                    'groupings': {'$first': f'${PREFIX}groupings'}}},
-        {'$group': {'_id': {'path': '$path', 'groupings': '$groupings'}, 'samples': {'$sum': 1}}},
+                    'groupings': {'$first': f'${PREFIX}groupings'},
+                    'site': {'$first': f'${PREFIX}specimen_site'}}},
+        {'$group': {'_id': {'path': '$path', 'groupings': '$groupings', 'site': '$site'},
+                    'samples': {'$sum': 1}}},
     ]
-    counts = {'oncotree': {}, 'grouping': {}}
+    counts = {'oncotree': {}, 'grouping': {}, 'specimen_site': {}}
     try:
         combos = list(feature_index_handle.aggregate(pipeline, allowDiskUse=True))
     except Exception:
@@ -669,6 +747,8 @@ def picker_counts():
         for param, key in (('oncotree', 'path'), ('grouping', 'groupings')):
             for value in dict.fromkeys(combo['_id'].get(key) or ()):
                 counts[param][value] = counts[param].get(value, 0) + combo['samples']
+        site = combo['_id'].get('site') or NOT_STATED
+        counts['specimen_site'][site] = counts['specimen_site'].get(site, 0) + combo['samples']
     cache.set(_PICKER_COUNTS_KEY, counts, PICKER_COUNTS_TTL)
     return counts
 
