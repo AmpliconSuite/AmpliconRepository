@@ -2,7 +2,8 @@
 // the projects whose name, description or acronym match, best first, headed by
 // an entry for all of them when there are several. Picking one opens the
 // Advanced search with those projects as chips and their feature rows listed.
-// Enter without a pick submits the form, which lists every match.
+// Enter without a pick submits the form, which lists every match. When
+// nothing matches, the list says so instead of not opening.
 // Needs SearchAutocomplete (gene_autocomplete.html).
 var CohortSuggest = (function () {
     var esc = SearchAutocomplete.escapeHtml;
@@ -20,13 +21,16 @@ var CohortSuggest = (function () {
             + (s.description ? '<span class="cohort-ac-meta">' + meta + esc(s.description) + '</span>' : '')
             + '</span>';
     }
+    function empty(text) {
+        return 'No cohort matches &ldquo;' + esc(text) + '&rdquo;';
+    }
     function open(entry) {
         var params = new URLSearchParams();
         entry.project_ids.forEach(function (id) { params.append('project_id', id); });
         window.location.assign(searchUrl + '?' + params.toString());
     }
     function attach(input, when) {
-        return SearchAutocomplete.attach(input, {suggestUrl: suggestUrl, when: when, label: label, onChoose: open});
+        return SearchAutocomplete.attach(input, {suggestUrl: suggestUrl, when: when, label: label, onChoose: open, empty: empty});
     }
     return {attach: attach, label: label};
 })();

@@ -800,6 +800,25 @@ def test_a_cohort_picked_on_home_opens_its_projects_on_the_advanced_page(page):
 
 
 @pytest.mark.browser
+def test_a_cohort_search_matching_nothing_says_so(page):
+    """
+    With no match the Cohort list opens on one line saying so, which no arrow
+    key selects; Enter still submits the search.
+    """
+    page.route('**/api/cohort-suggest/**', lambda route: route.fulfill(
+        status=200, body=json.dumps({'query': 'pcaw', 'more': 0, 'suggestions': []}),
+        content_type='application/json'))
+    page.goto('/')
+    page.click('label[for="home-scope-project_name"]')
+    page.type('#home-query', 'pcaw', delay=30)
+    page.wait_for_selector('#home-query-suggestions:not([hidden]) li.gene-ac-empty')
+    assert page.inner_text('#home-query-suggestions li.gene-ac-empty') == 'No cohort matches \u201cpcaw\u201d'
+    page.press('#home-query', 'ArrowDown')
+    assert page.get_attribute('#home-query', 'aria-activedescendant') is None
+    assert _home_link(page, lambda: page.press('#home-query', 'Enter')) == {'project_name': ['pcaw'], 'scope': ['project_name']}
+
+
+@pytest.mark.browser
 def test_a_cancer_type_picked_on_home_is_searched_by_its_code(page):
     """
     The Cancer type scope lists OncoTree types as the text is typed; a type
