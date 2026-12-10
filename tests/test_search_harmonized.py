@@ -56,6 +56,23 @@ def test_mesothelioma_searches_every_site_at_once():
     assert (entry['param'], entry['value']) == ('grouping', 'MESOTHELIOMA')
 
 
+@pytest.mark.parametrize('text', ['in situ', 'adenoma', 'DCIS', 'precancer', 'premalignant', 'pre-invasive'])
+def test_precursor_lesions_are_offered_when_one_of_them_is_typed(text):
+    """Typing a precursor type, or a word for precursors, offers the whole group too."""
+    counts = {'oncotree': {'DCIS': 3, 'AIS': 6, 'AR:TVA': 13}, 'grouping': {'PRECURSOR': 28}}
+    values = _values_with(text, counts)
+    assert 'PRECURSOR' in values, values
+    if text != 'DCIS':  # an exact code still comes first
+        assert values[0] == 'PRECURSOR', values
+
+
+def test_a_type_inside_a_group_does_not_resolve_to_the_group():
+    """The group is offered beside the type, never searched in its place."""
+    entry, entries = query.resolve_typed('DCIS')
+    assert entry['value'] == 'DCIS'
+    assert 'PRECURSOR' in [e['value'] for e in entries]
+
+
 def test_unknown_text_offers_nothing():
     assert query.suggest_cancer_types('xyzzy') == []
     assert query.resolve_typed('xyzzy') == (None, [])

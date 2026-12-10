@@ -764,7 +764,15 @@ SUBSTRING_FROM = 4
 
 # How an entry matched, best first. EXACT and READ are what typed text
 # resolves to when it is not picked from the list (resolve_typed).
-EXACT, READ, CODE_PREFIX, NAME_PREFIX, SYNONYM_PREFIX, INSIDE = range(6)
+EXACT, READ, CODE_PREFIX, NAME_PREFIX, SYNONYM_PREFIX, INSIDE, MEMBER = range(7)
+
+# Words a visitor may type for a grouping that are neither its name nor one of
+# its types. They only bring the grouping into the picker, so they live here
+# rather than in the rule set, whose version every harmonized value records.
+GROUPING_WORDS = {
+    'PRECURSOR': ('precancer', 'precancerous', 'premalignant', 'pre-malignant',
+                  'preinvasive', 'pre-invasive'),
+}
 
 
 def _word_prefix(folded_text, folded):
@@ -886,6 +894,10 @@ def suggest_cancer_types(text, counts=None):
                 offer('grouping', grouping['name'], EXACT)
             elif len(folded) >= SUGGEST_PREFIX_FROM and _word_prefix(fname, folded):
                 offer('grouping', grouping['name'], NAME_PREFIX)
+        if len(folded) >= SUGGEST_PREFIX_FROM:
+            for word in GROUPING_WORDS.get(grouping['name'], ()):
+                if _word_prefix(fold(word), folded):
+                    offer('grouping', grouping['name'], SYNONYM_PREFIX, word)
 
     code = tree.by_code.get(folded)
     if code and code != ROOT:
@@ -921,6 +933,17 @@ def suggest_cancer_types(text, counts=None):
                 offer('grouping', legacy_groupings[legacy], SYNONYM_PREFIX, key)
             elif target in tree.nodes:
                 offer('oncotree', target, SYNONYM_PREFIX, key)
+
+    # A grouping is offered whenever one of its types is: typing "in situ" or
+    # "adenoma" offers Precursor lesions as well as each type. It is ordered
+    # like any match, so as a rule it leads the list by holding the most samples.
+    under = {code: grouping['name'] for grouping in rules.groupings
+             for code in grouping.get('subtrees') or ()}
+    for kind, code in list(best):
+        if kind == 'oncotree':
+            for above in tree.path(code):
+                if above in under:
+                    offer('grouping', under[above], MEMBER)
 
     # Exact first; then by samples; then, among equal counts (the types with
     # none, above all), how the text matched, names that start with it, and
