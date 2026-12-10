@@ -119,6 +119,14 @@ def test_table_cells_name_the_standardized_values():
     assert query.table_cells({'specimen_kind': None, 'cancer_type': None, 'tissue': None}) == (None, None, None)
 
 
+def test_row_values_are_none_without_harmonized_values():
+    assert query.row_values(None) is None
+    assert query.row_values({'cancer_type': 'NOTACODE', 'tissue': None, 'min_confidence_rank': 4,
+                             'age_years': float('nan')}) == {
+        **{key: None for key in query.row_values({'x': 1})},
+        'cancer_type': 'NOTACODE', 'groupings': [], 'confidence': 'human'}
+
+
 def test_the_suggest_route_answers_from_memory(request_factory):
     import json
     from django.urls import resolve

@@ -261,6 +261,12 @@ meaning; the harmonized ones are separate parameters:
 Several values of one of these are an OR, repeated or comma-joined. A value
 outside the vocabulary is a `400` naming the valid ones, never an empty result.
 
+Each row from `/api/v1/features/` carries `harmonized_values`: the sample's
+values as the filters match them (`cancer_type` as an OncoTree code with
+`cancer_type_name`, `tissue`, `specimen_site`, `sex`, `age_years`, ...) and
+`confidence`, the level of its least certain value. Prefer these to the
+free-text fields when you report what a sample is.
+
 Each sample from `/api/v1/features/samples/` and from the one-sample endpoint
 carries `harmonized`: per field, the value or the reason there is none
 (`missing`, `unmappable`, `not_applicable`, `conflicting`), its `source`

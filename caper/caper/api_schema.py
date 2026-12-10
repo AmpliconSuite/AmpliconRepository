@@ -287,6 +287,21 @@ _NULL_NUMBER = ('Null where the pipeline recorded no value, which is almost '
                 'always a row that carries no amplicon.')
 
 
+SUBMITTED_TEXT = ('The submitter\'s text, as written: not unified across projects. '
+                  '`harmonized_values` has the same sample in controlled vocabularies.')
+
+HARMONIZED_VALUES_HELP = (
+    'The sample\'s harmonized values, as the harmonized filters match them: '
+    '`cancer_type` (OncoTree code) and `cancer_type_name`, `tissue` and '
+    '`tissue_name`, `groupings`, `specimen_kind`, `specimen_site`, '
+    '`disease_state`, `species` (NCBI taxon id), `sex`, `age_years`, '
+    '`pediatric`, `has_os`, the four assay parts, and `confidence`, the level '
+    'of the sample\'s least certain value (`human` when a person decided '
+    'every one). Null where a field has no value. The provenance of each value '
+    'is on the sample from /features/samples/. Null for a row with no '
+    'harmonized values.')
+
+
 class FeatureRowSerializer(serializers.Serializer):
     """One focal amplification, as a search result.
 
@@ -334,9 +349,10 @@ class FeatureRowSerializer(serializers.Serializer):
         allow_null=True,
         help_text='Total length in bp of the genomic intervals this feature '
                   'covers. ' + _NULL_NUMBER)
-    sample_type = serializers.CharField(allow_null=True)
-    cancer_type = serializers.CharField(allow_null=True)
-    tissue_of_origin = serializers.CharField(allow_null=True)
+    sample_type = serializers.CharField(allow_null=True, help_text=SUBMITTED_TEXT)
+    cancer_type = serializers.CharField(allow_null=True, help_text=SUBMITTED_TEXT)
+    tissue_of_origin = serializers.CharField(allow_null=True, help_text=SUBMITTED_TEXT)
+    harmonized_values = serializers.DictField(allow_null=True, help_text=HARMONIZED_VALUES_HELP)
     project_url = serializers.CharField()
     sample_url = serializers.CharField(
         help_text='Fetch this to get this sample\'s rows. Search returns '

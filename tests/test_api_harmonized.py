@@ -274,6 +274,32 @@ def test_the_one_sample_endpoint_carries_records(harmonized):
     assert resp.data[0]['Cancer_type'] == 'Lung Squamous Cell Carcinoma'
 
 
+def test_rows_carry_the_values_their_filters_match(harmonized):
+    resp = _features(f"?project_id={harmonized['public']['_id']}")
+    assert resp.status_code == 200, resp.data
+    rows = {r['sample_name']: r for r in resp.data['results']}
+    luad = rows['pytest_ha_luad']
+    assert luad['cancer_type'] == 'Lung Adenocarcinoma'
+    values = luad['harmonized_values']
+    assert (values['cancer_type'], values['cancer_type_name']) == ('LUAD', 'Lung Adenocarcinoma')
+    assert (values['tissue'], values['tissue_name']) == ('LUNG', 'Lung')
+    assert (values['sex'], values['age_years'], values['pediatric']) == ('female', 45, False)
+    assert (values['specimen_site'], values['disease_state']) == ('LIVER', 'metastatic')
+    assert values['species'] == 9606 and values['confidence'] in ('high', 'medium', 'low')
+    assert rows['pytest_ha_gbm']['harmonized_values']['groupings'] == ['GBM']
+    assert rows['pytest_ha_nosex']['harmonized_values']['sex'] is None
+    # Each value is one the filter on it returns the row for.
+    for sample, row in rows.items():
+        v = row['harmonized_values']
+        if v['sex']:
+            assert sample in _names(harmonized['public'], f"sex={v['sex']}")
+        if v['cancer_type']:
+            assert sample in _names(harmonized['public'], f"oncotree={v['cancer_type']}")
+    # Selectable by name like any field.
+    resp = _features(f"?project_id={harmonized['public']['_id']}&fields=sample_name,harmonized_values")
+    assert set(resp.data['results'][0]) == {'sample_name', 'harmonized_values'}
+
+
 def test_row_search_reports_the_vocabulary(harmonized):
     resp = _features(f"?project_id={harmonized['public']['_id']}&oncotree=LUNG&count_only=true")
     assert resp.status_code == 200, resp.data

@@ -510,6 +510,39 @@ def table_cells(flat):
             tree.nodes[tissue]['name'] if tissue in tree.nodes else tissue)
 
 
+def row_values(flat):
+    """A feature row's harmonized values as the API reports them, None for a row without them.
+
+    From the row's flat values, as the filters match them and as the results
+    table shows them (``table_cells``); the provenance of each is on the
+    sample's records, which ``/features/samples/`` reports. ``confidence`` is
+    the level of the sample's least certain value, ``human`` when a person
+    decided every one.
+    """
+    if not flat:
+        return None
+    nodes = _resolver().tree.nodes
+    code, tissue = flat.get('cancer_type'), flat.get('tissue')
+    rank = flat.get('min_confidence_rank')
+    return _finite({
+        'cancer_type': code,
+        'cancer_type_name': nodes[code]['name'] if code in nodes else None,
+        'tissue': tissue,
+        'tissue_name': nodes[tissue]['name'] if tissue in nodes else None,
+        'groupings': list(flat.get('groupings') or []),
+        'specimen_kind': flat.get('specimen_kind'),
+        'specimen_site': flat.get('specimen_site'),
+        'disease_state': flat.get('disease_state'),
+        'species': flat.get('species'),
+        'sex': flat.get('sex'),
+        'age_years': flat.get('age_years'),
+        'pediatric': flat.get('pediatric'),
+        'has_os': flat.get('has_os'),
+        **{part: flat.get(part) for part in ASSAY_PARTS},
+        'confidence': next((name for name, r in CONFIDENCE_RANKS.items() if r == rank), None),
+    })
+
+
 def _grouping(name):
     return next((g for g in _resolver().rules.groupings if g['name'] == name), None)
 

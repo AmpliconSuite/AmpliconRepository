@@ -90,7 +90,7 @@ ROW_FIELDS = (
     'classification', 'genes', 'gene_ids', 'oncogenes', 'locations', 'reference_build',
     'feature_max_copy_number', 'feature_median_copy_number',
     'complexity_score', 'captured_interval_length',
-    'sample_type', 'cancer_type', 'tissue_of_origin', 'project_url',
+    'sample_type', 'cancer_type', 'tissue_of_origin', 'harmonized_values', 'project_url',
     'sample_url', 'sample_page_url',
 )
 DEFAULT_FIELDS = ROW_FIELDS
@@ -750,6 +750,10 @@ def row_to_dict(row, fields, request=None):
         'sample_type': metadata.get('Sample_type'),
         'cancer_type': metadata.get('Cancer_type'),
         'tissue_of_origin': metadata.get('Tissue_of_origin'),
+        # The same sample in the controlled vocabularies: what the harmonized
+        # filters match and the search page shows. The three above are the
+        # submitter's text, kept as written for callers that filter on it.
+        'harmonized_values': harmonized_query.row_values(row.get('harmonized')),
         # Every row carries the URLs to fetch its data, so a search result is
         # directly actionable: find the samples, then pull exactly those.  The
         # search itself never returns payload -- a result set has no natural
