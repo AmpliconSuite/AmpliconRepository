@@ -56,6 +56,23 @@ def test_mesothelioma_searches_every_site_at_once():
     assert (entry['param'], entry['value']) == ('grouping', 'MESOTHELIOMA')
 
 
+@pytest.mark.parametrize('text', ['in situ', 'adenoma', 'DCIS', 'precancer', 'premalignant', 'pre-invasive'])
+def test_precursor_lesions_are_offered_when_one_of_them_is_typed(text):
+    """Typing a precursor type, or a word for precursors, offers the whole group too."""
+    counts = {'oncotree': {'DCIS': 3, 'AIS': 6, 'AR:TVA': 13}, 'grouping': {'PRECURSOR': 28}}
+    values = _values_with(text, counts)
+    assert 'PRECURSOR' in values, values
+    if text != 'DCIS':  # an exact code still comes first
+        assert values[0] == 'PRECURSOR', values
+
+
+def test_a_type_inside_a_group_does_not_resolve_to_the_group():
+    """The group is offered beside the type, never searched in its place."""
+    entry, entries = query.resolve_typed('DCIS')
+    assert entry['value'] == 'DCIS'
+    assert 'PRECURSOR' in [e['value'] for e in entries]
+
+
 def test_unknown_text_offers_nothing():
     assert query.suggest_cancer_types('xyzzy') == []
     assert query.resolve_typed('xyzzy') == (None, [])
@@ -510,3 +527,53 @@ def test_the_values_rows_carry_are_pinned_to_the_schema_version():
         'absent', 'age_years', 'assay_analyte', 'assay_read_type', 'assay_resolution', 'assay_strategy',
         'cancer_type', 'cancer_type_path', 'disease_state', 'groupings', 'has_os', 'min_confidence_rank',
         'pediatric', 'sex', 'species', 'specimen_kind', 'specimen_site', 'tissue'])
+
+
+# ── The home page's search row and Cancer types figure ─────────────────────
+
+def test_the_home_row_offers_the_advanced_pages_values_and_only_tissues_with_samples():
+    counts = {'oncotree': {'LUNG': 30, 'BREAST': 60, 'LUAD': 25}, 'grouping': {'PRECURSOR': 4},
+              'specimen_site': {}, 'samples': 100, 'typed': 90, 'types': 7}
+    home = query.home_search(counts)
+    form = query.advanced_form({}, counts)
+    assert [(t['value'], t['n'], t['pct']) for t in home['tissues']] == [('BREAST', '60', 100.0), ('LUNG', '30', 50.0)]
+    assert home['precursor']['value'] == 'PRECURSOR' and home['precursor']['n'] == '4'
+    for name in ('specimen_kind', 'disease_state', 'read_type'):
+        assert home[name] == form[name]
+    assert (home['types'], home['samples_n'], home['typed_n']) == (7, '100', '90')
+    assert [b['h'] for b in home['spark']] == [28.0, 14.0]
+    assert home['spark_width'] == 7
+
+
+def test_the_home_row_without_counts_offers_no_tissues_and_no_figure():
+    home = query.home_search({'oncotree': {}, 'grouping': {}, 'specimen_site': {}})
+    assert home['tissues'] == [] and home['precursor'] is None and home['types'] == 0
+    assert home['spark'] == [] and home['spark_width'] == 0
+
+
+def test_the_home_page_keeps_its_search_box_when_the_filters_fail(monkeypatch):
+    from django.test import Client
+
+    def broken():
+        raise RuntimeError('index unreadable')
+
+    monkeypatch.setattr(query, 'home_search', broken)
+    response = Client(HTTP_HOST='localhost').get('/')
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert 'id="home-query"' in html and 'id="home-advanced"' in html
+    assert 'id="home-filters"' not in html
+    assert 'class="home-fig home-fig-ct"' not in html and 'id="home-ct-overlay"' not in html
+
+
+@pytest.mark.integration
+def test_the_counts_say_how_many_public_samples_have_a_cancer_type(request):
+    """The figure's numbers: each public sample once, a private one never."""
+    query.forget_picker_counts()
+    before = query.picker_counts()
+    request.getfixturevalue('harmonized')
+    query.forget_picker_counts()
+    after = query.picker_counts()
+    assert after['samples'] - before['samples'] == 5
+    assert after['typed'] - before['typed'] == 5
+    assert after['types'] >= before['types'] and after['types'] > 0

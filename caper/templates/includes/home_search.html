@@ -1,0 +1,87 @@
+{% comment %}
+The home page's search row: the box with its four scopes, the filter pills
+under it, and the Advanced search button beside it. home_search.js wires it.
+
+The form submits by GET to /search_results/, so every search from here is a
+link, as from the Advanced page. Each scope writes its own name on the box:
+genequery, cancer_type_text, project_name or metadata_sample_name, the names
+the results view reads. The script builds the address itself so that only what
+is set goes into it; without the script the form still submits and searches.
+
+The pills' options are the Advanced page's own (harmonize.query.home_search),
+with the same names, words and hints. The Cancer type pill lists the tissues
+with public samples, most first, and the Precursor lesions group; any other
+type is the Cancer type scope's to find, or the Advanced page's. The pills
+narrow genes and samples alike. A Cohort search lists projects, which
+filters cannot narrow, so there they are greyed out and left out of the link.
+{% endcomment %}
+<form class="home-searchrow" id="home-search-form" method="get" action="{% url 'search_results' %}">
+    <div class="home-searchcol">
+        <div class="home-search">
+            <div class="home-scopes" role="radiogroup" aria-label="What to search">
+                <input class="home-scope-option" type="radio" name="scope" id="home-scope-genequery"
+                       value="genequery" data-placeholder="Find amplified genes, e.g. MYC or MYC&amp;EGFR" checked>
+                <label for="home-scope-genequery">Genes</label>
+
+                {% comment %}
+                A type picked from the list is searched by its code (oncotree or
+                grouping, in a hidden input) with everything under it. Text not
+                picked from the list is sent as cancer_type_text: one type named
+                exactly is searched, and a word naming several ("sarcoma") lists
+                them on the results page to pick from, or search all.
+                {% endcomment %}
+                <input class="home-scope-option" type="radio" name="scope" id="home-scope-cancer_type_text"
+                       value="cancer_type_text" data-placeholder="Find a cancer type or tissue, e.g. glioblastoma, lung or sarcoma">
+                <label for="home-scope-cancer_type_text">Cancer type</label>
+
+                {% comment %}
+                A cohort is a project, found by its name, its description, or
+                the acronym it spells out (caper/cohorts.py). The value stays
+                project_name, so links made before the scope was renamed still
+                work. The list offers projects as the text is typed; a pick
+                opens the Advanced search on them. Enter lists every match.
+                {% endcomment %}
+                <input class="home-scope-option" type="radio" name="scope" id="home-scope-project_name"
+                       value="project_name" data-placeholder="Find a cohort by project name or description, e.g. PCAWG">
+                <label for="home-scope-project_name">Cohort</label>
+
+                <input class="home-scope-option" type="radio" name="scope" id="home-scope-metadata_sample_name"
+                       value="metadata_sample_name" data-placeholder="Find a sample by name">
+                <label for="home-scope-metadata_sample_name">Samples</label>
+            </div>
+            <input type="text" id="home-query" name="genequery"
+                   placeholder="Find amplified genes, e.g. MYC or MYC&amp;EGFR"
+                   aria-label="Search query">
+            <input type="hidden" id="home-cancer-pick" disabled>
+            <button type="submit" id="home-go">Search</button>
+        </div>
+        {% if home_search %}
+        <div class="home-filters" id="home-filters">
+            {% if home_search.tissues or home_search.precursor %}
+            <span class="home-f" data-field="cancer">
+                <button type="button" class="home-fpill" data-label="Cancer type" aria-expanded="false">Cancer type <i class="fas fa-caret-down" aria-hidden="true"></i></button>
+                <div class="home-fmenu" hidden>
+                    <input type="text" class="home-ffind" placeholder="Find a tissue" aria-label="Find a tissue" autocomplete="off">
+                    <div class="home-fsub">Tissues &middot; public samples</div>
+                    <div class="home-fscroll">
+                    {% for t in home_search.tissues %}
+                    <label><input type="checkbox" name="oncotree" value="{{ t.value }}"><span class="home-fname">{{ t.name }}</span><span class="home-fn">{{ t.n }}</span></label>
+                    {% endfor %}
+                    </div>
+                    {% if home_search.precursor %}
+                    <div class="home-fsep"></div>
+                    <label class="home-fhinted"><input type="checkbox" name="grouping" value="{{ home_search.precursor.value }}"><span class="home-fname">{{ home_search.precursor.name }}<small>{{ home_search.precursor.hint }}</small></span><span class="home-fn">{{ home_search.precursor.n }}</span></label>
+                    {% endif %}
+                    <a href="{% url 'search_results' %}" class="home-fadv">{% if home_search.types %}All {{ home_search.types }} types{% else %}Every cancer type{% endif %} in Advanced search <i class="fas fa-angle-right" aria-hidden="true"></i></a>
+                    <div class="home-ffoot"><a href="#" class="home-fclear">Clear</a><button type="button" class="home-fdone">Done</button></div>
+                </div>
+            </span>
+            {% endif %}
+            {% include 'includes/home_search_pill.html' with field='specimen' label='Specimen' group=home_search.specimen_kind %}
+            {% include 'includes/home_search_pill.html' with field='disease' label='Tumour sampled' group=home_search.disease_state %}
+            {% include 'includes/home_search_pill.html' with field='read' label='Sequencing' group=home_search.read_type %}
+        </div>
+        {% endif %}
+    </div>
+    <a href="{% url 'search_results' %}" id="home-advanced" class="home-advanced"><i class="fas fa-sliders-h" aria-hidden="true"></i> Advanced search</a>
+</form>

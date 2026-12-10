@@ -19,6 +19,7 @@ Individual markers still apply, so to also run slow tests:
     pytest -m "browser or slow" --base-url http://localhost:8000 -v
 """
 
+import json
 import os
 from urllib.parse import parse_qs, urlparse
 
@@ -570,16 +571,20 @@ def test_the_advanced_search_picks_cancer_types_as_chips(page):
     notes = page.locator('#harmonized-notes').inner_text()
     assert ('Lung Adenocarcinoma (LUAD), with every type under it' in notes
             or 'not available right now' in notes), notes
-    # With results shown, a change searches again by itself once its filter
-    # is closed: not while it is open, so several changes make one search.
+    # With results shown, a change waits for Update search: closing the filter,
+    # or clicking outside it, does not search.
+    assert panel.locator('.adv-r1 .adv-go').inner_text() == 'Search'
     panel.locator('[data-f="cancer"] .adv-pill').click()
     panel.locator('.cancer-chip-remove').click()
     assert panel.locator('input[name="oncotree"]').count() == 0
-    assert not panel.locator('.adv-stale').is_hidden()
+    panel.locator('[data-f="cancer"] .adv-pdone').click()
+    page.locator('body').click(position={'x': 5, 'y': 5})
     page.wait_for_timeout(1_000)
     assert 'oncotree=LUAD' in page.url
+    assert not panel.locator('.adv-stale').is_hidden()
+    assert panel.locator('.adv-r1 .adv-go').inner_text() == 'Update search'
     with page.expect_navigation(timeout=120_000):
-        panel.locator('[data-f="cancer"] .adv-pdone').click()
+        panel.locator('.adv-r1 .adv-go').click()
     sent = parse_qs(urlparse(page.url).query)
     assert 'oncotree' not in sent and sent['sex'] == ['female']
 
@@ -618,10 +623,16 @@ def test_the_advanced_search_picks_projects_and_sites_and_links_the_search(page)
     # The page comes back with the same choices, and no "changed" notice.
     assert form.locator('input[name="specimen_site"]').input_value() == 'LIVER'
     assert form.locator('.adv-stale').is_hidden()
-    # A toggle outside the filter boxes searches again at once.
+    # Classification types are toggled several at a time: nothing is searched
+    # until Update search.
+    form.locator('label:has(#class-bfb)').click()
+    form.locator('label:has(#class-fan)').click()
+    page.wait_for_timeout(1_000)
+    assert 'BFB' in parse_qs(urlparse(page.url).query)['classquery']
     with page.expect_navigation(timeout=120_000):
-        form.locator('label:has(#class-bfb)').click()
+        form.locator('.adv-r1 .adv-go').click()
     sent = parse_qs(urlparse(page.url).query)
+    assert 'FAN' not in sent['classquery']
     assert 'BFB' not in sent['classquery'] and sent['specimen_site'] == ['LIVER']
 
 
@@ -681,8 +692,211 @@ def test_the_home_cancer_type_box_searches_standardized_types(page):
         page.locator('#home-search-form button[type="submit"]').click()
     notes = page.locator('#harmonized-notes')
     assert 'could mean' in notes.inner_text()
-    assert notes.locator('.cancer-pick').count() > 50
-    assert notes.locator('.cancer-pick-all').count() == 1
+    listed = notes.locator('.cancer-pick').count()
+    assert listed > 50
+    # "Search all" searches every type listed, in place of the text.
+    with page.expect_navigation(timeout=120_000):
+        notes.locator('.cancer-pick-all').click()
+    sent = parse_qs(urlparse(page.url).query)
+    assert 'cancer_type_text' not in sent
+    assert len(sent.get('oncotree', []) + sent.get('grouping', [])) == listed
+
+
+def _home_link(page, submit):
+    """The query of the link the home box goes to when *submit* runs; the search itself is not run."""
+    page.route('**/search_results/?*', lambda route: route.fulfill(status=200, body='stub', content_type='text/html'))
+    with page.expect_navigation():
+        submit()
+    page.unroute('**/search_results/?*')
+    url = urlparse(page.url)
+    assert url.path == '/search_results/', page.url
+    return parse_qs(url.query)
+
+
+@pytest.mark.browser
+def test_the_home_box_searches_by_link_with_only_what_is_set(page):
+    """
+    The home box goes to a link, like the Advanced page: the box's text under
+    its scope's name, and the ticked filters. No scope, no CSRF token, no empty
+    names. A Cohort search lists projects, which filters cannot narrow, so
+    they are greyed out there and left out of its link.
+    """
+    page.goto('/')
+    page.click('.home-f[data-field="specimen"] .home-fpill')
+    page.check('.home-f[data-field="specimen"] input[value="cell_line"]')
+    page.click('.home-f[data-field="specimen"] .home-fdone')
+    assert page.inner_text('.home-f[data-field="specimen"] .home-fpill') == 'Specimen: Cell line'
+    assert page.inner_text('#home-go') == 'List samples'
+    page.fill('#home-query', 'MYC')
+    assert page.inner_text('#home-go') == 'Search'
+    query = _home_link(page, lambda: page.press('#home-query', 'Enter'))
+    assert query == {'genequery': ['MYC'], 'specimen_kind': ['cell_line']}, query
+
+    page.goto('/')
+    page.click('.home-f[data-field="specimen"] .home-fpill')
+    page.check('.home-f[data-field="specimen"] input[value="cell_line"]')
+    page.click('label[for="home-scope-project_name"]')
+    assert 'is-off' in page.get_attribute('#home-filters', 'class')
+    page.fill('#home-query', 'CCLE')
+    query = _home_link(page, lambda: page.click('#home-go'))
+    assert query == {'project_name': ['CCLE'], 'scope': ['project_name']}, query
+
+    # Filters alone list samples.
+    page.goto('/')
+    page.click('.home-f[data-field="read"] .home-fpill')
+    page.check('.home-f[data-field="read"] input[value="long_read"]')
+    query = _home_link(page, lambda: page.click('#home-go'))
+    assert query == {'assay_read_type': ['long_read']}, query
+
+    # Nothing set goes nowhere.
+    page.goto('/')
+    page.click('#home-go')
+    assert urlparse(page.url).path == '/'
+
+
+@pytest.mark.browser
+def test_a_cohort_picked_on_home_opens_its_projects_on_the_advanced_page(page):
+    """
+    The Cohort scope lists matching projects as the text is typed, headed by
+    an entry for all of them. A pick, by keyboard or by mouse, opens the
+    Advanced search on the projects it names; Enter with no pick lists every
+    match.
+    """
+    reply = {'query': 'tcga', 'more': 0, 'suggestions': [
+        {'all': True, 'count': 2, 'query': 'tcga', 'project_ids': ['aaa', 'bbb']},
+        {'id': 'aaa', 'name': 'TCGA', 'description': 'Tumours of The Cancer Genome Atlas',
+         'restricted': False, 'matched': ['name'], 'project_ids': ['aaa']},
+        {'id': 'bbb', 'name': 'Lab samples', 'description': 'Compared with TCGA',
+         'restricted': True, 'matched': ['description'], 'project_ids': ['bbb']}]}
+    page.route('**/api/cohort-suggest/**', lambda route: route.fulfill(
+        status=200, body=json.dumps(reply), content_type='application/json'))
+
+    page.goto('/')
+    page.click('label[for="home-scope-project_name"]')
+    page.type('#home-query', 'tcga', delay=30)
+    page.wait_for_selector('.gene-ac-list:not([hidden]) li')
+    entries = page.locator('.gene-ac-list:not([hidden]) li')
+    assert entries.count() == 3
+    assert 'All 2 projects matching' in entries.nth(0).inner_text()
+    assert 'Tumours of The Cancer Genome Atlas' in entries.nth(1).inner_text()
+    third = entries.nth(2).inner_text()
+    assert 'private' in third and 'Matched in its description' in third
+
+    def pressed():
+        page.press('#home-query', 'ArrowDown')
+        page.press('#home-query', 'Enter')
+    assert _home_link(page, pressed) == {'project_id': ['aaa', 'bbb']}
+
+    page.goto('/')
+    page.click('label[for="home-scope-project_name"]')
+    page.type('#home-query', 'tcga', delay=30)
+    page.wait_for_selector('.gene-ac-list:not([hidden]) li')
+    assert _home_link(page, lambda: entries.nth(2).click()) == {'project_id': ['bbb']}
+
+    page.goto('/')
+    page.click('label[for="home-scope-project_name"]')
+    page.fill('#home-query', 'tcga')
+    assert _home_link(page, lambda: page.press('#home-query', 'Enter')) == {'project_name': ['tcga'], 'scope': ['project_name']}
+
+
+@pytest.mark.browser
+def test_a_cohort_search_matching_nothing_says_so(page):
+    """
+    With no match the Cohort list opens on one line saying so, which no arrow
+    key selects; Enter still submits the search.
+    """
+    page.route('**/api/cohort-suggest/**', lambda route: route.fulfill(
+        status=200, body=json.dumps({'query': 'pcaw', 'more': 0, 'suggestions': []}),
+        content_type='application/json'))
+    page.goto('/')
+    page.click('label[for="home-scope-project_name"]')
+    page.type('#home-query', 'pcaw', delay=30)
+    page.wait_for_selector('.gene-ac-list:not([hidden]) li.gene-ac-empty')
+    assert page.inner_text('.gene-ac-list:not([hidden]) li.gene-ac-empty') == 'No cohort matches \u201cpcaw\u201d'
+    page.press('#home-query', 'ArrowDown')
+    assert page.get_attribute('#home-query', 'aria-activedescendant') is None
+    assert _home_link(page, lambda: page.press('#home-query', 'Enter')) == {'project_name': ['pcaw'], 'scope': ['project_name']}
+
+
+@pytest.mark.browser
+def test_typed_text_is_suggested_for_again_after_a_scope_change_or_refocus(page):
+    """
+    Text typed under the wrong scope is suggested for under the right one as
+    soon as it is picked, and text left in the box gets its list back when
+    the box is clicked again, without typing more. Each list on the box has
+    an id of its own, and the box names the open one.
+    """
+    reply = {'query': 'tcga', 'more': 0, 'suggestions': [
+        {'id': 'aaa', 'name': 'TCGA', 'description': 'Tumours', 'restricted': False,
+         'matched': ['name'], 'project_ids': ['aaa']}]}
+    page.route('**/api/cohort-suggest/**', lambda route: route.fulfill(
+        status=200, body=json.dumps(reply), content_type='application/json'))
+    page.goto('/')
+    ids = page.eval_on_selector_all('.gene-ac-list', 'lists => lists.map(l => l.id)')
+    assert len(ids) == len(set(ids)) >= 3, ids
+    page.click('label[for="home-scope-metadata_sample_name"]')
+    page.type('#home-query', 'tcga', delay=30)
+    page.click('label[for="home-scope-project_name"]')
+    page.wait_for_selector('.gene-ac-list:not([hidden]) .cohort-ac-name', timeout=5_000)
+    open_list = page.locator('.gene-ac-list:not([hidden])')
+    assert open_list.count() == 1 and 'TCGA' in open_list.inner_text()
+    assert page.get_attribute('#home-query', 'aria-controls') == open_list.get_attribute('id')
+
+    page.eval_on_selector('#home-query', 'box => box.blur()')   # clicked away
+    page.wait_for_function("!document.querySelector('.gene-ac-list:not([hidden])')")
+    page.click('#home-query')
+    page.wait_for_selector('.gene-ac-list:not([hidden]) .cohort-ac-name', timeout=5_000)
+    assert page.input_value('#home-query') == 'tcga'
+
+
+@pytest.mark.browser
+def test_a_cancer_type_picked_on_home_is_searched_by_its_code(page):
+    """
+    The Cancer type scope lists OncoTree types as the text is typed; a type
+    picked from the list is searched by its code, with the other filters, and
+    the Cancer type pill (the same filter) steps aside. Typing more drops the pick.
+    """
+    page.goto('/')
+    page.click('label[for="home-scope-cancer_type_text"]')
+    assert page.inner_text('#home-go') == 'List samples'
+    assert not page.is_visible('.home-f[data-field="cancer"]')
+    page.locator('#home-query').type('osteosarcoma', delay=20)
+    entry = page.locator('.gene-ac-list:not([hidden]) .gene-ac-item', has_text='(OS)').first
+    if not entry.count():
+        entry = page.locator('.gene-ac-list:not([hidden]) .gene-ac-item', has_text='Osteosarcoma').first
+    entry.wait_for(timeout=10_000)
+    entry.dispatch_event('mousedown')
+    assert page.input_value('#home-query') == 'Osteosarcoma'
+    page.click('.home-f[data-field="disease"] .home-fpill')
+    page.check('.home-f[data-field="disease"] input[value="primary"]')
+    query = _home_link(page, lambda: page.click('#home-go'))
+    assert query == {'oncotree': ['OS'], 'disease_state': ['primary']}, query
+
+    page.goto('/')
+    page.click('label[for="home-scope-cancer_type_text"]')
+    page.locator('#home-query').type('osteosarcoma', delay=20)
+    page.locator('.gene-ac-list:not([hidden]) .gene-ac-item').first.wait_for(timeout=10_000)
+    page.locator('.gene-ac-list:not([hidden]) .gene-ac-item').first.dispatch_event('mousedown')
+    page.locator('#home-query').type(' x')
+    query = _home_link(page, lambda: page.click('#home-go'))
+    assert list(query) == ['cancer_type_text'], query
+
+
+@pytest.mark.browser
+def test_the_cancer_types_figure_puts_a_tissue_in_the_box(page):
+    """The header's Cancer types figure opens every tissue with public samples; a bar fills the box, and the link searches it."""
+    page.goto('/')
+    if not page.locator('.home-ct-open').count():
+        pytest.skip('No public samples with a cancer type in this database')
+    page.click('.home-ct-open')
+    bar = page.locator('#home-ct-overlay .home-ct-bar').first
+    code, name = bar.get_attribute('data-value'), bar.get_attribute('data-name')
+    bar.click()
+    assert page.locator('#home-ct-overlay').is_hidden()
+    assert page.is_checked('#home-scope-cancer_type_text')
+    assert page.input_value('#home-query') == name
+    query = _home_link(page, lambda: page.click('#home-go'))
+    assert query == {'oncotree': [code]}, query
 
 
 @pytest.mark.browser
@@ -736,6 +950,29 @@ def test_public_project_page_renders(page, public_project_id):
         "Download Summary button missing"
     assert page.get_by_text('Download Metadata').count() > 0, \
         "Download Metadata button missing"
+
+
+@pytest.mark.browser
+def test_the_sample_page_shows_its_metadata_in_one_overlay(page, public_project_id):
+    """
+    The sample header is the project page's, at a sample's scale: the name
+    under a "Sample" label, then the build and the project. Both metadata
+    views, standardized and as uploaded, are in one overlay.
+    """
+    page.goto(f'/project/{public_project_id}')
+    page.wait_for_selector('#myTable1 tbody a[href*="/sample/"]', timeout=20_000)
+    page.goto(page.locator('#myTable1 tbody a[href*="/sample/"]').first.get_attribute('href'))
+    assert page.locator('.sh-eyebrow').inner_text().strip().lower() == 'sample'
+    assert page.locator('.sh-meta .sh-ref').is_visible()
+    assert page.locator('.sh-meta a[href^="/project/"]').count() == 1
+    overlay = page.locator('#sampleMetadataModal')
+    assert not overlay.is_visible()
+    page.get_by_role('button', name='View Metadata').click()
+    overlay.locator('.sm-h').first.wait_for(state='visible', timeout=5_000)
+    headings = ' '.join(overlay.locator('.sm-h').all_inner_texts())
+    assert 'Standardized' in headings or 'As uploaded' in headings, headings
+    overlay.locator('button.close').click()
+    overlay.wait_for(state='hidden', timeout=5_000)
 
 
 @pytest.mark.browser

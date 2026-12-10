@@ -62,9 +62,9 @@ The overlay is inside the form, so whatever is set there is submitted.
   <div class="adv-r2"><span class="adv-rl">Amplification</span>
     <label class="adv-tg" title="Extrachromosomal DNA"><input type="checkbox" name="classquery" value="ecDNA" data-label="ecDNA" id="class-ecDNA"{% if user_query.search_submitted %}{% if "ECDNA" in user_query.classquery|upper %} checked{% endif %}{% else %} checked{% endif %}><span>ecDNA</span></label>
     <label class="adv-tg" title="Focal amplification in neochromosome"><input type="checkbox" name="classquery" value="FAN" data-label="FAN" id="class-fan"{% if user_query.search_submitted %}{% if "FAN" in user_query.classquery|upper %} checked{% endif %}{% else %} checked{% endif %}><span>FAN</span></label><a class="adv-help" href="https://github.com/AmpliconSuite/AmpliconClassifier/blob/main/docs/fan_primer.md" target="_blank" rel="noopener noreferrer" title="Focal amplification in neochromosome - click to read more" aria-label="Focal amplification in neochromosome - click to read more"><i class="far fa-question-circle"></i></a>
-    <label class="adv-tg" title="Linear amplification"><input type="checkbox" name="classquery" value="linear amplification" data-label="Linear" id="class-linear"{% if user_query.search_submitted %}{% if "LINEAR AMPLIFICATION" in user_query.classquery|upper %} checked{% endif %}{% else %} checked{% endif %}><span>Linear</span></label>
     <label class="adv-tg" title="Breakage-fusion-bridge"><input type="checkbox" name="classquery" value="BFB" data-label="BFB" id="class-bfb"{% if user_query.search_submitted %}{% if "BFB" in user_query.classquery|upper %} checked{% endif %}{% else %} checked{% endif %}><span>BFB</span></label>
     <label class="adv-tg"><input type="checkbox" name="classquery" value="complex non-cyclic" data-label="Complex non-cyclic" id="class-complex"{% if user_query.search_submitted %}{% if "COMPLEX NON-CYCLIC" in user_query.classquery|upper %} checked{% endif %}{% else %} checked{% endif %}><span>Complex non-cyclic</span></label>
+    <label class="adv-tg" title="Linear amplification"><input type="checkbox" name="classquery" value="linear amplification" data-label="Linear" id="class-linear"{% if user_query.search_submitted %}{% if "LINEAR AMPLIFICATION" in user_query.classquery|upper %} checked{% endif %}{% else %} checked{% endif %}><span>Linear</span></label>
     <label class="adv-tg" title="Samples where no focal amplification was found"><input type="checkbox" name="classquery" value="no-amp" data-label="No-Amp (sample)" id="class-noamp"{% if user_query.search_submitted %}{% if user_query.include_no_amp %} checked{% endif %}{% else %} checked{% endif %}><span>No-Amp (sample)</span></label>
     <span class="adv-amphint"></span>
   </div>
@@ -147,7 +147,7 @@ The overlay is inside the form, so whatever is set there is submitted.
     <button type="button" class="adv-allbtn"><i class="fas fa-sliders-h" aria-hidden="true"></i> All filters</button>
     {% for x in hs.extra %}<span class="adv-chip adv-chip-x" title="Set by the link this search came from"><input type="hidden" name="{{ x.name }}" value="{{ x.value }}">{{ x.text }}<button type="button" aria-label="Remove {{ x.text }}">&times;</button></span>{% endfor %}
     <a href="#" class="adv-clear" hidden>Clear all</a>
-    <span class="adv-stale" hidden aria-live="polite">Changed: the results update when you are done</span>
+    <span class="adv-stale" hidden aria-live="polite">Changed: click Update search to see the new results</span>
   </div>
 
   <div class="adv-ov" hidden>

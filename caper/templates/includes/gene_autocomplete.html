@@ -35,6 +35,7 @@ of them at once, can be added; CancerTypeChips below sets it up.
     .gene-ac-withdrawn { color: #8a4b00; }
     .gene-ac-visibility { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 3px;
         background: #f0f1f3; color: #4a4d52; font-size: 11px; font-weight: 600; white-space: nowrap; }
+    .gene-ac-empty { padding: 6px 12px; color: #4a4f55; font-size: 13px; }
     .gene-ac-more { position: sticky; bottom: -4px; background: #fff; border-top: 1px solid #e1e7ee;
         color: #2b5c94; font-size: 13px; }
     .gene-ac-item { scroll-margin-bottom: 34px; }   /* keep a highlighted entry clear of the last one */
@@ -43,6 +44,13 @@ of them at once, can be added; CancerTypeChips below sets it up.
     .gene-ac-item { scroll-margin-top: 34px; }
     .gene-ac-tick { display: inline-block; width: 1.2em; color: #2b5c94; font-weight: 700; }
     .gene-ac-count { float: right; margin-left: 12px; color: #666; font-size: 12px; }
+    /* Cohort candidates (cohort_suggest.js): a description can be long, so it wraps. */
+    .cohort-ac { display: block; max-width: min(640px, calc(100vw - 40px)); white-space: normal; }
+    .cohort-ac-name { display: block; font-weight: 600; }
+    .cohort-ac-meta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+        color: #4a4f55; font-size: 12.5px; margin-top: 1px; }
+    .cohort-ac-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 9px; font-size: 11px;
+        font-weight: normal; background: #bbbbbb; color: #fff; }
     .cancer-chips { max-height: 9em; overflow-y: auto; }
     .gene-chips, .cancer-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; height: auto; min-height: 38px; cursor: text; }
     .gene-chip, .cancer-chip { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px 1px 8px; border-radius: 12px;
@@ -84,7 +92,13 @@ const SearchAutocomplete = (function () {
     function attach(input, options) {
         const list = document.createElement('ul');
         list.className = 'gene-ac-list';
-        list.id = (input.id || 'gene') + '-suggestions';
+        // One box may carry several lists (the home box: genes and samples,
+        // cancer types, cohorts), each with an id of its own; the box names
+        // the open one in aria-controls.
+        const base = (input.id || 'gene') + '-suggestions';
+        let id = base;
+        for (let n = 2; document.getElementById(id); n++) { id = base + '-' + n; }
+        list.id = id;
         list.setAttribute('role', 'listbox');
         list.hidden = true;
         document.body.appendChild(list);
@@ -191,7 +205,11 @@ const SearchAutocomplete = (function () {
             // The search reads & | " as operators, so it would not list the same names.
             more = extra > 0 && input.form && !/[&|"]/.test(input.value) ? extra : 0;
             list.innerHTML = '';
-            if (!suggestions.length) { close(); return; }
+            if (!suggestions.length) {
+                // options.empty: a list that says when nothing matched, rather than not opening.
+                if (options && options.empty && input.value.trim()) { showEmpty(options.empty(input.value.trim())); } else { close(); }
+                return;
+            }
             suggestions.forEach(function (s, i) {
                 const label = options && options.label ? options.label(s)
                     : (input.name === 'metadata_sample_name' ? sampleLabel(s) : geneLabel(s));
@@ -203,8 +221,22 @@ const SearchAutocomplete = (function () {
             }
             place();
             list.hidden = false;
+            input.setAttribute('aria-controls', list.id);
             input.setAttribute('aria-expanded', 'true');
             highlight(-1);
+        }
+
+        // One line, not an option: the arrow keys and Enter act as if no list were open.
+        function showEmpty(html) {
+            const li = document.createElement('li');
+            li.className = 'gene-ac-empty';
+            li.setAttribute('role', 'presentation');
+            li.innerHTML = html;
+            list.appendChild(li);
+            place();
+            list.hidden = false;
+            input.setAttribute('aria-controls', list.id);
+            input.setAttribute('aria-expanded', 'false');
         }
 
         function stillMatching(suggestions, key) {
@@ -248,7 +280,9 @@ const SearchAutocomplete = (function () {
                 + '<div class="gene-ac-meta">NCBI Gene ' + escapeHtml(s.gene_id) + matched + only + withdrawn + '</div>';
         }
 
-        input.addEventListener('input', function (event) {
+        function suggest(event) {
+            // A box with two lists (the home box: genes, or cancer types) asks each whether it is on.
+            if (options && options.when && !options.when()) { close(); return; }
             const custom = options && options.suggestUrl;
             const sample = !custom && input.name === 'metadata_sample_name';
             const term = sample || custom ? input.value.trim() : currentTerm(input.value).term;
@@ -279,10 +313,17 @@ const SearchAutocomplete = (function () {
                     })
                     .catch(function () { if (mine === session && number === requested) { close(); } });
             }, 120);
+        }
+
+        input.addEventListener('input', suggest);
+        // Text left in the box when it lost focus, or when the home box's scope
+        // changed, is suggested for again as the box gets focus back.
+        input.addEventListener('focus', function () {
+            if (list.hidden && input.value.trim()) { suggest({isComposing: false}); }
         });
 
         input.addEventListener('keydown', function (event) {
-            if (list.hidden) {
+            if (list.hidden || (!items.length && !more)) {
                 if (event.key === 'Escape') { close(); }
                 return;
             }

@@ -25,6 +25,7 @@ from .feature_index import (gene_term_clause, project_harmonized_records, sample
 from .harmonize import display as harmonized_display
 from .harmonize import query as harmonized_query
 from .harmonize import sheet as harmonized_sheet
+from . import cohorts
 from .harmonize.query import HarmonizedSearchUnavailable
 
 logging.basicConfig(format='%(asctime)s %(levelname)-8s %(message)s',
@@ -430,7 +431,21 @@ def index(request):
         'featured_projects': featured_projects,
         'site_stats': site_stats,
         'sample_breakdown': _home_sample_breakdown(site_stats),
+        'home_search': _home_search(),
     })
+
+
+def _home_search():
+    """The home search row's filters and the Cancer types figure; None if they cannot be built.
+
+    The home page is the busiest page, so a fault here costs the filters and
+    the figure, never the page: the search box itself needs none of this.
+    """
+    try:
+        return harmonized_query.home_search()
+    except Exception:
+        logging.exception('Home page search filters could not be built')
+        return None
 
 
 # Uploaders record "no value" in several different ways; all of them mean
@@ -7759,6 +7774,43 @@ def _project_choices(user):
                   key=lambda p: (-p['n'], p['name'].lower()))
 
 
+def _results_table(sample_data):
+    """The feature rows of a search, as the page's script draws them.
+
+    The rows go to the page as JSON and DataTables draws only the page shown.
+    Rendered as HTML, the 39,067 public feature rows an empty search lists on
+    prod (measured 2026-12-10) made a page of about 27 MB that the browser
+    stopped responding on; dev's 15,615 were 10.9 MB. Each project's name and
+    link are sent once; a row names its project by position. A row is
+    [project, sample, feature id, genes, classification, sample type, cancer
+    type, tissue, raw]: bit 1, 2 or 4 of raw marks the sample type, cancer type
+    or tissue as the project recorded it, with no standardized value.
+    """
+    def text(v):
+        return '' if v is None else str(v)
+
+    projects, where, rows = [], {}, []
+    for s in sample_data:
+        pid = s.get('project_linkid')
+        if pid not in where:
+            where[pid] = len(projects)
+            projects.append([text(pid), text(s.get('project_name')), text(s.get('project_url'))])
+        genes = s.get('All_genes') or []
+        raw, shown = 0, []
+        for bit, std, recorded in ((1, 'Sample_type_std', 'Sample_type'),
+                                   (2, 'Cancer_type_std', 'Cancer_type'),
+                                   (4, 'Tissue_std', 'Tissue_of_origin')):
+            if s.get(std):
+                shown.append(text(s.get(std)))
+            else:
+                raw |= bit
+                shown.append(text(s.get(recorded)))
+        rows.append([where[pid], text(s.get('Sample_name')), text(s.get('Feature_ID')),
+                     genes if isinstance(genes, str) else ', '.join(text(g) for g in genes),
+                     text(s.get('Classification'))] + shown + [raw])
+    return {'projects': projects, 'rows': rows}
+
+
 def _project_chips(project_ids, project_name, choices):
     """The chips the project box opens with: each project searched, and the name text if any."""
     names = {choice['id']: choice['name'] for choice in choices}
@@ -7794,15 +7846,16 @@ def search_results(request):
     gene_search = gene_request["query"]
     project_name = _search_field(data.get("project_name", ""))
 
-    # The home page's Projects scope asks which projects match a name, so it
-    # gets projects back. It used to get every feature row of every
-    # matching project, which both buried the answer and was the most
-    # expensive way to compute it. Only that form posts scope; the
-    # advanced form never does, so it still searches samples by project.
+    # The home page's Cohort scope asks which projects match, so it gets
+    # projects back (caper/cohorts.py: name, description, acronym). It used
+    # to get every feature row of every matching project, which both buried
+    # the answer and was the most expensive way to compute it. Only that form
+    # sends scope; the advanced form never does, so it still searches samples
+    # by project.
     if _search_field(data.get("scope", "")) == "project_name":
         return render(request, "pages/project_search_results.html", {
             "project_query": project_name,
-            "projects": find_projects_by_name(project_name, request.user),
+            "projects": cohorts.results(project_name, request.user),
         })
 
     classifications_list = [_search_field(c) for c in data.getlist("classquery")]  # Get multiple selections
@@ -7962,6 +8015,8 @@ def search_results(request):
     choices = _project_choices(request.user)
     project_chips, project_contains = _project_chips(project_ids, project_name, choices)
     return render(request, "pages/gene_search.html", {
+        "public_table": _results_table(public_sample_data),
+        "private_table": _results_table(private_sample_data),
         "project_choices": choices,
         "project_chips": project_chips,
         "project_contains": project_contains,

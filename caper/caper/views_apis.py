@@ -809,6 +809,28 @@ class SampleSuggestView(APIView):
                         headers={'Cache-Control': 'private, no-store'})
 
 
+class CohortSuggestView(APIView):
+    """The home box's Cohort scope: ``GET ?q=`` -> the best matching projects, and how many more matched.
+
+    Projects only the visitor may see, matched on what each says of itself
+    (caper/cohorts.py). Each request reads the projects afresh, so it is
+    throttled like the sample suggestions.
+    """
+    authentication_classes = [SessionAuthentication]
+    permission_classes = []
+    throttle_classes = [ApiScopedRateThrottle]
+    throttle_scope = 'cohort_suggest'
+    renderer_classes = [JSONRenderer]
+    schema = None  # Browser-session endpoint outside the v1 API.
+
+    def get(self, request):
+        from . import cohorts
+        query = request.query_params.get('q', '')[:128]
+        entries, more = cohorts.suggestions(query, request.user)
+        return Response({'query': query, 'suggestions': entries, 'more': more},
+                        headers={'Cache-Control': 'private, no-store'})
+
+
 # ── GET /api/v1/projects/ ────────────────────────────────────────────────────
 
 class ProjectListView(APIView):
