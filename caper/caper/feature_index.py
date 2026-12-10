@@ -113,7 +113,7 @@ from .visibility import (
 # what it emits.  The version is folded into every digest, so a builder change
 # invalidates every stored row and the drift check reports the whole corpus as
 # stale -- which is correct: it is stale, against the new builder.
-SCHEMA_VERSION = 8   # 7: gene_ids on every row (NCBI Gene IDs from caper/gene_map)
+SCHEMA_VERSION = 9   # 7: gene_ids on every row (NCBI Gene IDs from caper/gene_map)
                      # 8: harmonized sample metadata on every row and sample document
                      # 9: specimen_site among the harmonized values filtered on
 

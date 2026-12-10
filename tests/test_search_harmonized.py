@@ -484,3 +484,21 @@ def test_a_link_with_no_search_names_is_not_a_search():
     assert _search_data(RequestFactory().get('/search_results/', {'utm_source': 'paper'})) is None
     assert _search_data(RequestFactory().get('/search_results/', {'gene': 'MYC'}))['gene'] == 'MYC'
     assert {'gene', 'project_id', 'specimen_site', 'confidence', 'classquery'} <= SEARCH_PARAMS
+
+
+def test_the_values_rows_carry_are_pinned_to_the_schema_version():
+    """
+    A field added to what rows carry changes nothing on a deployment until its
+    index is rebuilt, and only SCHEMA_VERSION makes --check say so. specimen_site
+    was added without the bump once: the check called old rows current, and a
+    site filter would have matched none of them. Change this list and the
+    version together.
+    """
+    from caper import feature_index
+    from caper.harmonize.indexing import flat_values
+    resolver = query._resolver()
+    keys = sorted(flat_values(resolver.resolve({}, {}), resolver.rules))
+    assert (feature_index.SCHEMA_VERSION, keys) == (9, [
+        'absent', 'age_years', 'assay_analyte', 'assay_read_type', 'assay_resolution', 'assay_strategy',
+        'cancer_type', 'cancer_type_path', 'disease_state', 'groupings', 'has_os', 'min_confidence_rank',
+        'pediatric', 'sex', 'species', 'specimen_kind', 'specimen_site', 'tissue'])
