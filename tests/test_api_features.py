@@ -677,6 +677,31 @@ def test_the_repeatable_filters_still_repeat(corpus):
         + _scoped(corpus, 'classification=BFB&count_only=true').data['count'])
 
 
+def test_project_id_repeats_as_an_or(corpus):
+    """A search naming several projects is one call (2026-12-10).
+
+    The Advanced search page's Cohort pick names every project of a paper, and
+    its "this search as an API call" link has to say the same thing.
+    """
+    one = _get('?project_id=%s&count_only=true' % corpus['public']).data['count']
+    other = _get('?project_id=%s&count_only=true' % corpus['tissue']).data['count']
+    assert one and other
+    for qs in ('?project_id=%s&project_id=%s' % (corpus['public'], corpus['tissue']),
+               '?project_id=%s,%s' % (corpus['public'], corpus['tissue'])):
+        resp = _get(qs + '&count_only=true')
+        assert resp.status_code == 200, resp.data
+        assert resp.data['count'] == one + other
+        samples = _samples(qs)
+        assert samples.status_code == 200, samples.data
+
+
+def test_a_malformed_project_id_among_several_is_named(corpus):
+    resp = _get('?project_id=%s&project_id=nope&count_only=true' % corpus['public'])
+    assert resp.status_code == 400
+    assert resp.data['code'] == 'invalid_parameter'
+    assert "'nope'" in resp.data['error']
+
+
 def test_a_tissue_sent_under_both_spellings_keeps_both(corpus):
     """tissue_of_origin=X&tissue=Y used to read X only and drop Y unannounced."""
     qs = '?project_id=%s&count_only=true&' % corpus['tissue']
