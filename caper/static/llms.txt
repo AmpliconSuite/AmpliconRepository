@@ -241,15 +241,22 @@ meaning; the harmonized ones are separate parameters:
 - `grouping`: a named set of codes searched as one. `?grouping=GBM` is
   glioblastoma of any IDH status, including samples labelled before the 2021
   WHO reclassification.
-- `species` (taxon id or name), `specimen_kind`, `disease_state`, `sex`,
-  `assay_strategy`, `assay_analyte`, `assay_resolution`, `assay_read_type`:
-  closed lists; the facets endpoint shows each one's values, and the OpenAPI
-  document lists them all.
+- `species` (taxon id or name), `specimen_kind`, `specimen_site`,
+  `disease_state`, `sex`, `assay_strategy`, `assay_analyte`,
+  `assay_resolution`, `assay_read_type`: closed lists; the facets endpoint
+  shows each one's values, and the OpenAPI document lists them all.
+  `specimen_site` is where the sample was taken (`?specimen_site=LIVER`,
+  `lymph_node`): for a metastasis, the metastasis; the primary tumour's organ
+  is the cancer type's. `sex`, `disease_state` and `specimen_site` take
+  `not_stated` for a sample with no value.
 - `pediatric=true` (under 18), `has_os=true` (overall survival data),
   `age_min` and `age_max` (years, inclusive; samples with an age in years
   only).
 - `min_confidence` (`low`, `medium`, `high`, `human`): keep only samples none
   of whose harmonized values is below it.
+- `confidence` (`high`, `medium`, `low`, several an OR): keep samples whose
+  least certain harmonized value is at that level; a value a person decided
+  counts as high.
 
 Several values of one of these are an OR, repeated or comma-joined. A value
 outside the vocabulary is a `400` naming the valid ones, never an empty result.

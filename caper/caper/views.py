@@ -162,6 +162,8 @@ from .neo4j_utils import (load_graph, fetch_subgraph, fetch_overview,
 
 # Import search function
 from .search import (
+    ProjectIdError,
+    current_project_ids,
     perform_search,
     find_projects_by_name,
     is_literal_search_term,
@@ -7781,6 +7783,15 @@ def search_results(request):
         sample_type = _search_field(request.POST.get("metadata_sample_type", ""))
         cancer_tissue = _search_field(request.POST.get("metadata_cancer_tissue", ""))
         harmonized, harmonized_note = _harmonized_search_request(request.POST)
+        # Projects chosen by id, several at once, each searched as its current
+        # version. An id naming no project stops the search and is said, as a
+        # refused filter value is.
+        try:
+            project_ids = current_project_ids(request.POST.getlist("project_id"))
+        except ProjectIdError as error:
+            project_ids = []
+            harmonized_note['error'] = error.message
+            harmonized_note['blocking'] = True
 
         # Build user_query dict so the template can re-populate the search form.
         # Use the ORIGINAL user selections (not the internally-processed values) so
@@ -7793,6 +7804,7 @@ def search_results(request):
             "gene_match": gene_request["match"],
             "gene_scope": gene_request["scope"],
             "project_name": project_name,
+            "project_ids": [str(project_id) for project_id in project_ids],
             "classquery": original_amp_classifications,
             "include_no_amp": original_include_no_amp,
             "metadata_sample_name": sample_name,
@@ -7821,6 +7833,7 @@ def search_results(request):
                 gene_same_sample=gene_request["same_sample"],
                 genequery=gene_search.upper() if gene_search else None,
                 project_name=project_name.upper() if project_name else None,
+                project_ids=project_ids,
                 classquery=classifications.upper() if classifications else None,
                 metadata_sample_name=sample_name.upper() if sample_name else None,
                 metadata_sample_type=sample_type.upper() if sample_type else None,

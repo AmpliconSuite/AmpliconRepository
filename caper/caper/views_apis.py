@@ -1609,14 +1609,21 @@ _SHARED_FEATURE_FILTERS = [
          'NCBI Taxonomy id or scientific name: '
          + ', '.join(f'{taxon} ({name})' for taxon, name in harmonized_query.SPECIES.items())
          + '; human and mouse are accepted too.'),
-        *((name, str, f"One of: {', '.join(values)}." + {
+        *((name, str, f"One of: {', '.join(harmonized_query.accepted(name))}." + {
             'specimen_kind': ' What was sequenced.',
+            'specimen_site': (' Where in the body the specimen was taken from: a body site, '
+                              'or an organ by OncoTree tissue code (case-insensitive). For a '
+                              'metastasis, the site of the metastasis; the organ of the primary '
+                              'tumour is the cancer type\'s. not_stated matches a sample with no '
+                              'site recorded.'),
+            'disease_state': (' Which tumour the sample was taken from. not_stated matches '
+                              'a sample with none recorded.'),
             'sex': (' As the source records it: sex at birth for a patient, the '
                     'sex of the cell for a cell line. not_stated matches a sample '
                     'with no sex recorded; several values are an OR.'),
             'assay_read_type': ' From the reconstruction tool where the aggregator '
                                'recorded it (AmpliconArchitect short, CoRAL long).',
-        }.get(name, '')) for name, (_, values) in harmonized_query.ENUM_FILTERS.items()),
+        }.get(name, '')) for name in harmonized_query.ENUM_FILTERS),
         ('pediatric', bool,
          'true for patients under 18, false for 18 and over; '
          'from age in years or an age-group label. A sample with neither '
@@ -1632,6 +1639,10 @@ _SHARED_FEATURE_FILTERS = [
          'low, medium, high or human: keep only samples none of whose '
          'harmonized values is below it (a value a person decided ranks '
          'above high). Samples with no harmonized value are not kept.'),
+        ('confidence', str,
+         'high, medium or low, several an OR: keep samples whose least '
+         'certain harmonized value is at that level (a value a person '
+         'decided counts as high). Samples with no harmonized value are not kept.'),
     )
 ]
 

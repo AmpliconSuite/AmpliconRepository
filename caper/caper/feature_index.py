@@ -115,6 +115,7 @@ from .visibility import (
 # stale -- which is correct: it is stale, against the new builder.
 SCHEMA_VERSION = 8   # 7: gene_ids on every row (NCBI Gene IDs from caper/gene_map)
                      # 8: harmonized sample metadata on every row and sample document
+                     # 9: specimen_site among the harmonized values filtered on
 
 FEATURE_INDEX_COLLECTION = 'feature_index'
 SAMPLE_INDEX_COLLECTION = 'sample_index'

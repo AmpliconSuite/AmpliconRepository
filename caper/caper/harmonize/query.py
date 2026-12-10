@@ -18,15 +18,18 @@ Several values of one filter are an OR; different filters are an AND.
 import logging
 
 from .normalize import fold
-from .vocab import ABSENCE_REASONS, ASSAY_PARTS, DISEASE_STATES, ROOT, SEXES, SPECIES, SPECIMEN_KINDS
+from .vocab import ABSENCE_REASONS, ASSAY_PARTS, DISEASE_STATES, ROOT, SEXES, SPECIES, SPECIMEN_KINDS, specimen_sites
 
 PREFIX = 'harmonized.'
 
 logger = logging.getLogger(__name__)
 
 # Filters with a closed set of values: parameter -> (flat field, accepted values).
+# The values are a tuple, or a function returning one where they come from the
+# OncoTree release: read them through ``accepted``.
 ENUM_FILTERS = {
     'specimen_kind': ('specimen_kind', SPECIMEN_KINDS),
+    'specimen_site': ('specimen_site', specimen_sites),
     'disease_state': ('disease_state', DISEASE_STATES),
     'sex': ('sex', SEXES),
     **{part: (part, values) for part, values in ASSAY_PARTS.items()},
@@ -39,17 +42,23 @@ BOOL_FILTERS = {'pediatric': 'pediatric', 'has_os': 'has_os'}
 # It combines with values as an OR, so female + male + not_stated is every
 # harmonized sample.
 NOT_STATED = 'not_stated'
-NOT_STATED_FILTERS = ('sex',)
+NOT_STATED_FILTERS = ('sex', 'disease_state', 'specimen_site')
 
 # Several values of these are an OR. The rest take one value.
-REPEATABLE = ('oncotree', 'grouping', 'species') + tuple(ENUM_FILTERS)
+REPEATABLE = ('oncotree', 'grouping', 'species', 'confidence') + tuple(ENUM_FILTERS)
 
 # The lowest confidence a sample's values may carry, as indexing ranks it: a
 # human value outranks every labelled confidence.
 CONFIDENCE_RANKS = {'low': 1, 'medium': 2, 'high': 3, 'human': 4}
 
+# ``confidence`` takes levels, any set of them: a sample is at the level of its
+# least certain value, and a curator's value counts as high.
+CONFIDENCE_LEVELS = {'high': (CONFIDENCE_RANKS['high'], CONFIDENCE_RANKS['human']),
+                     'medium': (CONFIDENCE_RANKS['medium'],),
+                     'low': (CONFIDENCE_RANKS['low'],)}
+
 PARAMS = (('oncotree', 'grouping', 'species') + tuple(ENUM_FILTERS) + tuple(BOOL_FILTERS)
-          + ('age_min', 'age_max', 'min_confidence'))
+          + ('age_min', 'age_max', 'min_confidence', 'confidence'))
 
 # What /features/facets/ reports, under the parameter name that filters on it.
 # Age and confidence are thresholds, not values, so they have no facet.
@@ -142,14 +151,22 @@ def species_ids(values):
     return taxa
 
 
+def accepted(name):
+    """The values enumeration filter *name* takes, spelled as the index holds them."""
+    values = ENUM_FILTERS[name][1]
+    return tuple(values() if callable(values) else values)
+
+
 def enum_values(name, values):
-    accepted = ENUM_FILTERS[name][1] + ((NOT_STATED,) if name in NOT_STATED_FILTERS else ())
-    folded = [str(value).strip().lower() for value in values]
-    unknown = [value for value, f in zip(values, folded) if f not in accepted]
+    """*values* as the index spells them, matched case-insensitively: ``liver`` is ``LIVER``."""
+    taken = accepted(name) + ((NOT_STATED,) if name in NOT_STATED_FILTERS else ())
+    spelled = {value.lower(): value for value in taken}
+    found = [spelled.get(str(value).strip().lower()) for value in values]
+    unknown = [value for value, f in zip(values, found) if f is None]
     if unknown:
         raise HarmonizedFilterError(
-            f"'{name}' takes one of {', '.join(accepted)}; got {', '.join(repr(v) for v in unknown)}.")
-    return list(dict.fromkeys(folded))
+            f"'{name}' takes one of {', '.join(taken)}; got {', '.join(repr(v) for v in unknown)}.")
+    return list(dict.fromkeys(found))
 
 
 def parse_bool(value, name):
@@ -203,6 +220,14 @@ def parse(get_values):
                 raise HarmonizedFilterError(
                     f"'min_confidence' takes one of {', '.join(CONFIDENCE_RANKS)}; got {values[0]!r}.")
             parsed[name] = values[0].lower()
+        elif name == 'confidence':
+            levels = [value.lower() for value in values]
+            unknown = [value for value, level in zip(values, levels) if level not in CONFIDENCE_LEVELS]
+            if unknown:
+                raise HarmonizedFilterError(
+                    f"'confidence' takes one of {', '.join(CONFIDENCE_LEVELS)}; "
+                    f"got {', '.join(repr(v) for v in unknown)}.")
+            parsed[name] = list(dict.fromkeys(levels))
     if 'age_min' in parsed and 'age_max' in parsed and parsed['age_min'] > parsed['age_max']:
         raise HarmonizedFilterError(
             f"'age_min' ({parsed['age_min']:g}) is above 'age_max' ({parsed['age_max']:g}).")
@@ -216,8 +241,9 @@ def clauses(parsed):
     ``cancer_type_path`` holds every code from its level-1 tissue down to its
     own code. ``min_confidence`` reads the sample's lowest confidence over all
     its harmonized fields, so it keeps only samples none of whose values is
-    below it; a sample with no harmonized value at all has no rank and is not
-    kept.
+    below it; ``confidence`` keeps samples whose lowest is one of the levels
+    given. A sample with no harmonized value at all has no rank, and neither
+    keeps it.
     """
     found = []
     if 'oncotree' in parsed:
@@ -248,6 +274,9 @@ def clauses(parsed):
         found.append({PREFIX + 'age_years': age})
     if 'min_confidence' in parsed:
         found.append({PREFIX + 'min_confidence_rank': {'$gte': CONFIDENCE_RANKS[parsed['min_confidence']]}})
+    if 'confidence' in parsed:
+        ranks = sorted({rank for level in parsed['confidence'] for rank in CONFIDENCE_LEVELS[level]})
+        found.append({PREFIX + 'min_confidence_rank': {'$in': ranks}})
     return found
 
 
@@ -297,6 +326,8 @@ def facets(collection, match):
                 entry['label'] = tree.nodes[value]['name']
             elif name == 'species':
                 entry['label'] = SPECIES.get(value)
+            elif name == 'specimen_site':
+                entry['label'] = site_label(value)
             entries.append(entry)
         result[name] = entries
     return result
@@ -377,6 +408,7 @@ FIELD_LABELS = {
     'age_min': 'Age at least',
     'age_max': 'Age at most',
     'min_confidence': 'Confidence',
+    'confidence': 'Confidence',
 }
 
 # What a field means, for a reader who has not met it: the pages show it beside
@@ -438,6 +470,12 @@ def value_label(value):
     return text if text else str(value).replace('_', ' ').capitalize()
 
 
+def site_label(value):
+    """A specimen site in words: an organ by its OncoTree name, a body site as written."""
+    node = _resolver().tree.nodes.get(value)
+    return node['name'] if node else value_label(value)
+
+
 def node_text(code):
     """``Lung (LUNG)``: a node as the page names it."""
     node = _resolver().tree.nodes.get(code)
@@ -493,7 +531,7 @@ def form_fields(parsed):
                              'label': label, 'selected': value == chosen}
                             for value, label in options]}
 
-    fields = [select(name, [(v, value_label(v)) for v in ENUM_FILTERS[name][1]])
+    fields = [select(name, [(v, value_label(v)) for v in accepted(name)])
               for name in ('specimen_kind', 'disease_state')]
     ticked = parsed.get('sex') or []
     sex = {'name': 'sex', 'label': FIELD_LABELS['sex'],
@@ -542,10 +580,11 @@ def describe(parsed):
             text += (', with every type under it' if len(parsed['oncotree']) == 1
                      else ', each with every type under it')
         lines.append({'label': 'Cancer type', 'text': text, 'more': more})
-    for name in ('specimen_kind', 'disease_state', 'sex'):
+    for name in ('specimen_kind', 'specimen_site', 'disease_state', 'sex'):
         if name in parsed:
+            words = site_label if name == 'specimen_site' else value_label
             lines.append({'label': FIELD_LABELS[name],
-                          'text': ' or '.join(value_label(v) for v in parsed[name])})
+                          'text': ' or '.join(words(v) for v in parsed[name])})
     if 'species' in parsed:
         lines.append({'label': 'Species', 'text': ' or '.join(SPECIES[t] for t in parsed['species'])})
     if 'age_min' in parsed or 'age_max' in parsed:
@@ -564,6 +603,9 @@ def describe(parsed):
         words = dict(PAGE_CONFIDENCES).get(parsed['min_confidence'],
                                            f"Every value at least {parsed['min_confidence']}")
         lines.append({'label': 'Confidence', 'text': words})
+    if 'confidence' in parsed:
+        lines.append({'label': 'Confidence',
+                      'text': ' or '.join(level.capitalize() for level in parsed['confidence'])})
     return lines
 
 

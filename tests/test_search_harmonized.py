@@ -156,9 +156,10 @@ def test_sex_is_ticked_in_any_combination():
     assert [o['value'] for o in sex['options'] if o['checked']] == ['female', 'not_stated']
     assert {'label': 'Sex', 'text': 'Female or Not stated'} in [
         {k: line[k] for k in ('label', 'text')} for line in query.describe(parsed)]
-    # Only sex takes not_stated.
+    # Sex, tumour sampled and specimen site take not_stated; the specimen kind does not.
+    query.parse(lambda name: {'disease_state': ['not_stated'], 'specimen_site': ['not_stated']}.get(name, []))
     with pytest.raises(query.HarmonizedFilterError):
-        query.parse(lambda name: {'disease_state': ['not_stated']}.get(name, []))
+        query.parse(lambda name: {'specimen_kind': ['not_stated']}.get(name, []))
 
 
 def test_the_page_offers_only_the_assays_ampliconsuite_analyses():
@@ -232,6 +233,9 @@ def _sample_names(context):
     ({'pediatric': 'true'}, 'pediatric=true'),
     ({'species': '9606', 'assay_read_type': 'short_read'}, 'species=9606&assay_read_type=short_read'),
     ({'oncotree': ['LUAD', 'PAAD']}, 'oncotree=LUAD&oncotree=PAAD'),
+    ({'specimen_site': ['LIVER', 'not_stated']}, 'specimen_site=LIVER&specimen_site=not_stated'),
+    ({'disease_state': 'not_stated'}, 'disease_state=not_stated'),
+    ({'confidence': ['high', 'medium']}, 'confidence=high&confidence=medium'),
 ])
 def test_the_page_returns_what_the_api_returns(search_page, harmonized, form, qs):  # noqa: F811
     context = search_page(form)
@@ -277,6 +281,63 @@ def test_without_filters_the_page_is_unchanged(search_page):
     assert len(_sample_names(context)) == 5
     assert context['harmonized_note']['filters'] == []
     assert not context['harmonized_note']['blocking']
+
+
+@pytest.mark.integration
+def test_new_filters_are_said_in_words():
+    parsed = query.parse(lambda name: {'specimen_site': ['LIVER', 'lymph_node', 'not_stated'],
+                                       'confidence': ['high', 'medium']}.get(name, []))
+    lines = {line['label']: line['text'] for line in query.describe(parsed)}
+    assert lines['Specimen site'] == 'Liver or Lymph node or Not stated'
+    assert lines['Confidence'] == 'High or Medium'
+
+
+# ── Projects by id ──────────────────────────────────────────────────────────
+
+@pytest.mark.integration
+@pytest.mark.parametrize('indexed', [True, False])
+def test_projects_are_searched_by_id(search_page, harmonized, monkeypatch, indexed):  # noqa: F811
+    """Several projects at once, by id: a name may hold the characters the name search treats as operators."""
+    from django.conf import settings
+    monkeypatch.setattr(settings, 'USE_FEATURE_INDEX_SEARCH', indexed, raising=False)
+    public, private = harmonized['public'], harmonized['private']
+    everything = _names(public, '')
+    context = search_page({'project_name': '', 'project_id': [str(public['_id'])]})
+    assert _sample_names(context) == everything
+    assert context['user_query']['project_ids'] == [str(public['_id'])]
+    # Someone who may not see the private project finds nothing in it by its id.
+    context = search_page({'project_name': '', 'project_id': [str(private['_id'])]})
+    assert context['public_sample_data'] == [] and context['private_sample_data'] == []
+    context = search_page({'project_name': '', 'project_id': [str(private['_id']), str(public['_id'])]})
+    assert _sample_names(context) == everything
+    assert context['private_sample_data'] == []
+
+
+@pytest.mark.integration
+def test_an_old_version_id_searches_the_current_version(search_page, harmonized):  # noqa: F811
+    """A search link made before a project was updated keeps finding the project."""
+    from bson.objectid import ObjectId
+    from caper.utils import collection_handle_primary
+
+    public = harmonized['public']
+    old = {'_id': ObjectId(), 'project_name': public['project_name'], 'private': 'public', 'delete': False,
+           'current': False, 'is_latest': False, 'version_ordinal': 1,
+           'version_chain_id': public['version_chain_id'], 'runs': {}}
+    collection_handle_primary.insert_one(old)
+    try:
+        context = search_page({'project_name': '', 'project_id': [str(old['_id'])]})
+        assert context['user_query']['project_ids'] == [str(public['_id'])]
+        assert _sample_names(context) == _names(public, '')
+    finally:
+        collection_handle_primary.delete_one({'_id': old['_id']})
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize('value', ['not-an-id', str(__import__('bson').ObjectId())])
+def test_a_project_id_that_names_no_project_is_reported(search_page, value):
+    context = search_page({'project_name': '', 'project_id': [value]})
+    assert 'project' in context['harmonized_note']['error']
+    assert context['public_sample_data'] == []
 
 
 # ── No silent fallback ──────────────────────────────────────────────────────

@@ -22,7 +22,7 @@ pytestmark = pytest.mark.integration
 
 
 def _project(name, samples, private='public'):
-    """*samples*: ``{name: (cancer type, sex, age)}``, as a sheet states them."""
+    """*samples*: ``{name: (cancer type, sex, age[, other columns])}``, as a sheet states them."""
     return {
         '_id': ObjectId(),
         'project_name': name,
@@ -42,8 +42,8 @@ def _project(name, samples, private='public'):
                 'Reference_version': 'GRCh38',
                 'Reconstruction_tool': 'AmpliconArchitect',
                 'Cancer_type': cancer,
-                'extra_metadata_from_csv': {'sex': sex, 'age': age},
-            }] for sample, (cancer, sex, age) in samples.items()
+                'extra_metadata_from_csv': {'sex': sex, 'age': age, **(more[0] if more else {})},
+            }] for sample, (cancer, sex, age, *more) in samples.items()
         },
     }
 
@@ -54,8 +54,10 @@ def harmonized(monkeypatch):
     from caper.utils import collection_handle_primary
 
     public = _project('pytest harmonized api', {
-        'pytest_ha_luad': ('Lung Adenocarcinoma', 'Female', '45'),
-        'pytest_ha_lusc': ('Lung Squamous Cell Carcinoma', 'Male', '70'),
+        'pytest_ha_luad': ('Lung Adenocarcinoma', 'Female', '45',
+                           {'disease_state': 'Metastatic', 'specimen_site': 'Liver'}),
+        'pytest_ha_lusc': ('Lung Squamous Cell Carcinoma', 'Male', '70',
+                           {'disease_state': 'Primary', 'specimen_site': 'Lymph node'}),
         'pytest_ha_gbm': ('Glioblastoma', 'Male', '12'),
         'pytest_ha_paad': ('Pancreatic Adenocarcinoma', 'Female', ''),
         'pytest_ha_nosex': ('Colorectal Adenocarcinoma', '', ''),
@@ -137,6 +139,35 @@ def test_enumerations_ages_and_flags_filter(harmonized):
     assert _names(public, 'assay_read_type=short_read') == _names(public, 'species=9606')
 
 
+def test_specimen_site_and_not_stated(harmonized):
+    """Where the sample was taken: an organ by its OncoTree code, or a body site."""
+    public = harmonized['public']
+    assert _names(public, 'specimen_site=LIVER') == ['pytest_ha_luad']
+    assert _names(public, 'specimen_site=liver') == ['pytest_ha_luad']
+    assert _names(public, 'specimen_site=lymph_node') == ['pytest_ha_lusc']
+    assert _names(public, 'specimen_site=LIVER,lymph_node') == ['pytest_ha_luad', 'pytest_ha_lusc']
+    unstated = ['pytest_ha_gbm', 'pytest_ha_nosex', 'pytest_ha_paad']
+    assert _names(public, 'specimen_site=not_stated') == unstated
+    assert _names(public, 'specimen_site=LIVER&specimen_site=not_stated') == sorted(['pytest_ha_luad'] + unstated)
+    # Tumour sampled takes not_stated as sex does.
+    assert _names(public, 'disease_state=metastatic') == ['pytest_ha_luad']
+    assert _names(public, 'disease_state=not_stated') == unstated
+    assert _names(public, 'disease_state=primary,not_stated') == sorted(['pytest_ha_lusc'] + unstated)
+
+
+def test_confidence_is_any_set_of_levels(harmonized):
+    """A level is the sample's least certain value; a curator's value counts as high."""
+    public = harmonized['public']
+    at_least = {level: set(_names(public, f'min_confidence={level}')) for level in ('low', 'medium', 'high')}
+    assert at_least['high'], 'the fixture should have a sample at high'
+    assert set(_names(public, 'confidence=high')) == at_least['high']
+    assert set(_names(public, 'confidence=medium')) == at_least['medium'] - at_least['high']
+    assert set(_names(public, 'confidence=low')) == at_least['low'] - at_least['medium']
+    assert set(_names(public, 'confidence=high,medium,low')) == at_least['low']
+    assert set(_names(public, 'confidence=HIGH&confidence=low')) == (
+        at_least['high'] | (at_least['low'] - at_least['medium']))
+
+
 @pytest.mark.parametrize('qs,named', [
     ('oncotree=NOTACODE', 'oncotree'),
     ('oncotree=TISSUE', 'oncotree'),
@@ -147,6 +178,11 @@ def test_enumerations_ages_and_flags_filter(harmonized):
     ('age_min=60&age_max=40', 'age_min'),
     ('pediatric=maybe', 'pediatric'),
     ('min_confidence=certain', 'min_confidence'),
+    ('confidence=certain', 'confidence'),
+    ('confidence=human', 'confidence'),
+    ('specimen_site=MARS', 'specimen_site'),
+    ('specimen_site=TISSUE', 'specimen_site'),
+    ('specimen_kind=not_stated', 'specimen_kind'),
     ('age_min=40&age_min=50', 'age_min'),
 ])
 def test_a_value_outside_the_vocabulary_is_a_400(harmonized, qs, named):
@@ -261,7 +297,10 @@ def test_harmonized_facets_count_what_their_filters_return(harmonized):
     assert lung['count'] >= luad['count'] + 1
     assert lung['label']
     wrong = []
-    for name in ('oncotree', 'grouping', 'species', 'specimen_kind', 'disease_state', 'sex',
+    liver = next(e for e in data['specimen_site'] if e['value'] == 'LIVER')
+    assert liver['label'] == 'Liver'
+    assert next(e for e in data['specimen_site'] if e['value'] == 'lymph_node')['label'] == 'Lymph node'
+    for name in ('oncotree', 'grouping', 'species', 'specimen_kind', 'specimen_site', 'disease_state', 'sex',
                  'assay_strategy', 'assay_analyte', 'assay_resolution', 'assay_read_type',
                  'pediatric', 'has_os'):
         assert name in data, name

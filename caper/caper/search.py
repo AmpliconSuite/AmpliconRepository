@@ -268,6 +268,46 @@ def _samples_carrying_all(rows, genes):
             if len(found[(row.get("project_linkid"), row.get("Sample_name"))]) == len(set(genes))]
 
 
+class ProjectIdError(ValueError):
+    """A search named a project id that is not one, or that no project has."""
+
+    def __init__(self, values):
+        self.values = values
+        said = ', '.join(repr(v[:40]) for v in values[:3]) + (f' and {len(values) - 3} more' if len(values) > 3 else '')
+        self.message = (f"No project has the id {said}. It may have been deleted, "
+                        "or the link it came from is mistyped.")
+        super().__init__(self.message)
+
+
+def current_project_ids(values):
+    """The projects a search names by id, each as its current version's id.
+
+    A search link keeps the id it was made with, and a project updated since
+    has a new current version: the link should still find the project. An id
+    that is not one, or that no document has, raises ProjectIdError rather than
+    search nothing and say nothing. Who may see a project is decided by the
+    search, not here.
+    """
+    from . import lineage
+
+    wanted = list(dict.fromkeys(str(v).strip() for v in values or () if str(v).strip()))
+    ids = {value: lineage.resolve_id(value) for value in wanted}
+    found = {doc['_id']: doc for doc in collection_handle.find(
+        {'_id': {'$in': [i for i in ids.values() if i is not None]}}, lineage.POINTER_PROJECTION)}
+    unknown = [value for value, i in ids.items() if i not in found]
+    if unknown:
+        raise ProjectIdError(unknown)
+    chains = lineage.chains_for(collection_handle, list(found.values()), lineage.POINTER_PROJECTION)
+    current = []
+    for value in wanted:
+        doc = found[ids[value]]
+        members = chains.get(doc.get('version_chain_id'))
+        head = lineage.head(members) if members else doc
+        if head['_id'] not in current:
+            current.append(head['_id'])
+    return current
+
+
 def feature_index_search_enabled():
     """Whether searches are served from the feature index on this deployment.
 
@@ -281,6 +321,7 @@ def feature_index_search_enabled():
 
 def perform_search(genequery=None,
                    project_name=None,
+                   project_ids=None,
                    classquery=None,
                    metadata_sample_name=None,
                    metadata_sample_type=None,
@@ -308,7 +349,7 @@ def perform_search(genequery=None,
                 and index_is_usable()):
             raise HarmonizedSearchUnavailable()
         return search_from_index(
-            genequery=genequery, project_name=project_name,
+            genequery=genequery, project_name=project_name, project_ids=project_ids,
             classquery=classquery, metadata_sample_name=metadata_sample_name,
             metadata_sample_type=metadata_sample_type,
             metadata_cancer_type=metadata_cancer_type,
@@ -332,7 +373,7 @@ def perform_search(genequery=None,
         # slow path it falls back to.
         if can_serve(extra_metadata=extra_metadata) and index_is_usable():
             return search_from_index(
-                genequery=genequery, project_name=project_name,
+                genequery=genequery, project_name=project_name, project_ids=project_ids,
                 classquery=classquery, metadata_sample_name=metadata_sample_name,
                 metadata_sample_type=metadata_sample_type,
                 metadata_cancer_type=metadata_cancer_type,
@@ -351,6 +392,10 @@ def perform_search(genequery=None,
 
     # Build the project-name MongoDB filter: quotes, * anchors, | / & operators
     name_query = build_project_name_query(project_name) if project_name else None
+    # Projects chosen by id, as current_project_ids gives them: ANDed with the name.
+    if project_ids:
+        id_query = {'_id': {'$in': list(project_ids)}}
+        name_query = {'$and': [name_query, id_query]} if name_query else id_query
 
     # Gene Search
     # Use $in to handle both legacy boolean values (True/False) and current string values
