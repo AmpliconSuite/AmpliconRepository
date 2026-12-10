@@ -499,6 +499,20 @@ PROJECT_LIST_PROJECTION = {
 }
 
 
+def accessible_project_queries(user):
+    """The project lists ``user`` may see: every LIVE public project, then the
+    restricted ones ``user`` is a member of. Fresh dicts each call, so a caller
+    may add to them."""
+    queries = [status_query(LIVE, private={'$in': PUBLIC_QUERY_VALUES})]
+    if user.is_authenticated:
+        queries.append(status_query(
+            LIVE,
+            private={'$in': RESTRICTED_QUERY_VALUES},
+            **{"$or": [{"project_members": user.username},
+                       {"project_members": user.email or user.username}]}))
+    return queries
+
+
 def find_projects_by_name(project_name, user):
     """The projects a name search matches, without any of their samples.
 
@@ -509,16 +523,8 @@ def find_projects_by_name(project_name, user):
     """
     name_query = build_project_name_query(project_name) if project_name else None
 
-    queries = [status_query(LIVE, private={'$in': PUBLIC_QUERY_VALUES})]
-    if user.is_authenticated:
-        queries.append(status_query(
-            LIVE,
-            private={'$in': RESTRICTED_QUERY_VALUES},
-            **{"$or": [{"project_members": user.username},
-                       {"project_members": user.email or user.username}]}))
-
     projects = []
-    for query in queries:
+    for query in accessible_project_queries(user):
         _apply_project_name_query(query, name_query)
         projects.extend(collection_handle.aggregate([
             {'$match': query},

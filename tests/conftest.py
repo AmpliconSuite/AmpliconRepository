@@ -18,6 +18,10 @@ import time
 import pytest
 from bson.objectid import ObjectId
 
+# Searching studies resolves unknown publication references in the background,
+# against PubMed; the tests never reach the network (caper/studies.py).
+os.environ['CAPER_RESOLVE_PUBLICATIONS'] = '0'
+
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------

@@ -42,6 +42,7 @@ flowchart TD
         M3["project_audit_log — provenance"]
         M5["storage_statistics / site_statistics — daily snapshots"]
         M6["gridfs_ownership_reports — survey results"]
+        M7["publications — what each cited paper is (title, authors, PMID)"]
     end
 
     subgraph s3["S3"]
@@ -344,6 +345,13 @@ whose prediction misses is a stop, not a retry.
 Still in the repo, because other tools point operators at them:
 `scripts/maintenance/backfill_project_status.py` (the remedy for invariant I1) ·
 `scripts/maintenance/recover_deleted_version.py`.
+
+Kept, because the site does the same thing on its own: `manage.py refresh_publications`
+fills the `publications` collection, one record per paper a project cites, from PubMed
+or Crossref (`caper/caper/studies.py`). The site resolves a reference it has no record
+for in the background the first time a Study search meets it, so the command is for a
+first backfill, a refresh (`--all`), and for listing the references that name no paper.
+Report only without `--apply`; `--limit` stages it and `--undo` keeps each record as it was.
 
 Retired once their campaigns had run on prod, and recoverable from git history at
 `90d977f`: `backfill_create_events.py` · `backfill_audit_chain_ids.py` ·

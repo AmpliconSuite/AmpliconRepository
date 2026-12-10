@@ -19,6 +19,7 @@ Individual markers still apply, so to also run slow tests:
     pytest -m "browser or slow" --base-url http://localhost:8000 -v
 """
 
+import json
 import os
 from urllib.parse import parse_qs, urlparse
 
@@ -717,7 +718,7 @@ def test_the_home_box_searches_by_link_with_only_what_is_set(page):
     """
     The home box goes to a link, like the Advanced page: the box's text under
     its scope's name, and the ticked filters. No scope, no CSRF token, no empty
-    names. A Projects search lists projects by name, which filters cannot
+    names. A Study search lists papers and projects, which filters cannot
     narrow, so they are greyed out there and left out of its link.
     """
     page.goto('/')
@@ -734,11 +735,11 @@ def test_the_home_box_searches_by_link_with_only_what_is_set(page):
     page.goto('/')
     page.click('.home-f[data-field="specimen"] .home-fpill')
     page.check('.home-f[data-field="specimen"] input[value="cell_line"]')
-    page.click('label[for="home-scope-project_name"]')
+    page.click('label[for="home-scope-study"]')
     assert 'is-off' in page.get_attribute('#home-filters', 'class')
     page.fill('#home-query', 'CCLE')
     query = _home_link(page, lambda: page.click('#home-go'))
-    assert query == {'project_name': ['CCLE'], 'scope': ['project_name']}, query
+    assert query == {'study': ['CCLE'], 'scope': ['study']}, query
 
     # Filters alone list samples.
     page.goto('/')
@@ -751,6 +752,51 @@ def test_the_home_box_searches_by_link_with_only_what_is_set(page):
     page.goto('/')
     page.click('#home-go')
     assert urlparse(page.url).path == '/'
+
+
+@pytest.mark.browser
+def test_a_study_picked_on_home_opens_its_projects_on_the_advanced_page(page):
+    """
+    The Study scope lists candidate studies as the text is typed (#777): each
+    paper with its authors, journal and projects. A pick, by keyboard or by
+    mouse, opens the Advanced search on the projects it names; Enter with no
+    pick lists every matching study.
+    """
+    reply = {'query': 'kim', 'more': 0, 'suggestions': [
+        {'key': 'pmid:1', 'kind': 'paper', 'title': 'Mapping extrachromosomal DNA', 'authors': 'Kim … Verhaak',
+         'journal': 'Nat Genet', 'year': 2024, 'pmid': '39402156', 'projects': ['TCGA', 'PCAWG'],
+         'project_ids': ['aaa', 'bbb'], 'matched': ['surname']},
+        {'key': 'project:c', 'kind': 'project', 'title': 'Kim cohort', 'authors': '', 'journal': '',
+         'year': None, 'pmid': '', 'projects': ['Kim cohort'], 'project_ids': ['ccc'], 'matched': ['project']}]}
+    page.route('**/api/study-suggest/**', lambda route: route.fulfill(
+        status=200, body=json.dumps(reply), content_type='application/json'))
+
+    page.goto('/')
+    page.click('label[for="home-scope-study"]')
+    page.type('#home-query', 'kim', delay=30)
+    page.wait_for_selector('#home-query-suggestions:not([hidden]) li')
+    entries = page.locator('#home-query-suggestions li')
+    assert entries.count() == 2
+    first = entries.nth(0).inner_text()
+    assert 'Mapping extrachromosomal DNA' in first and 'Kim … Verhaak' in first
+    assert 'Nat Genet 2024' in first and 'PMID 39402156' in first and 'TCGA, PCAWG' in first
+    assert 'cites no publication' in entries.nth(1).inner_text()
+
+    def pressed():
+        page.press('#home-query', 'ArrowDown')
+        page.press('#home-query', 'Enter')
+    assert _home_link(page, pressed) == {'project_id': ['aaa', 'bbb']}
+
+    page.goto('/')
+    page.click('label[for="home-scope-study"]')
+    page.type('#home-query', 'kim', delay=30)
+    page.wait_for_selector('#home-query-suggestions:not([hidden]) li')
+    assert _home_link(page, lambda: entries.nth(1).click()) == {'project_id': ['ccc']}
+
+    page.goto('/')
+    page.click('label[for="home-scope-study"]')
+    page.fill('#home-query', 'kim')
+    assert _home_link(page, lambda: page.press('#home-query', 'Enter')) == {'study': ['kim'], 'scope': ['study']}
 
 
 @pytest.mark.browser

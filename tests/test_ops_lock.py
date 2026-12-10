@@ -392,6 +392,7 @@ WRITE_TOOLS = [
     'caper/caper/management/commands/create_project.py',
     'caper/caper/management/commands/harmonization_decide.py',
     'caper/caper/management/commands/harmonization_decision_evidence.py',
+    'caper/caper/management/commands/refresh_publications.py',
 ]
 
 

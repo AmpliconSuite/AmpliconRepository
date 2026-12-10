@@ -43,6 +43,11 @@ of them at once, can be added; CancerTypeChips below sets it up.
     .gene-ac-item { scroll-margin-top: 34px; }
     .gene-ac-tick { display: inline-block; width: 1.2em; color: #2b5c94; font-weight: 700; }
     .gene-ac-count { float: right; margin-left: 12px; color: #666; font-size: 12px; }
+    /* Study candidates (study_suggest.js): a paper's title can be long, so it wraps. */
+    .study-ac { display: block; max-width: min(640px, calc(100vw - 40px)); white-space: normal; }
+    .study-ac-title, .study-ac-meta { display: block; }
+    .study-ac-title { font-weight: 600; }
+    .study-ac-meta { color: #4a4f55; font-size: 12.5px; margin-top: 1px; }
     .cancer-chips { max-height: 9em; overflow-y: auto; }
     .gene-chips, .cancer-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; height: auto; min-height: 38px; cursor: text; }
     .gene-chip, .cancer-chip { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px 1px 8px; border-radius: 12px;
