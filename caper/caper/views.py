@@ -430,7 +430,21 @@ def index(request):
         'featured_projects': featured_projects,
         'site_stats': site_stats,
         'sample_breakdown': _home_sample_breakdown(site_stats),
+        'home_search': _home_search(),
     })
+
+
+def _home_search():
+    """The home search row's filters and the Cancer types figure; None if they cannot be built.
+
+    The home page is the busiest page, so a fault here costs the filters and
+    the figure, never the page: the search box itself needs none of this.
+    """
+    try:
+        return harmonized_query.home_search()
+    except Exception:
+        logging.exception('Home page search filters could not be built')
+        return None
 
 
 # Uploaders record "no value" in several different ways; all of them mean

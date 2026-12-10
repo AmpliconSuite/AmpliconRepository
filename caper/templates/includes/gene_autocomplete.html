@@ -249,6 +249,8 @@ const SearchAutocomplete = (function () {
         }
 
         input.addEventListener('input', function (event) {
+            // A box with two lists (the home box: genes, or cancer types) asks each whether it is on.
+            if (options && options.when && !options.when()) { close(); return; }
             const custom = options && options.suggestUrl;
             const sample = !custom && input.name === 'metadata_sample_name';
             const term = sample || custom ? input.value.trim() : currentTerm(input.value).term;

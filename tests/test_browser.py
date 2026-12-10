@@ -685,6 +685,108 @@ def test_the_home_cancer_type_box_searches_standardized_types(page):
     assert notes.locator('.cancer-pick-all').count() == 1
 
 
+def _home_link(page, submit):
+    """The query of the link the home box goes to when *submit* runs; the search itself is not run."""
+    page.route('**/search_results/?*', lambda route: route.fulfill(status=200, body='stub', content_type='text/html'))
+    with page.expect_navigation():
+        submit()
+    page.unroute('**/search_results/?*')
+    url = urlparse(page.url)
+    assert url.path == '/search_results/', page.url
+    return parse_qs(url.query)
+
+
+@pytest.mark.browser
+def test_the_home_box_searches_by_link_with_only_what_is_set(page):
+    """
+    The home box goes to a link, like the Advanced page: the box's text under
+    its scope's name, and the ticked filters. No scope, no CSRF token, no empty
+    names. A Projects search lists projects by name, which filters cannot
+    narrow, so they are greyed out there and left out of its link.
+    """
+    page.goto('/')
+    page.click('.home-f[data-field="specimen"] .home-fpill')
+    page.check('.home-f[data-field="specimen"] input[value="cell_line"]')
+    page.click('.home-f[data-field="specimen"] .home-fdone')
+    assert page.inner_text('.home-f[data-field="specimen"] .home-fpill') == 'Specimen: Cell line'
+    assert page.inner_text('#home-go') == 'List samples'
+    page.fill('#home-query', 'MYC')
+    assert page.inner_text('#home-go') == 'Search'
+    query = _home_link(page, lambda: page.press('#home-query', 'Enter'))
+    assert query == {'genequery': ['MYC'], 'specimen_kind': ['cell_line']}, query
+
+    page.goto('/')
+    page.click('.home-f[data-field="specimen"] .home-fpill')
+    page.check('.home-f[data-field="specimen"] input[value="cell_line"]')
+    page.click('label[for="home-scope-project_name"]')
+    assert 'is-off' in page.get_attribute('#home-filters', 'class')
+    page.fill('#home-query', 'CCLE')
+    query = _home_link(page, lambda: page.click('#home-go'))
+    assert query == {'project_name': ['CCLE'], 'scope': ['project_name']}, query
+
+    # Filters alone list samples.
+    page.goto('/')
+    page.click('.home-f[data-field="read"] .home-fpill')
+    page.check('.home-f[data-field="read"] input[value="long_read"]')
+    query = _home_link(page, lambda: page.click('#home-go'))
+    assert query == {'assay_read_type': ['long_read']}, query
+
+    # Nothing set goes nowhere.
+    page.goto('/')
+    page.click('#home-go')
+    assert urlparse(page.url).path == '/'
+
+
+@pytest.mark.browser
+def test_a_cancer_type_picked_on_home_is_searched_by_its_code(page):
+    """
+    The Cancer type scope lists OncoTree types as the text is typed; a type
+    picked from the list is searched by its code, with the other filters, and
+    the Cancer type pill (the same filter) steps aside. Typing more drops the pick.
+    """
+    page.goto('/')
+    page.click('label[for="home-scope-cancer_type_text"]')
+    assert page.inner_text('#home-go') == 'List samples'
+    assert not page.is_visible('.home-f[data-field="cancer"]')
+    page.locator('#home-query').type('osteosarcoma', delay=20)
+    entry = page.locator('.gene-ac-list:not([hidden]) .gene-ac-item', has_text='(OS)').first
+    if not entry.count():
+        entry = page.locator('.gene-ac-list:not([hidden]) .gene-ac-item', has_text='Osteosarcoma').first
+    entry.wait_for(timeout=10_000)
+    entry.dispatch_event('mousedown')
+    assert page.input_value('#home-query') == 'Osteosarcoma'
+    page.click('.home-f[data-field="disease"] .home-fpill')
+    page.check('.home-f[data-field="disease"] input[value="primary"]')
+    query = _home_link(page, lambda: page.click('#home-go'))
+    assert query == {'oncotree': ['OS'], 'disease_state': ['primary']}, query
+
+    page.goto('/')
+    page.click('label[for="home-scope-cancer_type_text"]')
+    page.locator('#home-query').type('osteosarcoma', delay=20)
+    page.locator('.gene-ac-list:not([hidden]) .gene-ac-item').first.wait_for(timeout=10_000)
+    page.locator('.gene-ac-list:not([hidden]) .gene-ac-item').first.dispatch_event('mousedown')
+    page.locator('#home-query').type(' x')
+    query = _home_link(page, lambda: page.click('#home-go'))
+    assert list(query) == ['cancer_type_text'], query
+
+
+@pytest.mark.browser
+def test_the_cancer_types_figure_puts_a_tissue_in_the_box(page):
+    """The header's Cancer types figure opens every tissue with public samples; a bar fills the box, and the link searches it."""
+    page.goto('/')
+    if not page.locator('.home-ct-open').count():
+        pytest.skip('No public samples with a cancer type in this database')
+    page.click('.home-ct-open')
+    bar = page.locator('#home-ct-overlay .home-ct-bar').first
+    code, name = bar.get_attribute('data-value'), bar.get_attribute('data-name')
+    bar.click()
+    assert page.locator('#home-ct-overlay').is_hidden()
+    assert page.is_checked('#home-scope-cancer_type_text')
+    assert page.input_value('#home-query') == name
+    query = _home_link(page, lambda: page.click('#home-go'))
+    assert query == {'oncotree': [code]}, query
+
+
 @pytest.mark.browser
 def test_the_project_filter_finds_a_gene_under_another_name(page):
     """

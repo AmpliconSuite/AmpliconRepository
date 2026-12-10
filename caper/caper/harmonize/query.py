@@ -665,6 +665,48 @@ def advanced_form(parsed, counts=None):
     }
 
 
+# The home page's Cancer types figure draws this many of the largest tissues.
+HOME_SPARK_BARS = 12
+
+
+def home_search(counts=None):
+    """What the home page's search row and its Cancer types figure show.
+
+    The filter pills offer the Advanced page's own options (``advanced_form``),
+    so the two pages cannot disagree on a value or its words. Tissues are the
+    ones with public samples, most first; the rest are on the Advanced page.
+    ``spark`` is the figure's bar geometry and ``bars`` the overlay's, as
+    percentages of the largest tissue. Empty counts (the index unreadable)
+    give no tissues and ``types`` 0, and the page leaves the figure out.
+    """
+    counts = picker_counts() if counts is None else counts
+    form = advanced_form({}, counts)
+    tissues = [t for t in form['tissues'] if t['count']]
+    top = tissues[0]['count'] if tissues else 1
+    for t in tissues:
+        t['pct'] = round(100 * t['count'] / top, 1)
+        t['n'] = f"{t['count']:,}"
+    precursor = form['precursor'] if form['precursor'] and form['precursor']['count'] else None
+    if precursor:
+        precursor['n'] = f"{precursor['count']:,}"
+    spark = [{'x': 4 * i, 'h': round(28 * t['count'] / top, 1), 'y': round(30 - 28 * t['count'] / top, 1)}
+             for i, t in enumerate(tissues[:HOME_SPARK_BARS])]
+    return {
+        'tissues': tissues,
+        'precursor': precursor,
+        'specimen_kind': form['specimen_kind'],
+        'disease_state': form['disease_state'],
+        'read_type': form['read_type'],
+        'types': counts.get('types', 0),
+        'samples': counts.get('samples', 0),
+        'typed': counts.get('typed', 0),
+        'samples_n': f"{counts.get('samples', 0):,}",
+        'typed_n': f"{counts.get('typed', 0):,}",
+        'spark': spark,
+        'spark_width': max(len(spark) * 4 - 1, 0),
+    }
+
+
 def _age_text(years):
     return '' if years is None else f'{years:g}'
 
@@ -740,13 +782,15 @@ def _read_as_sheet_text(text):
 # pass over the 19,901 public samples takes about 1 s. A count that lags an
 # upload by up to this long only orders the list; it filters nothing.
 PICKER_COUNTS_TTL = 3600
-_PICKER_COUNTS_KEY = 'harmonize:picker-counts:v2'
+_PICKER_COUNTS_KEY = 'harmonize:picker-counts:v3'
 
 
 def picker_counts():
-    """``{'oncotree': {code: samples}, 'grouping': {name: samples}, 'specimen_site': {site: samples}}``.
+    """``{'oncotree': {code: samples}, 'grouping': {name: samples}, 'specimen_site': {site: samples}, ...}``.
 
-    Over public samples. A specimen site no sample states counts under
+    Over public samples. Also ``samples`` (public samples with standardized
+    values), ``typed`` (those of them with a cancer type) and ``types`` (how
+    many distinct cancer types those carry), for the home page's figure. A specimen site no sample states counts under
     ``not_stated``, as the filter matches it.
 
     A node counts every sample under it, as filtering on it returns them.
@@ -766,11 +810,12 @@ def picker_counts():
         {'$group': {'_id': '$sample_key',
                     'path': {'$first': f'${PREFIX}cancer_type_path'},
                     'groupings': {'$first': f'${PREFIX}groupings'},
-                    'site': {'$first': f'${PREFIX}specimen_site'}}},
-        {'$group': {'_id': {'path': '$path', 'groupings': '$groupings', 'site': '$site'},
+                    'site': {'$first': f'${PREFIX}specimen_site'},
+                    'type': {'$first': f'${PREFIX}cancer_type'}}},
+        {'$group': {'_id': {'path': '$path', 'groupings': '$groupings', 'site': '$site', 'type': '$type'},
                     'samples': {'$sum': 1}}},
     ]
-    counts = {'oncotree': {}, 'grouping': {}, 'specimen_site': {}}
+    counts = {'oncotree': {}, 'grouping': {}, 'specimen_site': {}, 'samples': 0, 'typed': 0, 'types': 0}
     try:
         combos = list(feature_index_handle.aggregate(pipeline, allowDiskUse=True))
     except Exception:
@@ -782,6 +827,10 @@ def picker_counts():
                 counts[param][value] = counts[param].get(value, 0) + combo['samples']
         site = combo['_id'].get('site') or NOT_STATED
         counts['specimen_site'][site] = counts['specimen_site'].get(site, 0) + combo['samples']
+        counts['samples'] += combo['samples']
+        if combo['_id'].get('type'):
+            counts['typed'] += combo['samples']
+    counts['types'] = len({combo['_id']['type'] for combo in combos if combo['_id'].get('type')})
     cache.set(_PICKER_COUNTS_KEY, counts, PICKER_COUNTS_TTL)
     return counts
 
