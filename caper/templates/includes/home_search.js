@@ -81,9 +81,19 @@
         closeMenus(null);
         update();
     }
+    // A scope picked with the mouse hands the box back its focus, so text
+    // already typed is suggested for under the new scope at once. Arrow keys
+    // moving through the scopes keep the focus on them.
+    var byKey = false;
+    form.addEventListener('pointerdown', function () { byKey = false; });
     scopes.forEach(function (option) {
+        option.addEventListener('keydown', function () { byKey = true; });
         // Every radio, not the group: `change` fires only on the one turned on.
-        option.addEventListener('change', function () { applyScope(true); });
+        option.addEventListener('change', function () {
+            applyScope(true);
+            if (!byKey && input.value.trim()) { input.focus(); }
+            byKey = false;
+        });
     });
 
     // ---- the filter pills ----

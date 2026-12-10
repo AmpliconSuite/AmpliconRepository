@@ -92,7 +92,13 @@ const SearchAutocomplete = (function () {
     function attach(input, options) {
         const list = document.createElement('ul');
         list.className = 'gene-ac-list';
-        list.id = (input.id || 'gene') + '-suggestions';
+        // One box may carry several lists (the home box: genes and samples,
+        // cancer types, cohorts), each with an id of its own; the box names
+        // the open one in aria-controls.
+        const base = (input.id || 'gene') + '-suggestions';
+        let id = base;
+        for (let n = 2; document.getElementById(id); n++) { id = base + '-' + n; }
+        list.id = id;
         list.setAttribute('role', 'listbox');
         list.hidden = true;
         document.body.appendChild(list);
@@ -215,6 +221,7 @@ const SearchAutocomplete = (function () {
             }
             place();
             list.hidden = false;
+            input.setAttribute('aria-controls', list.id);
             input.setAttribute('aria-expanded', 'true');
             highlight(-1);
         }
@@ -228,6 +235,7 @@ const SearchAutocomplete = (function () {
             list.appendChild(li);
             place();
             list.hidden = false;
+            input.setAttribute('aria-controls', list.id);
             input.setAttribute('aria-expanded', 'false');
         }
 
@@ -272,7 +280,7 @@ const SearchAutocomplete = (function () {
                 + '<div class="gene-ac-meta">NCBI Gene ' + escapeHtml(s.gene_id) + matched + only + withdrawn + '</div>';
         }
 
-        input.addEventListener('input', function (event) {
+        function suggest(event) {
             // A box with two lists (the home box: genes, or cancer types) asks each whether it is on.
             if (options && options.when && !options.when()) { close(); return; }
             const custom = options && options.suggestUrl;
@@ -305,6 +313,13 @@ const SearchAutocomplete = (function () {
                     })
                     .catch(function () { if (mine === session && number === requested) { close(); } });
             }, 120);
+        }
+
+        input.addEventListener('input', suggest);
+        // Text left in the box when it lost focus, or when the home box's scope
+        // changed, is suggested for again as the box gets focus back.
+        input.addEventListener('focus', function () {
+            if (list.hidden && input.value.trim()) { suggest({isComposing: false}); }
         });
 
         input.addEventListener('keydown', function (event) {

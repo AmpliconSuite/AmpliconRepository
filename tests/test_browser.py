@@ -774,8 +774,8 @@ def test_a_cohort_picked_on_home_opens_its_projects_on_the_advanced_page(page):
     page.goto('/')
     page.click('label[for="home-scope-project_name"]')
     page.type('#home-query', 'tcga', delay=30)
-    page.wait_for_selector('#home-query-suggestions:not([hidden]) li')
-    entries = page.locator('#home-query-suggestions li')
+    page.wait_for_selector('.gene-ac-list:not([hidden]) li')
+    entries = page.locator('.gene-ac-list:not([hidden]) li')
     assert entries.count() == 3
     assert 'All 2 projects matching' in entries.nth(0).inner_text()
     assert 'Tumours of The Cancer Genome Atlas' in entries.nth(1).inner_text()
@@ -790,7 +790,7 @@ def test_a_cohort_picked_on_home_opens_its_projects_on_the_advanced_page(page):
     page.goto('/')
     page.click('label[for="home-scope-project_name"]')
     page.type('#home-query', 'tcga', delay=30)
-    page.wait_for_selector('#home-query-suggestions:not([hidden]) li')
+    page.wait_for_selector('.gene-ac-list:not([hidden]) li')
     assert _home_link(page, lambda: entries.nth(2).click()) == {'project_id': ['bbb']}
 
     page.goto('/')
@@ -811,11 +811,42 @@ def test_a_cohort_search_matching_nothing_says_so(page):
     page.goto('/')
     page.click('label[for="home-scope-project_name"]')
     page.type('#home-query', 'pcaw', delay=30)
-    page.wait_for_selector('#home-query-suggestions:not([hidden]) li.gene-ac-empty')
-    assert page.inner_text('#home-query-suggestions li.gene-ac-empty') == 'No cohort matches \u201cpcaw\u201d'
+    page.wait_for_selector('.gene-ac-list:not([hidden]) li.gene-ac-empty')
+    assert page.inner_text('.gene-ac-list:not([hidden]) li.gene-ac-empty') == 'No cohort matches \u201cpcaw\u201d'
     page.press('#home-query', 'ArrowDown')
     assert page.get_attribute('#home-query', 'aria-activedescendant') is None
     assert _home_link(page, lambda: page.press('#home-query', 'Enter')) == {'project_name': ['pcaw'], 'scope': ['project_name']}
+
+
+@pytest.mark.browser
+def test_typed_text_is_suggested_for_again_after_a_scope_change_or_refocus(page):
+    """
+    Text typed under the wrong scope is suggested for under the right one as
+    soon as it is picked, and text left in the box gets its list back when
+    the box is clicked again, without typing more. Each list on the box has
+    an id of its own, and the box names the open one.
+    """
+    reply = {'query': 'tcga', 'more': 0, 'suggestions': [
+        {'id': 'aaa', 'name': 'TCGA', 'description': 'Tumours', 'restricted': False,
+         'matched': ['name'], 'project_ids': ['aaa']}]}
+    page.route('**/api/cohort-suggest/**', lambda route: route.fulfill(
+        status=200, body=json.dumps(reply), content_type='application/json'))
+    page.goto('/')
+    ids = page.eval_on_selector_all('.gene-ac-list', 'lists => lists.map(l => l.id)')
+    assert len(ids) == len(set(ids)) >= 3, ids
+    page.click('label[for="home-scope-metadata_sample_name"]')
+    page.type('#home-query', 'tcga', delay=30)
+    page.click('label[for="home-scope-project_name"]')
+    page.wait_for_selector('.gene-ac-list:not([hidden]) .cohort-ac-name', timeout=5_000)
+    open_list = page.locator('.gene-ac-list:not([hidden])')
+    assert open_list.count() == 1 and 'TCGA' in open_list.inner_text()
+    assert page.get_attribute('#home-query', 'aria-controls') == open_list.get_attribute('id')
+
+    page.eval_on_selector('#home-query', 'box => box.blur()')   # clicked away
+    page.wait_for_function("!document.querySelector('.gene-ac-list:not([hidden])')")
+    page.click('#home-query')
+    page.wait_for_selector('.gene-ac-list:not([hidden]) .cohort-ac-name', timeout=5_000)
+    assert page.input_value('#home-query') == 'tcga'
 
 
 @pytest.mark.browser
