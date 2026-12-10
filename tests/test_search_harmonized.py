@@ -508,8 +508,9 @@ def test_the_search_page_with_nothing_asked_is_the_empty_form():
     assert 'class="results-container"' not in html
     # The API button is on the page before any search, pointing at the guides.
     assert 'id="api-call"' in html
-    assert '<a href="/llms.txt">/llms.txt</a>' in html
-    assert 'href="/api/v1/openapi.json"' in html
+    assert 'llms.txt" id="api-call-llms">' in html and 'to orient your AI agent' in html
+    assert 'data-copy="api-call-llms">Copy</button>' in html
+    assert '<a href="/api/v1/openapi.json">AmpliconRepository OpenAPI spec</a>' in html
     assert '<link rel="help" href="/llms.txt"' in html
     assert 'rel="alternate" type="application/json"' not in html
 

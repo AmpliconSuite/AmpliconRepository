@@ -7860,6 +7860,7 @@ def search_results(request):
     if data is None:
         choices = _project_choices(request.user)
         return render(request, "pages/gene_search.html", {
+            "llms_url": search_api_call.absolute(request, reverse('llms.txt')),
             "landing": True,
             "user_query": {},
             "project_choices": choices,
@@ -8054,6 +8055,7 @@ def search_results(request):
     project_chips, project_contains = _project_chips(project_ids, project_name, choices)
     return render(request, "pages/gene_search.html", {
         "api_call": api_call,
+        "llms_url": search_api_call.absolute(request, reverse('llms.txt')),
         "public_table": _results_table(public_sample_data),
         "private_table": _results_table(private_sample_data),
         "project_choices": choices,

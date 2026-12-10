@@ -50,9 +50,12 @@ a bordered white button reads as something to press.
     <div class="api-call-sec">
       <div class="api-call-h">For scripts and AI agents</div>
       <p class="api-call-p">Every search on this page is also a JSON API, with no key needed for public data. The guide is written for AI agents and people alike.</p>
+      <div class="api-call-acts">
+        <button type="button" class="api-call-copy" data-copy="api-call-llms">Copy</button>
+        <span><a href="{{ llms_url }}" id="api-call-llms">{{ llms_url }}</a> to orient your AI agent</span>
+      </div>
       <div class="api-call-links">
-        <a href="{% url 'llms.txt' %}">/llms.txt</a>
-        <a href="{% url 'api_openapi' %}">OpenAPI spec</a>
+        <a href="{% url 'api_openapi' %}">AmpliconRepository OpenAPI spec</a>
       </div>
     </div>
   </div>
@@ -68,8 +71,7 @@ a bordered white button reads as something to press.
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && box.open) { box.open = false; box.querySelector('summary').focus(); }
   });
-  var copy = box.querySelector('.api-call-copy');
-  if (copy) copy.addEventListener('click', function () {
+  box.querySelectorAll('.api-call-copy').forEach(function (copy) { copy.addEventListener('click', function () {
     var text = document.getElementById(copy.dataset.copy).textContent;
     var done = function () { copy.textContent = 'Copied'; setTimeout(function () { copy.textContent = 'Copy'; }, 1500); };
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -80,6 +82,6 @@ a bordered white button reads as something to press.
       var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
       copy.textContent = 'Press Ctrl+C';
     }
-  });
+  }); });
 })();
 </script>

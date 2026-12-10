@@ -110,8 +110,13 @@ def urls(request, params):
     """
     query = urlencode(params, safe=',')
     suffix = ('?' + query) if query else ''
-    paths = {'features': FEATURES_PATH + suffix, 'samples': SAMPLES_PATH + suffix}
+    return {'features': absolute(request, FEATURES_PATH + suffix),
+            'samples': absolute(request, SAMPLES_PATH + suffix)}
+
+
+def absolute(request, path):
+    """``path`` as a full URL on this site; the path itself for a host the site does not answer to."""
     try:
-        return {key: request.build_absolute_uri(path) for key, path in paths.items()}
+        return request.build_absolute_uri(path)
     except DisallowedHost:
-        return paths
+        return path
