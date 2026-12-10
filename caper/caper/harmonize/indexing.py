@@ -155,6 +155,7 @@ def flat_values(records, rules):
         'groupings': _groupings(records['cancer_type'], rules),
         'tissue': value['tissue'],
         'specimen_kind': value['specimen_kind'],
+        'specimen_site': value['specimen_site'],
         'disease_state': value['disease_state'],
         'species': species['taxon_id'] if species else None,
         'sex': value['sex'],

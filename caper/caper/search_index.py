@@ -248,7 +248,7 @@ def _metadata_query(field_paths, pattern):
 # Assembling a query
 # ---------------------------------------------------------------------------
 
-def build_index_query(genequery=None, project_name=None, classquery=None,
+def build_index_query(genequery=None, project_name=None, classquery=None, project_ids=None,
                       metadata_sample_name=None, metadata_sample_type=None,
                       metadata_cancer_type=None, metadata_tissue_origin=None,
                       access=None, harmonized=None):
@@ -273,6 +273,9 @@ def build_index_query(genequery=None, project_name=None, classquery=None,
             if not names:
                 return None
             clauses.append({'project_name': {'$in': names}})
+
+    if project_ids:
+        clauses.append({'project_id': {'$in': list(project_ids)}})
 
     if metadata_sample_name:
         names = _resolve_names('sample', metadata_sample_name)
@@ -422,7 +425,7 @@ def _projects_for(rows, user_is_member_view):
     return projects
 
 
-def search_from_index(genequery=None, project_name=None, classquery=None,
+def search_from_index(genequery=None, project_name=None, classquery=None, project_ids=None,
                       metadata_sample_name=None, metadata_sample_type=None,
                       metadata_cancer_type=None, metadata_tissue_origin=None,
                       extra_metadata=None, include_no_amp=True, no_filter=False,
@@ -450,7 +453,7 @@ def search_from_index(genequery=None, project_name=None, classquery=None,
 
     def query_for(genes):
         query = build_index_query(
-            genequery=genes, project_name=project_name, classquery=classquery,
+            genequery=genes, project_name=project_name, project_ids=project_ids, classquery=classquery,
             metadata_sample_name=metadata_sample_name,
             metadata_sample_type=metadata_sample_type,
             metadata_cancer_type=metadata_cancer_type,

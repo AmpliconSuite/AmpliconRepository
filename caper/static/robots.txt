@@ -19,6 +19,10 @@ Disallow: /admin-*
 # Prefix-matched, so this also covers .../download/png/..., .../download/pdf/...
 # and .../download_metadata.
 Disallow: /*/download
+# Searches are links (/search_results/?gene=MYC...): any combination of
+# filters is a URL, and an unfiltered one renders the whole corpus. The pages
+# say noindex too; this keeps crawlers from fetching them at all.
+Disallow: /search_results/
 
 # /api/ holds internal endpoints the site's own pages call
 # (background-task-status, username-autocomplete).  Nothing outside the site has

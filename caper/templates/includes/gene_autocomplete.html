@@ -1,11 +1,12 @@
 {% comment %}
 Gene and sample autocomplete for a search box, and the gene chips of the Advanced search
-form. header.html includes this once on every page and sets up each search
-form's gene box (the header's Advanced modal, and the results page's own copy
-of that form); other boxes call
-SearchAutocomplete.attach(input). Sample choices open the sample page in the named project;
-one that is not public says so, and when more names matched than are listed, a last
-entry gives the number and runs the search.
+form. header.html includes this once on every page and sets up the Advanced
+search form (includes/advanced_search.html, form#searchForm) where a page has
+it; other boxes call SearchAutocomplete.attach(input). Sample choices open the
+sample page in the named project, except in the Advanced search's sample box
+(data-fill-on-choose), which is a filter and takes the name; one that is not
+public says so, and when more names matched than are listed, a last entry gives
+the number and runs the search.
 
 It completes the term being typed -- the text after the last & or | -- from
 /api/gene-suggest/, which starts suggesting at 3 characters and before that
@@ -146,6 +147,13 @@ const SearchAutocomplete = (function () {
                 return;
             }
             if (!entry) { return; }
+            if (input.name === 'metadata_sample_name' && 'fillOnChoose' in input.dataset) {
+                // The Advanced search's sample box is a filter: a pick is that name, exactly.
+                close();
+                input.value = '"' + entry.sample_name + '"';
+                input.dispatchEvent(new Event('input', {bubbles: true}));
+                return;
+            }
             if (input.name === 'metadata_sample_name') {
                 close();
                 window.location.assign(entry.url);

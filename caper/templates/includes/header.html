@@ -92,7 +92,7 @@
 
     {% comment %} Search functionality {% endcomment %}
     <div class="navbar-item" style='padding-right:30px'>
-        <a id="openSearchModal" class="button is-light is-flex is-align-items-center">
+        <a id="openSearchModal" href="{% url 'search_results' %}" class="button is-light is-flex is-align-items-center">
             <span class="icon is-small">
                 <i class="fas fa-search"></i>
             </span>
@@ -225,46 +225,7 @@
 
 </style>
 
-<div id="searchModal" class="modal">
-    <div class="modal-background"></div>
-    <div class="modal-content">
-        <div class="box">
-            {% include "includes/searchbox.html" with id_prefix="modal-" %}
-        </div>
-    </div>
-    <button class="modal-close is-large" aria-label="close"></button>
-</div>
 {% include 'includes/gene_autocomplete.html' %}
 
 
-<script>
-    document.addEventListener("DOMContentLoaded", function() {
-        // Get references to modal elements
-        const openSearchBtn = document.getElementById('openSearchModal');
-        const searchModal = document.getElementById('searchModal');
-        const modalClose = searchModal.querySelector('.modal-close');
-        const modalBackground = searchModal.querySelector('.modal-background');
 
-        // Open modal when search button is clicked
-        openSearchBtn.addEventListener('click', function(e) {
-            e.preventDefault();
-            searchModal.classList.add('is-active');
-        });
-
-        // Close modal when X button or background is clicked
-        modalClose.addEventListener('click', function() {
-            searchModal.classList.remove('is-active');
-        });
-
-        modalBackground.addEventListener('click', function() {
-            searchModal.classList.remove('is-active');
-        });
-
-        // Close with ESC key
-        document.addEventListener('keydown', function(e) {
-            if (e.key === 'Escape' && searchModal.classList.contains('is-active')) {
-                searchModal.classList.remove('is-active');
-            }
-        });
-    });
-</script>

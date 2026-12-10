@@ -78,6 +78,9 @@ class HealthCheckMiddleware:
 # upload or an API client.
 _PROJECT_PAGE_RE = re.compile(r'^/project/[^/]+/?$')
 _SAMPLE_PAGE_RE = re.compile(r'^/project/[^/]+/sample/[^/]+(/feature/[^/]+)?/?$')
+# A search arrives as a link now (GET /search_results/?gene=...), and an
+# unfiltered one renders every row the site holds.
+_SEARCH_PAGE_RE = re.compile(r'^/search_results/?$')
 
 # Every web download route under /project/: the project tarball, summary and
 # metadata, per-sample downloads, and per-feature file/png/pdf downloads.  The
@@ -532,6 +535,11 @@ class LoadShedMiddleware:
             # navigating, which is what makes the signal meaningful, and the
             # attacks are 93-99% sample pages anyway.  Project pages still count
             # against the general cap; they are just never singled out.
+            return _PAGE
+        if _SEARCH_PAGE_RE.match(path) and request.GET:
+            # A search link, from a paper or a colleague as often as from the
+            # site, so like a project page it counts against the general cap
+            # without being singled out. The empty search page is cheap.
             return _PAGE
         return _EXEMPT
 

@@ -1523,32 +1523,6 @@
             }
         });
 
-        // "Advanced" reuses the search modal already built into the header, so
-        // there is only one copy of the full search form on the page.
-        //
-        // The modal is opened by a native addEventListener in header.html, and
-        // jQuery's special.click._default returns true for anchors -- meaning
-        // .trigger('click') deliberately skips the element's own click()
-        // method to avoid double-navigating links. So a jQuery trigger never
-        // reaches that listener and the link appears dead. Call the native
-        // method instead.
-        //
-        // The href is a real destination rather than '#', so middle-clicking,
-        // opening in a new tab, or landing here with scripts disabled goes
-        // somewhere useful instead of nowhere.  It points at the home page:
-        // it used to point at /gene-search/, which was retired -- that page
-        // was the pre-2025 search, had fewer filters than the box beside this
-        // link, and served 34 requests in three days, almost all of them
-        // crawlers and measurement traffic.
-        $('#home-advanced').on('click', function (event) {
-            var modalTrigger = document.getElementById('openSearchModal');
-            if (!modalTrigger) {
-                return;
-            }
-            event.preventDefault();
-            modalTrigger.click();
-        });
-
         // --- dates: compact in the cell, full local timestamp on hover.
         // formatDate() from datatable_date_utils is the same function the old
         // table used to render the whole column, so the tooltip is character
@@ -1948,7 +1922,7 @@
                         data-tip="Searches Genes for amplicons carrying both CDK4 and MDM2">CDK4 &amp; MDM2</button>
                 <button type="button" class="home-ex" data-scope="cancer_type_text" data-query="glioblastoma"
                         data-tip="Searches Cancer type for glioblastoma">glioblastoma</button>
-                <a href="{% url 'index' %}" id="home-advanced" class="home-advanced">Advanced</a>
+                <a href="{% url 'search_results' %}" id="home-advanced" class="home-advanced">Advanced</a>
             </div>
         </form>
 
