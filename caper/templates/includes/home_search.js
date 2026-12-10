@@ -8,7 +8,7 @@
     var go = document.getElementById('home-go');
     var filters = document.getElementById('home-filters');
     var scopes = Array.prototype.slice.call(form.querySelectorAll('.home-scope-option'));
-    var CANCER = 'cancer_type_text', STUDY = 'study';
+    var CANCER = 'cancer_type_text', PROJECTS = 'project_name';
     var esc = SearchAutocomplete.escapeHtml;
 
     function $$(sel, root) { return Array.prototype.slice.call((root || form).querySelectorAll(sel)); }
@@ -52,8 +52,8 @@
         },
         onChoose: function (entry) { setPick(entry.param, entry.value, entry.name); input.focus(); }
     });
-    // The Study scope lists candidate studies (study_suggest.js); a pick opens their projects.
-    var studyList = StudySuggest.attach(input, function () { return scope() === STUDY; });
+    // The Cohort scope lists matching projects (cohort_suggest.js); a pick opens them.
+    var cohortList = CohortSuggest.attach(input, function () { return scope() === PROJECTS; });
     input.addEventListener('input', function () {
         if (picked && input.value !== picked) { dropPick(); }
         update();
@@ -63,7 +63,7 @@
     function applyScope(fromScopeChange) {
         plain.close();
         types.close();
-        studyList.close();
+        cohortList.close();
         var chosen = form.querySelector('.home-scope-option:checked');
         if (!chosen) { return; }
         var was = input.name;
@@ -75,7 +75,7 @@
             dropPick();
         }
         if (filters) {
-            filters.classList.toggle('is-off', chosen.value === STUDY);
+            filters.classList.toggle('is-off', chosen.value === PROJECTS);
             filters.classList.toggle('is-cancer', chosen.value === CANCER);
         }
         closeMenus(null);
@@ -88,7 +88,7 @@
 
     // ---- the filter pills ----
     function activeBoxes() {
-        if (!filters || scope() === STUDY) { return []; }
+        if (!filters || scope() === PROJECTS) { return []; }
         return $$('.home-f', filters).filter(function (f) {
             return !(scope() === CANCER && f.dataset.field === 'cancer');
         }).reduce(function (all, f) { return all.concat($$('input[type=checkbox]:checked', f)); }, []);
@@ -159,7 +159,7 @@
     // "List samples" when what runs is a listing: a cancer type, or filters alone.
     function update() {
         var listing = scope() === CANCER
-            || (!input.value.trim() && scope() !== STUDY && activeBoxes().length > 0);
+            || (!input.value.trim() && scope() !== PROJECTS && activeBoxes().length > 0);
         go.textContent = listing ? 'List samples' : 'Search';
     }
 
@@ -174,9 +174,9 @@
         } else if (text) {
             params.append(s, text);
         }
-        if (s === STUDY) {
+        if (s === PROJECTS) {
             if (!text) { input.focus(); return; }
-            params.append('scope', STUDY);
+            params.append('scope', PROJECTS);
         }
         activeBoxes().forEach(function (box) { params.append(box.name, box.value); });
         if (!params.toString()) { input.focus(); return; }

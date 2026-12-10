@@ -24,8 +24,8 @@ from .gene_ids import (BLOCKING_OUTCOMES, describe_gene_request, filter_resoluti
 from .feature_index import (gene_term_clause, project_harmonized_records, sample_harmonized_records)
 from .harmonize import display as harmonized_display
 from .harmonize import query as harmonized_query
-from . import studies
 from .harmonize import sheet as harmonized_sheet
+from . import cohorts
 from .harmonize.query import HarmonizedSearchUnavailable
 
 logging.basicConfig(format='%(asctime)s %(levelname)-8s %(message)s',
@@ -7747,7 +7747,7 @@ def _harmonized_search_request(post):
 # What a search request may carry. A GET holding any of these is a search link
 # and runs the search; a GET holding none is the Advanced search page, empty.
 SEARCH_PARAMS = frozenset({
-    'gene', 'genequery', 'gene_match', 'gene_scope', 'project_name', 'project_id', 'scope', 'study',
+    'gene', 'genequery', 'gene_match', 'gene_scope', 'project_name', 'project_id', 'scope',
     'classquery', 'metadata_sample_name', 'metadata_sample_type', 'metadata_cancer_tissue',
     'cancer_type_text', *harmonized_query.PARAMS,
 })
@@ -7846,23 +7846,16 @@ def search_results(request):
     gene_search = gene_request["query"]
     project_name = _search_field(data.get("project_name", ""))
 
-    # The home page's Projects scope asks which projects match a name, so it
-    # gets projects back. It used to get every feature row of every
-    # matching project, which both buried the answer and was the most
-    # expensive way to compute it. Only that form posts scope; the
-    # advanced form never does, so it still searches samples by project.
+    # The home page's Cohort scope asks which projects match, so it gets
+    # projects back (caper/cohorts.py: name, description, acronym). It used
+    # to get every feature row of every matching project, which both buried
+    # the answer and was the most expensive way to compute it. Only that form
+    # sends scope; the advanced form never does, so it still searches samples
+    # by project.
     if _search_field(data.get("scope", "")) == "project_name":
         return render(request, "pages/project_search_results.html", {
             "project_query": project_name,
-            "projects": find_projects_by_name(project_name, request.user),
-        })
-    # The home page's Study scope: papers and the projects that cite them
-    # (caper/studies.py). Old links with scope=project_name still list projects.
-    if _search_field(data.get("scope", "")) == "study":
-        study_query = _search_field(data.get("study", ""))
-        return render(request, "pages/study_search_results.html", {
-            "study_query": study_query,
-            "studies": studies.results(study_query, request.user),
+            "projects": cohorts.results(project_name, request.user),
         })
 
     classifications_list = [_search_field(c) for c in data.getlist("classquery")]  # Get multiple selections

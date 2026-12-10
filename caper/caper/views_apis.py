@@ -809,28 +809,25 @@ class SampleSuggestView(APIView):
                         headers={'Cache-Control': 'private, no-store'})
 
 
-class StudySuggestView(APIView):
-    """The home box's Study scope: ``GET ?q=`` -> the best studies, and how many more matched.
+class CohortSuggestView(APIView):
+    """The home box's Cohort scope: ``GET ?q=`` -> the best matching projects, and how many more matched.
 
-    Studies only the visitor may see, read from stored metadata
-    (caper/studies.py); no other service is asked while anyone types. Each
-    request reads the projects afresh, so it is throttled like the sample
-    suggestions.
+    Projects only the visitor may see, matched on what each says of itself
+    (caper/cohorts.py). Each request reads the projects afresh, so it is
+    throttled like the sample suggestions.
     """
     authentication_classes = [SessionAuthentication]
     permission_classes = []
     throttle_classes = [ApiScopedRateThrottle]
-    throttle_scope = 'study_suggest'
+    throttle_scope = 'cohort_suggest'
     renderer_classes = [JSONRenderer]
     schema = None  # Browser-session endpoint outside the v1 API.
 
     def get(self, request):
-        from . import studies
+        from . import cohorts
         query = request.query_params.get('q', '')[:128]
-        found = studies.search(studies.studies_for(request.user), query)
-        return Response({'query': query,
-                         'suggestions': [studies.suggestion(s) for s in found[:studies.SUGGESTIONS]],
-                         'more': max(0, len(found) - studies.SUGGESTIONS)},
+        entries, more = cohorts.suggestions(query, request.user)
+        return Response({'query': query, 'suggestions': entries, 'more': more},
                         headers={'Cache-Control': 'private, no-store'})
 
 

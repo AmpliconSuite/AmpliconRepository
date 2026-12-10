@@ -313,7 +313,7 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {
         # Read endpoints returning metadata.
         'sample_suggest': '120/min',
-        'study_suggest': '120/min',
+        'cohort_suggest': '120/min',
         'api_read': '60/min',
         'api_read_auth': '180/min',
         # Archive downloads: heavier per request, and the endpoint crawlers

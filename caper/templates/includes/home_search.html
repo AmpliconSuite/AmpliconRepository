@@ -4,7 +4,7 @@ under it, and the Advanced search button beside it. home_search.js wires it.
 
 The form submits by GET to /search_results/, so every search from here is a
 link, as from the Advanced page. Each scope writes its own name on the box:
-genequery, cancer_type_text, study or metadata_sample_name, the names
+genequery, cancer_type_text, project_name or metadata_sample_name, the names
 the results view reads. The script builds the address itself so that only what
 is set goes into it; without the script the form still submits and searches.
 
@@ -12,7 +12,7 @@ The pills' options are the Advanced page's own (harmonize.query.home_search),
 with the same names, words and hints. The Cancer type pill lists the tissues
 with public samples, most first, and the Precursor lesions group; any other
 type is the Cancer type scope's to find, or the Advanced page's. The pills
-narrow genes and samples alike. A Study search lists papers and projects, which
+narrow genes and samples alike. A Cohort search lists projects, which
 filters cannot narrow, so there they are greyed out and left out of the link.
 {% endcomment %}
 <form class="home-searchrow" id="home-search-form" method="get" action="{% url 'search_results' %}">
@@ -35,14 +35,15 @@ filters cannot narrow, so there they are greyed out and left out of the link.
                 <label for="home-scope-cancer_type_text">Cancer type</label>
 
                 {% comment %}
-                A study is a paper and the projects citing it, or a project
-                citing none (caper/studies.py). The list offers candidates as
-                the text is typed; picking one opens the Advanced search on
-                its projects. Enter lists every study that matches.
+                A cohort is a project, found by its name, its description, or
+                the acronym it spells out (caper/cohorts.py). The value stays
+                project_name, so links made before the scope was renamed still
+                work. The list offers projects as the text is typed; a pick
+                opens the Advanced search on them. Enter lists every match.
                 {% endcomment %}
-                <input class="home-scope-option" type="radio" name="scope" id="home-scope-study"
-                       value="study" data-placeholder="Find a study by title, author, journal, PMID or project, e.g. PCAWG">
-                <label for="home-scope-study">Study</label>
+                <input class="home-scope-option" type="radio" name="scope" id="home-scope-project_name"
+                       value="project_name" data-placeholder="Find a cohort by project name or description, e.g. PCAWG">
+                <label for="home-scope-project_name">Cohort</label>
 
                 <input class="home-scope-option" type="radio" name="scope" id="home-scope-metadata_sample_name"
                        value="metadata_sample_name" data-placeholder="Find a sample by name">

@@ -1,8 +1,8 @@
 """
-The home page's Projects scope answers with projects, not feature rows.
+The home page's Cohort scope answers with projects, not feature rows.
 
-It posts ``scope=project_name`` along with ``project_name``; ``search_results``
-then lists the matching projects -- name, description, sample count,
+It sends ``scope=project_name`` along with ``project_name``; ``search_results``
+then lists the matching projects (caper/cohorts.py; tests/test_cohorts.py) -- name, description, sample count,
 visibility and a download link -- and never collects a sample. The advanced
 form posts no scope, and still gets the sample search it always did.
 """
