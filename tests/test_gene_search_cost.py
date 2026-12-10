@@ -175,36 +175,34 @@ class TestGeneSearchTemplateCost:
         finally:
             mongo_collection.delete_one({'_id': inserted.inserted_id})
 
-    def test_template_does_not_reverse_per_row(self):
-        """A guard on the template, since the cost is invisible in the output.
+    def test_the_sample_rows_are_sent_as_data_with_each_project_once(self):
+        """The sample tables are drawn in the browser from JSON.
 
-        Both sample tables rendered ``{% url 'project_page' %}`` inside the row
-        loop.  On the unfiltered search that is 16,950 route resolutions for 32
-        distinct values.  The project tables above them are per-project and may
-        keep using the tag.
+        Both tables once rendered ``{% url 'project_page' %}`` inside the row
+        loop: on the unfiltered search, 16,950 route resolutions for 32
+        distinct values. Since 2026-12-10 there is no row loop at all (an
+        empty search on prod lists 39,067 public feature rows, about 27 MB
+        as HTML); each project's link is sent once and rows point at it.
         """
         import os
         from django.conf import settings
+        from caper.views import _results_table
 
-        path = None
-        for directory in settings.TEMPLATES[0]['DIRS']:
-            candidate = os.path.join(directory, 'pages', 'gene_search.html')
-            if os.path.exists(candidate):
-                path = candidate
-                break
-        assert path, "gene_search.html not found"
-
+        path = next(os.path.join(d, 'pages', 'gene_search.html') for d in settings.TEMPLATES[0]['DIRS']
+                    if os.path.exists(os.path.join(d, 'pages', 'gene_search.html')))
         with open(path) as handle:
             source = handle.read()
+        assert 'for sample in public_sample_data' not in source
+        assert 'for sample in private_sample_data' not in source
 
-        for loop_var, table in (('public_sample_data', 'public'),
-                                ('private_sample_data', 'private')):
-            start = source.index(f'for sample in {loop_var}')
-            end = source.index('endfor', start)
-            body = source[start:end]
-            assert "{% url" not in body, (
-                f"the {table} sample row loop reverses a URL per row")
-            assert 'sample.project_url' in body
+        rows = [{'project_linkid': 'P1', 'project_name': 'One', 'project_url': '/project/P1',
+                 'Sample_name': f'S{i}', 'Feature_ID': f'S{i}_amplicon1', 'All_genes': ['MYC', 'PVT1'],
+                 'Classification': 'ecDNA', 'Sample_type_std': 'Cell line', 'Cancer_type': 'odd label',
+                 'Tissue_std': None, 'Tissue_of_origin': None} for i in range(3)]
+        table = _results_table(rows)
+        assert table['projects'] == [['P1', 'One', '/project/P1']]
+        assert table['rows'][0] == [0, 'S0', 'S0_amplicon1', 'MYC, PVT1', 'ecDNA',
+                                    'Cell line', 'odd label', '', 2 | 4]
 
 
 class TestBatchDownloadReadAmplification:

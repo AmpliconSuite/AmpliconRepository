@@ -119,17 +119,8 @@
         .home-masthead { flex-wrap: wrap; }
     }
 
-    /* The lede and the credit share one line of the band rather than stacking
-       two full-width paragraphs under the masthead. The lede runs under the
-       wordmark and stops where the figures start; the credit sits under the
-       figures it is a footnote to, ranged right against the same edge. Both
-       are free to wrap -- what matters is that the band opens with one block
-       of text, not two. */
+    /* One line under the masthead where the window allows; it wraps, balanced, where not. */
     .home-intro {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 50px;
         margin-top: 12px;
     }
 
@@ -145,23 +136,6 @@
         line-height: 1.5;
         color: #414042;
         margin: 0;
-        flex: 1 1 460px;
-        max-width: 640px;
-        text-wrap: balance;
-    }
-
-    /* Tool provenance is a credit, not part of the pitch: one step down in
-       size and colour so it reads after the lede rather than competing with
-       it. The tool names stay as plain text so they are visible to scanners
-       and on touch, where a tooltip would not be. */
-    .home-provenance {
-        font-size: 13.5px;
-        line-height: 1.45;
-        color: #6a6d73;
-        margin: 0;
-        flex: 0 1 auto;
-        max-width: 420px;
-        text-align: right;
         text-wrap: balance;
     }
 
@@ -178,18 +152,6 @@
     .home-def:hover,
     .home-def:focus {
         border-bottom-color: #1f66d0;
-    }
-
-    .home-provenance a {
-        color: #6a6d73;
-        text-decoration: underline;
-        text-decoration-color: #c9ced6;
-        text-underline-offset: 2px;
-    }
-
-    .home-provenance a:hover {
-        color: #1f66d0;
-        text-decoration-color: currentColor;
     }
 
     .home-figs {
@@ -452,10 +414,12 @@
         box-shadow: inset 0 0 0 2px #1f66d0;
     }
 
-    /* Four segments, a field and a button do not fit one line on a phone.
-       Below this the segments take a row of their own across the top of the
-       pill, still inside it, and the field and button keep the bottom row. */
-    @media (max-width: 720px) {
+    /* Four segments, a field, a button and Advanced search do not fit one
+       line on half a screen: at 930px the field was left ~200px and cut its
+       own hint short. Below this the segments take a row of their own across
+       the top of the pill, still inside it, and the field and button keep the
+       bottom row. */
+    @media (max-width: 1100px) {
         .home-search {
             flex-wrap: wrap;
         }
@@ -1303,18 +1267,22 @@
         .home-latest { --news-per-view: 1; }
     }
 
-    @media (max-width: 900px) {
-        /* Two columns of text this narrow is two narrow columns, so the credit
-           goes back under the lede and ranges left with it. */
-        .home-intro { display: block; }
-        .home-provenance { max-width: none; text-align: left; margin-top: 7px; }
-    }
-
     @media (max-width: 760px) {
         .home-wrap { padding: 0 20px; }
         .home-figrow { gap: 22px; padding-top: 16px; }
         .home-fig { text-align: left; }
         .home-pills { margin-left: 0; }
+    }
+
+    /* A phone: the four counts share a row and the Cancer types card takes
+       the next, rather than the row running off the right edge. */
+    @media (max-width: 560px) {
+        .home-wrap { padding: 0 14px; }
+        .home-figrow { flex-wrap: wrap; justify-content: space-between; gap: 12px 10px; }
+        .home-fig .home-fig-l { font-size: 11px; letter-spacing: .04em; }
+        .home-fig-ct { flex: 1 1 100%; }
+        .home-fig-ct .home-fig-button { width: 100%; margin-top: 0; }
+        .home-lede { font-size: 15px; }
     }
 {% include 'includes/home_search.css' %}
 </style>
@@ -1749,14 +1717,6 @@
                   aria-label="Genomic focal amplifications: somatic events typically above 5 copies, sometimes above 100 copies, and usually 10 kbp to 10 Mbp in size."
                   tabindex="0">Genomic focal amplifications</span>, such as extrachromosomal DNA,
             reconstructed and classified by structure across cancer datasets.
-        </p>
-        <p class="home-provenance">
-            Results generated with
-            <a href="https://github.com/AmpliconSuite/AmpliconSuite-pipeline" target="_blank" rel="noopener">AmpliconArchitect</a>
-            (short-read) and
-            <a href="https://github.com/AmpliconSuite/CoRAL" target="_blank" rel="noopener">CoRAL</a>
-            (long-read) tools in the
-            <a href="https://github.com/AmpliconSuite" target="_blank" rel="noopener">AmpliconSuite</a> toolkit.
         </p>
         </div>
 

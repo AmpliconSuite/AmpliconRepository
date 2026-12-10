@@ -570,16 +570,20 @@ def test_the_advanced_search_picks_cancer_types_as_chips(page):
     notes = page.locator('#harmonized-notes').inner_text()
     assert ('Lung Adenocarcinoma (LUAD), with every type under it' in notes
             or 'not available right now' in notes), notes
-    # With results shown, a change searches again by itself once its filter
-    # is closed: not while it is open, so several changes make one search.
+    # With results shown, a change waits for Update search: closing the filter,
+    # or clicking outside it, does not search.
+    assert panel.locator('.adv-r1 .adv-go').inner_text() == 'Search'
     panel.locator('[data-f="cancer"] .adv-pill').click()
     panel.locator('.cancer-chip-remove').click()
     assert panel.locator('input[name="oncotree"]').count() == 0
-    assert not panel.locator('.adv-stale').is_hidden()
+    panel.locator('[data-f="cancer"] .adv-pdone').click()
+    page.locator('body').click(position={'x': 5, 'y': 5})
     page.wait_for_timeout(1_000)
     assert 'oncotree=LUAD' in page.url
+    assert not panel.locator('.adv-stale').is_hidden()
+    assert panel.locator('.adv-r1 .adv-go').inner_text() == 'Update search'
     with page.expect_navigation(timeout=120_000):
-        panel.locator('[data-f="cancer"] .adv-pdone').click()
+        panel.locator('.adv-r1 .adv-go').click()
     sent = parse_qs(urlparse(page.url).query)
     assert 'oncotree' not in sent and sent['sex'] == ['female']
 
@@ -618,10 +622,16 @@ def test_the_advanced_search_picks_projects_and_sites_and_links_the_search(page)
     # The page comes back with the same choices, and no "changed" notice.
     assert form.locator('input[name="specimen_site"]').input_value() == 'LIVER'
     assert form.locator('.adv-stale').is_hidden()
-    # A toggle outside the filter boxes searches again at once.
+    # Classification types are toggled several at a time: nothing is searched
+    # until Update search.
+    form.locator('label:has(#class-bfb)').click()
+    form.locator('label:has(#class-fan)').click()
+    page.wait_for_timeout(1_000)
+    assert 'BFB' in parse_qs(urlparse(page.url).query)['classquery']
     with page.expect_navigation(timeout=120_000):
-        form.locator('label:has(#class-bfb)').click()
+        form.locator('.adv-r1 .adv-go').click()
     sent = parse_qs(urlparse(page.url).query)
+    assert 'FAN' not in sent['classquery']
     assert 'BFB' not in sent['classquery'] and sent['specimen_site'] == ['LIVER']
 
 
@@ -681,8 +691,14 @@ def test_the_home_cancer_type_box_searches_standardized_types(page):
         page.locator('#home-search-form button[type="submit"]').click()
     notes = page.locator('#harmonized-notes')
     assert 'could mean' in notes.inner_text()
-    assert notes.locator('.cancer-pick').count() > 50
-    assert notes.locator('.cancer-pick-all').count() == 1
+    listed = notes.locator('.cancer-pick').count()
+    assert listed > 50
+    # "Search all" searches every type listed, in place of the text.
+    with page.expect_navigation(timeout=120_000):
+        notes.locator('.cancer-pick-all').click()
+    sent = parse_qs(urlparse(page.url).query)
+    assert 'cancer_type_text' not in sent
+    assert len(sent.get('oncotree', []) + sent.get('grouping', [])) == listed
 
 
 def _home_link(page, submit):
@@ -838,6 +854,29 @@ def test_public_project_page_renders(page, public_project_id):
         "Download Summary button missing"
     assert page.get_by_text('Download Metadata').count() > 0, \
         "Download Metadata button missing"
+
+
+@pytest.mark.browser
+def test_the_sample_page_shows_its_metadata_in_one_overlay(page, public_project_id):
+    """
+    The sample header is the project page's, at a sample's scale: the name
+    under a "Sample" label, then the build and the project. Both metadata
+    views, standardized and as uploaded, are in one overlay.
+    """
+    page.goto(f'/project/{public_project_id}')
+    page.wait_for_selector('#myTable1 tbody a[href*="/sample/"]', timeout=20_000)
+    page.goto(page.locator('#myTable1 tbody a[href*="/sample/"]').first.get_attribute('href'))
+    assert page.locator('.sh-eyebrow').inner_text().strip().lower() == 'sample'
+    assert page.locator('.sh-meta .sh-ref').is_visible()
+    assert page.locator('.sh-meta a[href^="/project/"]').count() == 1
+    overlay = page.locator('#sampleMetadataModal')
+    assert not overlay.is_visible()
+    page.get_by_role('button', name='View Metadata').click()
+    overlay.locator('.sm-h').first.wait_for(state='visible', timeout=5_000)
+    headings = ' '.join(overlay.locator('.sm-h').all_inner_texts())
+    assert 'Standardized' in headings or 'As uploaded' in headings, headings
+    overlay.locator('button.close').click()
+    overlay.wait_for(state='hidden', timeout=5_000)
 
 
 @pytest.mark.browser

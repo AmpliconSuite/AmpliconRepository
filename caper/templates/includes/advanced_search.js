@@ -262,35 +262,17 @@
     $('.adv-clear').hidden = !(any || genes || pchips().length || val('metadata_sample_name') || amps < 6 || $$('.adv-chip-x').length);
     $('.adv-amphint').textContent = amps === 6 ? 'All types: click one to leave it out' : amps === 0 ? 'None ticked: all types are searched' : '';
     $('.adv-dlg-sum', ov).innerHTML = words.length ? words.join(' &middot; ') : 'No sample filters set.';
-    var stale = searched !== null && snapshot() !== searched, notice = $('.adv-stale');
-    notice.hidden = !stale;
-    if (stale) { notice.textContent = editing() ? 'Changed: the results update when you are done' : 'Updating the results…'; }
-    $$('.adv-go').forEach(function (b) { b.classList.toggle('is-stale', stale); });
-    autoSearch(stale);
-  }
-
-  // Once results are shown, a change searches again by itself: when a filter's
-  // box is closed, or a text box left, so that several changes make one search.
-  // The first search, from the empty form, is still the Search button's.
-  var autoTimer = null;
-  function editing() {
-    if (!ov.hidden || $$('.adv-pop').some(function (p) { return !p.hidden; })) { return true; }
-    var a = document.activeElement;
-    return !!a && form.contains(a) && (a.type === 'text' || a.type === 'number');
-  }
-  function autoSearch(stale) {
-    clearTimeout(autoTimer);
-    if (!stale || editing()) { return; }
-    autoTimer = setTimeout(function () {
-      if (editing() || searched === null || snapshot() === searched) { return; }
-      document.body.classList.add('adv-updating');
-      if (form.requestSubmit) { form.requestSubmit(); } else { $('.adv-go').click(); }
-    }, 400);
+    // Once results are shown, a change waits for Update search: classification
+    // types and filters are often set several at a time, and a search is slow.
+    var stale = searched !== null && snapshot() !== searched;
+    $('.adv-stale').hidden = !stale;
+    $$('.adv-go').forEach(function (b) {
+      b.classList.toggle('is-stale', stale);
+      b.textContent = stale ? 'Update search' : 'Search';
+    });
   }
   form.addEventListener('change', sync);
   form.addEventListener('input', function (ev) { if (ev.target !== pIn && ev.target !== sIn) { sync(); } });
-  // Leaving a text box: wait for focus to land before asking whether one is still being typed in.
-  form.addEventListener('focusout', function () { setTimeout(sync, 0); });
   new MutationObserver(sync).observe($('[data-gene-chips]'), {childList: true});
 
   function clearBody(b) {
@@ -313,7 +295,7 @@
 
   // Empty boxes stay out of the link: it holds what the search was made with.
   form.addEventListener('submit', function () {
-    clearTimeout(autoTimer);
+    if (searched !== null) { document.body.classList.add('adv-updating'); }
     closeAll();
     $$('input[name]').forEach(function (i) {
       var empty = (i.type === 'text' || i.type === 'number' || i.type === 'radio' || i.type === 'hidden') && !i.value.trim();

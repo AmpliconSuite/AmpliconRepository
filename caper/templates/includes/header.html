@@ -58,6 +58,12 @@
     border-radius: 5px;
     padding: 1.25rem;
 }
+/* On a phone the menu button, the name and Search did not fit one line, and
+   Search wrapped under the menu button: there it is the icon alone. */
+@media (max-width: 480px) {
+    .navbar > .navbar-item { padding-right: 4px !important; }
+    #openSearchModal .ml-1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+}
 </style>
 
 

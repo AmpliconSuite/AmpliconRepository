@@ -113,19 +113,19 @@ def test_without_scope_still_searches_samples(request_factory, test_user, projec
 
 
 @pytest.mark.integration
-def test_sample_rows_carry_no_whitespace_between_tags(request_factory, test_user, projects):
-    """The indentation between row tags was most of a big result page.
+def test_sample_rows_are_sent_as_data_not_html(request_factory, test_user, projects):
+    """The browser draws the sample rows from JSON, a page at a time.
 
-    Measured on dev 2026-10-28, a search returning 19,634 feature rows carried
-    7.8 MB of it inside the samples table, and building the table took about
-    98 s in Chromium with it against about 16 s without.
+    As HTML, an empty search's 39,067 public feature rows on prod (measured
+    2026-12-10) made a page of about 27 MB that Chrome stopped responding on.
     """
-    import re
+    import json, re
     html = _search(request_factory, test_user, {'project_name': TAG})
     start = html.index('<tbody', html.index('id="public-samples-table"'))
-    body = html[start:html.index('</tbody>', start)]
-    assert body.count('<tr') == 3   # the public project's samples; the rest are on the private tab
-    assert not re.search(r'>\s+<', body.split('>', 1)[1])
+    assert html[start:html.index('</tbody>', start)] == '<tbody>'
+    data = re.search(r'<script id="public-rows" type="application/json">(.*?)</script>', html, re.S)
+    rows = json.loads(data.group(1))['rows']
+    assert len(rows) == 3   # the public project's samples; the rest are on the private tab
 
 
 @pytest.mark.integration
