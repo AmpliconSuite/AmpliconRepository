@@ -221,6 +221,15 @@ def test_a_pick_leads_to_the_projects_the_name_matched_else_to_all():
     assert len(found['chosen']) == 4
 
 
+def test_a_word_that_names_the_paper_itself_leads_to_every_project():
+    """"turner" is the first author, and also in a project's name: the pick takes
+    the paper's projects, not only the one named after him."""
+    found = studies.search(ALL, 'turner')[0]
+    assert [p['name'] for p in found['chosen']] == ['Turner 2017 cell lines', 'GBM39']
+    found = studies.search(ALL, 'kim tcga')[0]
+    assert [p['name'] for p in found['chosen']] == ['TCGA', 'TCGA unfiltered']
+
+
 def test_suggestions_name_the_first_and_last_authors():
     entry = studies.suggestion(studies.search(ALL, 'kim')[0])
     assert entry['authors'] == 'Kim … Verhaak'

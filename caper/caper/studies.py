@@ -456,10 +456,14 @@ def _fields(study):
 
 
 def match(study, query):
-    """``(score, matched fields, projects matched by name)``, or None when a word matches nothing.
+    """``(score, matched fields, projects to narrow to)``, or None when a word matches nothing.
 
     Every word must match some field: an author's surname and a word of the
     title find the paper together. A word counts by the field it matches best.
+    The projects to narrow to are those a project-name word named, and only
+    when some word names nothing in the paper itself ("tcga"): "turner", the
+    first author, leads to every project citing the paper, although one of
+    them is named after him.
     """
     words = _words(query)
     raw = (query or '').strip().lower()
@@ -469,7 +473,7 @@ def match(study, query):
     if raw and raw == study['doi']:
         return WEIGHTS['doi'], ['doi'], []
     names = {p['id']: fold(p['name']) for p in study['projects']}
-    score, matched, by_name = 0.0, [], set()
+    score, matched, by_name, narrow = 0.0, [], set(), False
     for word in words:
         best, where = 0.0, None
         if word == fields['pmid']:
@@ -481,6 +485,8 @@ def match(study, query):
                 quality = _quality(word, fields[field])
             if quality * WEIGHTS[field] > best:
                 best, where = quality * WEIGHTS[field], field
+        if not best:
+            narrow = True   # nothing in the paper: only a project's name can match it
         named = [pid for pid, name in names.items() if _quality(word, name)]
         if named:
             quality = max(_quality(word, names[pid]) for pid in named)
@@ -492,7 +498,7 @@ def match(study, query):
         score += best
         if where not in matched:
             matched.append(where)
-    return score, matched, sorted(by_name)
+    return score, matched, sorted(by_name) if narrow else []
 
 
 def search(studies, query, limit=None):
@@ -504,7 +510,7 @@ def search(studies, query, limit=None):
         if result is None:
             continue
         score, matched, by_name = result
-        chosen = [p for p in study['projects'] if p['id'] in by_name] if 'project' in matched else []
+        chosen = [p for p in study['projects'] if p['id'] in by_name]
         found.append(dict(study, score=score, matched=matched,
                           chosen=chosen or study['projects']))
     found.sort(key=lambda s: (-s['score'], -(s['year'] or 0), s['title'].lower()))
@@ -544,7 +550,7 @@ def full_name(author):
     return ' '.join(part for part in (author.get('given'), author.get('family')) if part)
 
 
-MATCHED_WORDS = {'pmid': 'PMID', 'doi': 'DOI', 'project': 'project name', 'acronym': 'project name',
+MATCHED_WORDS = {'pmid': 'PMID', 'doi': 'DOI', 'project': 'project name', 'acronym': 'acronym',
                  'surname': 'author', 'given': 'author', 'title': 'title', 'journal': 'journal',
                  'year': 'year', 'reference': 'link'}
 
