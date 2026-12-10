@@ -1,0 +1,87 @@
+{% comment %}
+The Advanced search page's API button, on the line of its heading.
+
+It says that the search is also a JSON API: the search just run, as one
+/api/v1/features/ call (views._api_call, caper/search_api_call.py), and where
+scripts and AI agents read how to use the API. The panel is in the page whether
+or not it is open, so an agent reading the HTML finds the call and the guide
+without clicking. Styled as the search form's All filters button: blue text on
+a bordered white button reads as something to press.
+{% endcomment %}
+<style>
+.adv-headrow{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.api-call{position:relative;margin:18px 0 0;flex:none}
+.api-call > summary{list-style:none}
+.api-call > summary::-webkit-details-marker{display:none}
+.api-call-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid #cfd6de;border-radius:6px;padding:4px 12px;background:#fff;color:#1f66d0;font-size:13px;font-weight:600;cursor:pointer;user-select:none}
+.api-call-btn:hover,.api-call[open] .api-call-btn{border-color:#5894f4;color:#12489b}
+.api-call-btn:focus-visible{outline:2px solid #1f66d0;outline-offset:1px}
+.api-call-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:60;width:min(540px,92vw);background:#fff;border:1px solid #cfd6de;border-radius:8px;box-shadow:0 8px 22px rgba(20,30,50,.14);font-size:13px;color:#414042;padding:12px 14px}
+.api-call-h{font-weight:600;font-size:13px;margin:0 0 6px}
+.api-call-h + .api-call-h,.api-call-sec + .api-call-sec{margin-top:12px}
+.api-call-url{display:block;background:#f7f8fa;border:1px solid #e3e6ea;border-radius:6px;padding:7px 9px;font-size:12px;line-height:1.45;color:#12489b;word-break:break-all;white-space:pre-wrap;max-height:140px;overflow:auto}
+.api-call-acts{display:flex;align-items:center;gap:12px;margin-top:7px;font-size:12.5px}
+.api-call-copy{border:0;background:#1f66d0;color:#fff;border-radius:5px;padding:3px 12px;font-size:12.5px;font-family:inherit;cursor:pointer}
+.api-call-copy:hover{background:#12489b}
+.api-call-note{margin:7px 0 0;font-size:12px;color:#8a5a00;line-height:1.4}
+.api-call-p{margin:0;font-size:12.5px;line-height:1.45;color:#6a6d73}
+.api-call-p code{color:#414042;background:#f1f3f5;border-radius:3px;padding:0 3px;font-size:12px}
+.api-call-links{display:flex;gap:14px;margin-top:6px;font-size:12.5px;font-weight:600}
+</style>
+<details class="api-call" id="api-call">
+  <summary class="api-call-btn" title="This search as an API call, and the API's guide for scripts and AI agents"><i class="fas fa-code" aria-hidden="true"></i> API</summary>
+  <div class="api-call-pop">
+    <div class="api-call-sec">
+      <div class="api-call-h">This search as an API call</div>
+      {% if api_call.features %}
+      <code class="api-call-url" id="api-call-url">{{ api_call.features }}</code>
+      <div class="api-call-acts">
+        <button type="button" class="api-call-copy" data-copy="api-call-url">Copy</button>
+        <a href="{{ api_call.features }}" target="_blank" rel="noopener">Open JSON</a>
+        <a href="{{ api_call.samples }}" target="_blank" rel="noopener" title="The same search at /api/v1/features/samples/: one entry per sample instead of one per feature">One entry per sample</a>
+      </div>
+      {% elif landing %}
+      <p class="api-call-p">Search, and the same search appears here as one call to <code>/api/v1/features/</code>, returning its feature rows as JSON.</p>
+      {% else %}
+      <p class="api-call-p">This search did not run, so there is no call to show.</p>
+      {% endif %}
+      {% for note in api_call.notes %}<p class="api-call-note">{{ note }}</p>{% endfor %}
+    </div>
+    <div class="api-call-sec">
+      <div class="api-call-h">For scripts and AI agents</div>
+      <p class="api-call-p">Every search on this page is also a JSON API, with no key needed for public data. The guide is written for AI agents and people alike.</p>
+      <div class="api-call-acts">
+        <button type="button" class="api-call-copy" data-copy="api-call-llms">Copy</button>
+        <span><a href="{{ llms_url }}" id="api-call-llms">{{ llms_url }}</a> to orient your AI agent</span>
+      </div>
+      <div class="api-call-links">
+        <a href="{% url 'api_openapi' %}">AmpliconRepository OpenAPI spec</a>
+      </div>
+    </div>
+  </div>
+</details>
+<script>
+(function () {
+  var box = document.getElementById('api-call');
+  if (!box) return;
+  // Closes on Escape and on a click outside, as the filter overlays do.
+  document.addEventListener('click', function (e) {
+    if (box.open && !box.contains(e.target)) box.open = false;
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && box.open) { box.open = false; box.querySelector('summary').focus(); }
+  });
+  box.querySelectorAll('.api-call-copy').forEach(function (copy) { copy.addEventListener('click', function () {
+    var text = document.getElementById(copy.dataset.copy).textContent;
+    var done = function () { copy.textContent = 'Copied'; setTimeout(function () { copy.textContent = 'Copy'; }, 1500); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { copy.textContent = 'Select and copy'; });
+    } else {
+      var range = document.createRange();
+      range.selectNodeContents(document.getElementById(copy.dataset.copy));
+      var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+      copy.textContent = 'Press Ctrl+C';
+    }
+  }); });
+})();
+</script>

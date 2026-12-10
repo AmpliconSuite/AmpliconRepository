@@ -26,6 +26,7 @@ from .harmonize import display as harmonized_display
 from .harmonize import query as harmonized_query
 from .harmonize import sheet as harmonized_sheet
 from . import cohorts
+from . import search_api_call
 from .harmonize.query import HarmonizedSearchUnavailable
 
 logging.basicConfig(format='%(asctime)s %(levelname)-8s %(message)s',
@@ -7734,6 +7735,7 @@ def _harmonized_search_request(post):
         else:
             note['candidates'] = candidates
             note['blocking'] = True
+    note['params'] = [(name, values[name]) for name in harmonized_query.PARAMS if values.get(name)]
     try:
         parsed = harmonized_query.parse(lambda name: values.get(name, []))
     except harmonized_query.HarmonizedFilterError as error:
@@ -7818,6 +7820,34 @@ def _project_chips(project_ids, project_name, choices):
     return found, project_name or ''
 
 
+def _api_call(request, *, gene_request, gene_notes, harmonized_note, no_filter, amp_classes,
+              include_no_amp, project_ids, project_name, sample_name, sample_type,
+              cancer_tissue, sample_data):
+    """The search just run as an ``/api/v1/features/`` call, for the page's API panel.
+
+    None when the page ran no search (a gene term or filter value it refused):
+    there is no call to show for a question that was not asked.
+    """
+    if (harmonized_note.get('blocking')
+            or any(note['outcome'] in BLOCKING_OUTCOMES or note['outcome'] == 'too_broad'
+                   for note in gene_notes)):
+        return None
+    name_ids = ([p['_id'] for p in find_projects_by_name(project_name, request.user)]
+                if project_name else None)
+    legacy = [label for label, value in (('sample type', sample_type),
+                                         ('cancer type / tissue', cancer_tissue)) if value]
+    call = search_api_call.build(
+        gene_request=gene_request,
+        classifications=search_api_call.classification_params(no_filter, amp_classes, include_no_amp),
+        project_ids=project_ids, project_name=project_name, name_matched_ids=name_ids,
+        sample_name=sample_name, legacy_fields=legacy,
+        harmonized_params=harmonized_note.get('params') or [],
+        result_sample_names={s.get('Sample_name') for s in sample_data})
+    if call['params'] is not None:
+        call.update(search_api_call.urls(request, call['params']))
+    return call
+
+
 def search_results(request):
     """The Advanced search page: the search form, and under it the results of a search.
 
@@ -7830,6 +7860,7 @@ def search_results(request):
     if data is None:
         choices = _project_choices(request.user)
         return render(request, "pages/gene_search.html", {
+            "llms_url": search_api_call.absolute(request, reverse('llms.txt')),
             "landing": True,
             "user_query": {},
             "project_choices": choices,
@@ -8012,9 +8043,19 @@ def search_results(request):
         "Cancer Type or Tissue": cancer_tissue,
     }
 
+    api_call = _api_call(request, gene_request=gene_request, gene_notes=gene_notes,
+                         harmonized_note=harmonized_note, no_filter=no_filter,
+                         amp_classes=amp_classifications_list, include_no_amp=include_no_amp,
+                         project_ids=project_ids, project_name=project_name,
+                         sample_name=sample_name, sample_type=sample_type,
+                         cancer_tissue=cancer_tissue,
+                         sample_data=public_sample_data + private_sample_data)
+
     choices = _project_choices(request.user)
     project_chips, project_contains = _project_chips(project_ids, project_name, choices)
     return render(request, "pages/gene_search.html", {
+        "api_call": api_call,
+        "llms_url": search_api_call.absolute(request, reverse('llms.txt')),
         "public_table": _results_table(public_sample_data),
         "private_table": _results_table(private_sample_data),
         "project_choices": choices,

@@ -3,6 +3,9 @@
 {% block extra_css %}
 {# A search is a link now: keep its results out of search engines' indexes. #}
 <meta name="robots" content="noindex">
+{# The API's guide, and this search as JSON, for agents that read the head. #}
+<link rel="help" href="{% url 'llms.txt' %}" title="API guide for scripts and AI agents">
+{% if api_call.features %}<link rel="alternate" type="application/json" href="{{ api_call.features }}" title="This search as an API call">{% endif %}
 {% include 'includes/loading_spinner_css.html' %}
 <style>
     mark {
@@ -778,7 +781,10 @@
 
 {% block main %}
 <div class="adv-page">
+<div class="adv-headrow">
 <h1 class="adv-h1">Search</h1>
+{% include 'includes/search_api_call.html' %}
+</div>
 {% include 'includes/advanced_search.html' %}
 
 {% if landing %}

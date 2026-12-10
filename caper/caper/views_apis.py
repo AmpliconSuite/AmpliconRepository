@@ -1567,8 +1567,9 @@ _SHARED_FEATURE_FILTERS = [
     OpenApiParameter('oncogenes_only', bool, OpenApiParameter.QUERY, required=False,
         description='Only rows carrying at least one catalogued oncogene.'),
     OpenApiParameter('project_id', str, OpenApiParameter.QUERY, required=False,
-        description='Restrict to one project, by the id /api/v1/projects/ '
-                    'reports. A malformed id is a 400.'),
+        description='Restrict to projects by the id /api/v1/projects/ '
+                    'reports. Repeat it (or join ids with commas) for several '
+                    'projects, as OR. A malformed id is a 400.'),
     OpenApiParameter('project_name', str, OpenApiParameter.QUERY, required=False,
         description='Restrict to one project by name. Exact match with case '
                     'folded -- not a substring. /api/v1/projects/?name= is the '

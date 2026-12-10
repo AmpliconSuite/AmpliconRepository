@@ -11,7 +11,7 @@ from django.http import HttpResponse
 from caper.harmonize import query
 from caper.harmonize.vocab import DISEASE_STATES, SEXES, SPECIES, SPECIMEN_KINDS
 
-from test_api_harmonized import _names, harmonized  # noqa: F401  (fixture)
+from test_api_harmonized import _names, _samples, harmonized  # noqa: F401  (fixture)
 
 
 # ── The picker ──────────────────────────────────────────────────────────────
@@ -296,6 +296,25 @@ def test_the_page_returns_what_the_api_returns(search_page, harmonized, form, qs
     assert not context['harmonized_note']['blocking']
     assert _sample_names(context) == _names(harmonized['public'], qs)
     assert context['harmonized_note']['filters']
+    # And the call the page's API button shows returns those samples too.
+    assert _api_call_names(context) == _sample_names(context)
+
+
+def _api_call_names(context):
+    """The samples the page's own "this search as an API call" URL returns."""
+    from urllib.parse import urlsplit
+    call = context['api_call']
+    assert call['notes'] == []
+    resp = _samples('?' + urlsplit(call['samples']).query)
+    assert resp.status_code == 200, resp.data
+    return sorted(r['sample_name'] for r in resp.data['results'])
+
+
+@pytest.mark.integration
+def test_typed_cancer_type_text_goes_into_the_api_call_as_what_it_named(search_page, harmonized):  # noqa: F811
+    context = search_page({'cancer_type_text': 'lung adenocarcinoma'})
+    assert ('oncotree', 'LUAD') in context['api_call']['params']
+    assert _api_call_names(context) == _sample_names(context) == ['pytest_ha_luad']
 
 
 @pytest.mark.integration
@@ -459,6 +478,10 @@ def test_the_results_page_renders_the_filters_and_the_picker(monkeypatch, harmon
     assert 'name="metadata_cancer_tissue"' not in html   # the free-text boxes are gone
     assert 'Lung Squamous Cell Carcinoma (LUSC)' in html
     assert '<meta name="robots" content="noindex">' in html
+    # The search as an API call: in the head for agents, and in the API panel.
+    assert 'rel="alternate" type="application/json" href="http://testserver/api/v1/features/' in html \
+        or 'rel="alternate" type="application/json" href="/api/v1/features/' in html
+    assert 'oncotree=LUNG' in html and 'sex=male' in html
 
 
 def _get(path, params=None):
@@ -483,6 +506,13 @@ def test_the_search_page_with_nothing_asked_is_the_empty_form():
     assert 'id="searchForm" class="adv-search"' in html
     assert 'class="adv-empty"' in html
     assert 'class="results-container"' not in html
+    # The API button is on the page before any search, pointing at the guides.
+    assert 'id="api-call"' in html
+    assert 'llms.txt" id="api-call-llms">' in html and 'to orient your AI agent' in html
+    assert 'data-copy="api-call-llms">Copy</button>' in html
+    assert '<a href="/api/v1/openapi.json">AmpliconRepository OpenAPI spec</a>' in html
+    assert '<link rel="help" href="/llms.txt"' in html
+    assert 'rel="alternate" type="application/json"' not in html
 
 
 @pytest.mark.integration
