@@ -250,3 +250,19 @@ def test_xhr_edit_without_license_is_still_the_400_page(
     assert response.status_code == 400
     assert 'id="error_1_id_accept_license"' in response.content.decode()
     assert mongo_collection.find_one({'_id': live_project}) == before
+
+
+def test_the_create_page_sends_a_visitor_not_signed_in_to_sign_in(request_factory, test_user):
+    from django.contrib.auth.models import AnonymousUser
+    from caper.views import create_project
+    request = request_factory.get('/create-project/')
+    request.user = AnonymousUser()
+    response = create_project(request)
+    assert response.status_code == 302
+    assert response.url == '/accounts/login/?next=/create-project/'
+
+    request = request_factory.get('/create-project/')
+    request.user = test_user
+    response = create_project(request)
+    assert response.status_code == 200
+    assert 'id="upload-form"' in response.content.decode()

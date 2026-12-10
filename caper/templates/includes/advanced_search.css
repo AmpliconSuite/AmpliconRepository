@@ -195,3 +195,5 @@
 .adv-tabbar .batch-controls{margin:0;padding:0;background:none;border:0;display:flex;align-items:center;gap:6px}
 .adv-tabbar .batch-controls[hidden]{display:none}
 .adv-tabbar .selected-count{margin-left:8px;font-weight:600;font-size:13px;color:#495057}
+/* A search the page made by itself is under way: the old results stay, dimmed. */
+.adv-updating .results-container{opacity:.45;pointer-events:none;transition:opacity .15s}

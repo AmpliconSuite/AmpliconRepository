@@ -147,7 +147,7 @@ The overlay is inside the form, so whatever is set there is submitted.
     <button type="button" class="adv-allbtn"><i class="fas fa-sliders-h" aria-hidden="true"></i> All filters</button>
     {% for x in hs.extra %}<span class="adv-chip adv-chip-x" title="Set by the link this search came from"><input type="hidden" name="{{ x.name }}" value="{{ x.value }}">{{ x.text }}<button type="button" aria-label="Remove {{ x.text }}">&times;</button></span>{% endfor %}
     <a href="#" class="adv-clear" hidden>Clear all</a>
-    <span class="adv-stale" hidden>Changed: search again to update the results</span>
+    <span class="adv-stale" hidden aria-live="polite">Changed: the results update when you are done</span>
   </div>
 
   <div class="adv-ov" hidden>

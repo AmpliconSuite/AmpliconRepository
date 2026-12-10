@@ -38,6 +38,7 @@ from django.http import HttpResponse, StreamingHttpResponse, FileResponse, HttpR
 from django.shortcuts import render, redirect
 from django.urls import reverse
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.views import redirect_to_login
 from django.utils.http import urlencode
 
 from django.contrib.auth.models import User
@@ -6483,6 +6484,10 @@ def create_project(request):
 
         return redirect('project_page', project_name=temp_proj_id)
     else:
+        # The page has nothing for a visitor who is not signed in: send them to
+        # sign in, and back here after.
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
         form = RunForm()
     return render(request, 'pages/create_project.html', {'run' : form,
                                                          'all_alias' : json.dumps(get_all_alias())})

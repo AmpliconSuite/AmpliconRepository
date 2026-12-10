@@ -20,7 +20,7 @@ Individual markers still apply, so to also run slow tests:
 """
 
 import os
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
@@ -570,10 +570,18 @@ def test_the_advanced_search_picks_cancer_types_as_chips(page):
     notes = page.locator('#harmonized-notes').inner_text()
     assert ('Lung Adenocarcinoma (LUAD), with every type under it' in notes
             or 'not available right now' in notes), notes
+    # With results shown, a change searches again by itself once its filter
+    # is closed: not while it is open, so several changes make one search.
     panel.locator('[data-f="cancer"] .adv-pill').click()
     panel.locator('.cancer-chip-remove').click()
     assert panel.locator('input[name="oncotree"]').count() == 0
     assert not panel.locator('.adv-stale').is_hidden()
+    page.wait_for_timeout(1_000)
+    assert 'oncotree=LUAD' in page.url
+    with page.expect_navigation(timeout=120_000):
+        panel.locator('[data-f="cancer"] .adv-pdone').click()
+    sent = parse_qs(urlparse(page.url).query)
+    assert 'oncotree' not in sent and sent['sex'] == ['female']
 
 
 @pytest.mark.browser
@@ -602,7 +610,6 @@ def test_the_advanced_search_picks_projects_and_sites_and_links_the_search(page)
     page.locator('.adv-ov input[name="confidence"][value="high"]').check()
     with page.expect_navigation(timeout=120_000):
         page.locator('.adv-ov button[type="submit"]').click()
-    from urllib.parse import parse_qs
     sent = parse_qs(urlparse(page.url).query)
     assert sent['project_id'] == [picked]
     assert sent['specimen_site'] == ['LIVER']
@@ -611,6 +618,11 @@ def test_the_advanced_search_picks_projects_and_sites_and_links_the_search(page)
     # The page comes back with the same choices, and no "changed" notice.
     assert form.locator('input[name="specimen_site"]').input_value() == 'LIVER'
     assert form.locator('.adv-stale').is_hidden()
+    # A toggle outside the filter boxes searches again at once.
+    with page.expect_navigation(timeout=120_000):
+        form.locator('label:has(#class-bfb)').click()
+    sent = parse_qs(urlparse(page.url).query)
+    assert 'BFB' not in sent['classquery'] and sent['specimen_site'] == ['LIVER']
 
 
 @pytest.mark.browser
@@ -746,19 +758,18 @@ def test_private_project_redirects_to_login(page, private_project_id):
 @pytest.mark.browser
 def test_create_project_page_requires_login(page):
     """
-    /create-project/ is decorated with @login_required.
-    An unauthenticated visitor must be redirected to the login page,
-    not see a 500 error.
+    An unauthenticated visitor to /create-project/ is sent to the sign-in
+    page, and back after; not shown a 500 error.  (This passed before by
+    finding any submit button, which the header's search pop-up supplied on
+    every page.)
     """
     page.goto('/create-project/')
     page.wait_for_load_state('domcontentloaded')
 
     final_url = page.url
-    is_login_redirect = 'login' in final_url.lower()
-    has_login_form = page.locator('#id_login, button[type="submit"]').count() > 0
-
-    assert is_login_redirect or has_login_form, \
+    assert 'login' in final_url.lower() and 'next=/create-project/' in final_url.replace('%2F', '/'), \
         f"Expected login redirect for /create-project/, ended at {final_url!r}"
+    assert page.locator('#id_login').count() == 1, "No sign-in form on the page it was sent to"
     assert '500' not in page.title(), \
         "create-project caused a 500 error"
 

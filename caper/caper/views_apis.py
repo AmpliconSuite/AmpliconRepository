@@ -1815,7 +1815,7 @@ class FeatureFacetsView(APIView):
             'metadata is not unified across projects, so a reasonable guess '
             'usually returns an empty result rather than an error.\n\n'
             'The harmonized facets (`oncotree`, `grouping`, `species`, '
-            '`specimen_kind`, `disease_state`, `sex`, the four assay parts, '
+            '`specimen_kind`, `specimen_site`, `disease_state`, `sex`, the four assay parts, '
             '`pediatric`, `has_os`) count the same rows by their harmonized '
             'values. An `oncotree` entry counts its node with everything under '
             'it, as the filter matches it, so entries overlap and do not sum '
