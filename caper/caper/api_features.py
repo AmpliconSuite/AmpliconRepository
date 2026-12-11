@@ -139,8 +139,12 @@ PARAM_ALIASES = {'tissue': 'tissue_of_origin', 'page_size': 'limit'}
 # search page that names several projects (a Cohort pick names every project
 # of a paper) can be written as one API call.  An id cannot contain a comma, so
 # comma-joined ids are read as several too.
+#
+# ``reference_build`` joined them on 2026-12-11, for the same reason: the
+# Advanced search page ticks builds in any combination (hg19 and hg38 without
+# mm10), and its "as an API call" link must say the same thing.
 REPEATABLE_PARAMS = frozenset({'classification', 'sample_type', 'cancer_type',
-                               'tissue_of_origin', 'project_id',
+                               'tissue_of_origin', 'project_id', 'reference_build',
                                *harmonized_query.REPEATABLE})
 
 # How to ask for several values of a parameter that takes one.
@@ -398,6 +402,22 @@ def parse_reference_build(value):
     raise FeatureQueryError(
         f"Unknown reference build {build!r}. Valid values are: "
         f"{', '.join(known)}.", 'invalid_parameter')
+
+
+def parse_reference_builds(values):
+    """Each of *values* through ``parse_reference_build``, folded and de-duplicated, in order.
+
+    The parameter repeats, or joins with commas, as the harmonized filters do:
+    ?reference_build=hg19&reference_build=hg38 is hg19 OR hg38, so a search can
+    leave mm10 out without naming only one human build. None when nothing was
+    asked for.
+    """
+    builds = []
+    for value in (part for v in values or () for part in str(v).split(',')):
+        build = parse_reference_build(value)
+        if build and build not in builds:
+            builds.append(build)
+    return builds or None
 
 
 # ---------------------------------------------------------------------------
@@ -681,7 +701,9 @@ def non_gene_clauses(*, user, classifications=(), project_id=None,
     if project_name:
         clauses.append({'project_name_lower': str(project_name).strip().lower()})
     if reference_build:
-        clauses.append({'reference_build': reference_build})
+        builds = [reference_build] if isinstance(reference_build, str) else list(reference_build)
+        clauses.append({'reference_build': builds[0]} if len(builds) == 1
+                       else {'reference_build': {'$in': builds}})
     if oncogenes_only:
         clauses.append({'oncogenes.0': {'$exists': True}})
 
@@ -918,7 +940,7 @@ def filters_from_params(params, user):
         cancer_type=(params.getlist('cancer_type') if hasattr(params, 'getlist')
                      else params.get('cancer_type')),
         tissue_of_origin=_values(params, 'tissue_of_origin', 'tissue'),
-        reference_build=parse_reference_build(params.get('reference_build')),
+        reference_build=parse_reference_builds(_values(params, 'reference_build')),
         oncogenes_only=parse_bool(params.get('oncogenes_only'), 'oncogenes_only'),
         harmonized=harmonized_filters(params),
     )

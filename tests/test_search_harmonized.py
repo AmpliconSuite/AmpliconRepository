@@ -324,6 +324,8 @@ def _sample_names(context):
     ({'reference_build': 'GRCh38'}, 'reference_build=hg38'),
     ({'reference_build': 'hg38', 'oncotree': 'LUNG'}, 'reference_build=hg38&oncotree=LUNG'),
     ({'reference_build': 'hg19'}, 'reference_build=hg19'),
+    # Several builds are an OR: hg19 and hg38 together, mm10 left out.
+    ({'reference_build': ['hg19', 'GRCh38']}, 'reference_build=hg19&reference_build=hg38'),
 ])
 def test_the_page_returns_what_the_api_returns(search_page, harmonized, form, qs):  # noqa: F811
     context = search_page(form)
@@ -386,7 +388,7 @@ def test_a_refused_value_is_reported_not_ignored(search_page):
 def test_the_reference_genome_is_searched_said_and_shown(search_page):
     context = search_page({'reference_build': 'GRCh38'})
     assert len(_sample_names(context)) == 5
-    assert context['user_query']['harmonized'] == {'reference_build': 'hg38'}
+    assert context['user_query']['harmonized'] == {'reference_build': ['hg38']}
     assert {'label': 'Reference genome', 'text': 'hg38'} in context['harmonized_note']['filters']
     assert ('reference_build', 'hg38') in context['api_call']['params']
     assert {row[9] for row in context['public_table']['rows']} == {'hg38'}
@@ -401,10 +403,20 @@ def test_an_unknown_reference_genome_is_reported_not_ignored(search_page):
 
 
 def test_the_form_offers_the_reference_genome_a_search_was_made_with():
-    form = query.advanced_form({'reference_build': 'hs1'}, counts={})
-    assert form['reference'][0] == {'value': '', 'label': 'Any', 'checked': False}
-    assert [o['value'] for o in form['reference'] if o['checked']] == ['hs1']
-    assert query.clauses({'reference_build': 'hg38'}) == [{'reference_build': 'hg38'}]
+    form = query.advanced_form({'reference_build': ['hs1']}, counts={})
+    assert [o['value'] for o in form['reference']['options'] if o['checked']] == ['hs1']
+    assert query.clauses({'reference_build': ['hg38']}) == [{'reference_build': 'hg38'}]
+
+
+def test_several_reference_genomes_are_an_or():
+    # Checkboxes, not a one-of: hg19 and hg38 ticked, mm10 left out.
+    form = query.advanced_form({'reference_build': ['hg19', 'hg38']}, counts={})
+    assert {o['value'] for o in form['reference']['options'] if o['checked']} == {'hg19', 'hg38'}
+    assert all(o['value'] for o in form['reference']['options'])  # no "Any": none ticked is any
+    assert query.clauses({'reference_build': ['hg19', 'hg38']}) == \
+        [{'reference_build': {'$in': ['hg19', 'hg38']}}]
+    lines = query.describe({'reference_build': ['hg19', 'hg38']})
+    assert {'label': 'Reference genome', 'text': 'hg19 or hg38'} in lines
 
 
 @pytest.mark.integration

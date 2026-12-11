@@ -53,9 +53,10 @@ BOOL_FILTERS = {'pediatric': 'pediatric', 'has_os': 'has_os'}
 # The reference genome an amplicon was called against: the index row's
 # ``reference_build``, with GRCh37/GRCh38 folded to hg19/hg38. Not sample
 # metadata, so not in PARAMS: the API takes it under this name already and
-# parses it itself (api_features.parse_reference_build). The search page parses
-# it with that same function and hands it in *parsed* for ``clauses`` and
-# ``describe``; the API's own parse never puts it there, so it is not applied twice.
+# parses it itself (api_features.parse_reference_builds). The search page parses
+# it with that same function and hands the list (several builds are an OR) in
+# *parsed* for ``clauses`` and ``describe``; the API's own parse never puts it
+# there, so it is not applied twice.
 REFERENCE_BUILD = 'reference_build'
 
 # Enum filters that also take ``not_stated``: a sample with no value for the
@@ -300,8 +301,16 @@ def clauses(parsed):
         ranks = sorted({rank for level in parsed['confidence'] for rank in CONFIDENCE_LEVELS[level]})
         found.append({PREFIX + 'min_confidence_rank': {'$in': ranks}})
     if REFERENCE_BUILD in parsed:
-        found.append({'reference_build': parsed[REFERENCE_BUILD]})
+        builds = _builds(parsed)
+        found.append({'reference_build': builds[0]} if len(builds) == 1
+                     else {'reference_build': {'$in': builds}})
     return found
+
+
+def _builds(parsed):
+    """The reference builds *parsed* asks for, as a list (a lone string is one build)."""
+    value = parsed.get(REFERENCE_BUILD) or []
+    return [value] if isinstance(value, str) else list(value)
 
 
 # Facets are counted in one pass: rows grouped by the combination of the values
@@ -733,9 +742,7 @@ def advanced_form(parsed, counts=None):
             for taxon, name in SPECIES.items()],
         'read_type': assay['assay_read_type'],
         'analyte': assay['assay_analyte'],
-        'reference': [{'value': '', 'label': 'Any', 'checked': not parsed.get(REFERENCE_BUILD)}] + [
-            {'value': build, 'label': build, 'checked': build == parsed.get(REFERENCE_BUILD)}
-            for build in reference_builds(parsed.get(REFERENCE_BUILD))],
+        'reference': _options(REFERENCE_BUILD, reference_builds(_builds(parsed)), _builds(parsed), words=str),
         **{marker: _options(marker, accepted(marker), parsed.get(marker) or (),
                             words=lambda value, marker=marker: field_value_label(marker, value))
            for marker in MARKERS},
@@ -862,7 +869,7 @@ def describe(parsed):
             lines.append({'label': FIELD_LABELS[part],
                           'text': ' or '.join(value_label(v) for v in parsed[part])})
     if REFERENCE_BUILD in parsed:
-        lines.append({'label': FIELD_LABELS[REFERENCE_BUILD], 'text': parsed[REFERENCE_BUILD]})
+        lines.append({'label': FIELD_LABELS[REFERENCE_BUILD], 'text': ' or '.join(_builds(parsed))})
     for marker in MARKERS:
         if marker in parsed:
             lines.append({'label': FIELD_LABELS[marker],
@@ -980,13 +987,14 @@ _REFERENCE_BUILDS_KEY = 'harmonize:reference-builds:v1'
 _BUILD_ORDER = ('hg38', 'hg19')
 
 
-def reference_builds(chosen=None):
+def reference_builds(chosen=()):
     """The reference builds public rows carry, for the search page to offer.
 
     Read from the index, not written down: prod carries mm10, which dev and the
     local corpus do not, and a fixed list is how the API once offered a build
-    its filter refused. Cached with the picker counts and dropped with them. A
-    build the search was made with is offered even if no public row has it.
+    its filter refused. Cached with the picker counts and dropped with them. The
+    builds the search was made with (*chosen*) are offered even if no public row
+    has them.
     """
     from django.core.cache import cache
 
@@ -1000,7 +1008,7 @@ def reference_builds(chosen=None):
             builds = list(_BUILD_ORDER)
         else:
             cache.set(_REFERENCE_BUILDS_KEY, builds, PICKER_COUNTS_TTL)
-    builds = set(builds) | ({chosen} if chosen else set())
+    builds = set(builds) | set(chosen or ())
     return sorted(builds, key=lambda b: (_BUILD_ORDER.index(b) if b in _BUILD_ORDER else len(_BUILD_ORDER), b))
 
 
