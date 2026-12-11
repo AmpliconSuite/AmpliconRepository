@@ -4,6 +4,7 @@ sample_name	cellosaurus_id	line_name	specimen_kind	oncotree_code	disease_state	s
 BT474	CVCL_0179	BT-474	cell_line	IDC	primary	female	high	Cellosaurus CVCL_0179; cancer type and state as the CCLE project
 CA718		CA718	cell_line	GB			high	Turner et al. Nature 2017 Source Data Fig 1: GBM, prior nilotinib
 CCFSTTG1	CVCL_1118	CCF-STTG1	cell_line	DIFG	primary	female	high	Cellosaurus CVCL_1118; cancer type and state as the DepMap project
+CCRF-CEM	CVCL_0207	CCRF-CEM	cell_line	TLL	primary	female	high	Cellosaurus CVCL_0207; NCI-60 line in Turner et al. Nature 2017
 CHP212	CVCL_1125	CHP-212	cell_line	NBL	primary	male	high	Cellosaurus CVCL_1125; cancer type and state as the CCLE project
 COLO205	CVCL_0218	COLO 205	cell_line	COAD	metastatic	male	high	Cellosaurus CVCL_0218
 COLO320DM	CVCL_0219	COLO 320DM	cell_line	COAD	primary	female	high	Cellosaurus CVCL_0219
@@ -64,10 +65,12 @@ HMS001_hg38viral	CVCL_UH26	HMS001	cell_line	OPHSC	primary	male	high	Cellosaurus 
 HOP62	CVCL_1285	HOP-62	cell_line	LUAD	primary	female	high	Cellosaurus CVCL_1285; cancer type and state as the DepMap project
 IMR-5_75	CVCL_M473	IMR-5/75	cell_line	NBL	metastatic	male	high	Cellosaurus CVCL_M473
 IMR575	CVCL_M473	IMR-5/75	cell_line	NBL	metastatic	male	high	Cellosaurus CVCL_M473
+K562	CVCL_0004	K-562	cell_line	CML	metastatic	female	high	Cellosaurus CVCL_0004; cancer type and state as the DepMap project; NCI-60 line in Turner et al. Nature 2017
 KATOIII	CVCL_0371	KATO III	cell_line	STAD	metastatic	male	high	Cellosaurus CVCL_0371; cancer type and state as the CCLE project
 MB002	CVCL_VU79	MB002	cell_line	MBLG3	primary		high	Cellosaurus CVCL_VU79
 MB411FH		Med-411FH	cell_line	MBLG3	primary		high	Turner et al. Nature 2017 Source Data Fig 1: medulloblastoma, P; group 3, MYC-amplified
 MCF7	CVCL_0031	MCF-7	cell_line	IDC	metastatic	female	high	Cellosaurus CVCL_0031; cancer type and state as the CCLE project
+MOLT-4	CVCL_0013	MOLT-4	cell_line	TLL	primary	male	high	Cellosaurus CVCL_0013; NCI-60 line in Turner et al. Nature 2017
 NCIH2170	CVCL_1535	NCI-H2170	cell_line	LUSC	primary	male	high	Cellosaurus CVCL_1535; cancer type and state as the CCLE project
 NCIH69	CVCL_1579	NCI-H69	cell_line	SCLC	metastatic	male	high	Cellosaurus CVCL_1579; cancer type and state as the CCLE project
 Noksi	CVCL_BW57	NOK-SI	cell_line		non_malignant		high	Cellosaurus CVCL_BW57; Nakagawa et al. Nat Commun 2025: HPV-negative control; Cellosaurus flags NOK-SI as a HaCaT derivative; Problematic cell line: Contaminated (Cellosaurus)
@@ -86,6 +89,7 @@ PDX_A_cell			patient_derived_other	OPHSC	primary	male	high	Nakagawa et al. Nat C
 PDX_A_F3_DNA			pdx	OPHSC	primary	male	high	Nakagawa et al. Nat Commun 2025: PDX from a resected primary HPV+ oropharyngeal SCC
 PDX_C_F3_DNA			pdx	OPHSC	primary	male	high	Nakagawa et al. Nat Commun 2025: PDX from a resected primary HPV+ oropharyngeal SCC
 RCMB56		RCMB56		MBLSHH	primary		high	Chapman et al. Nat Genet 2023: SHH medulloblastoma primary tumour, also an orthotopic PDX
+RPMI-8226	CVCL_0014	RPMI-8226	cell_line	PCM	primary	male	high	Cellosaurus CVCL_0014; cancer type and state as the CCLE project; NCI-60 line in Turner et al. Nature 2017
 RPMI8226	CVCL_0014	RPMI-8226	cell_line	PCM	primary	male	high	Cellosaurus CVCL_0014; cancer type and state as the CCLE project
 RT112	CVCL_1670	RT-112	cell_line	BLADDER	primary	female	high	Cellosaurus CVCL_1670; cancer type and state as the CCLE project
 SAMEA104693039	CVCL_0058	HeLa S3	cell_line	ECAD	primary	female	high	Cellosaurus CVCL_0058; Shoshani et al. Nature 2021; ENA SAMEA104693039 = PD29424b; paper figures; naive parental clone
@@ -175,6 +179,7 @@ SKMEL28	CVCL_0526	SK-MEL-28	cell_line	SKCM	primary	male	high	Cellosaurus CVCL_05
 SKOV3	CVCL_0532	SK-OV-3	cell_line	SOC	metastatic	female	high	Cellosaurus CVCL_0532; cancer type and state as the CCLE project
 SN12C	CVCL_1705	SN12C	cell_line	RCC	primary	male	high	Cellosaurus CVCL_1705
 SNU16	CVCL_0076	SNU-16	cell_line	STAD	metastatic	female	high	Cellosaurus CVCL_0076; cancer type and state as the CCLE project
+SR	CVCL_1711	SR	cell_line	ALCLALKP	primary	male	high	Cellosaurus CVCL_1711; NCI-60 line in Turner et al. Nature 2017
 SW620	CVCL_0547	SW620	cell_line	COAD	metastatic	male	high	Cellosaurus CVCL_0547; cancer type and state as the DepMap project
 T001_primary_DNA			tumor_tissue	OPHSC	primary		medium	Nakagawa et al. Nat Commun 2025: surgical HPV+ oropharyngeal SCC; naming follows the primary-tumour cohort of Pang et al. Clin Cancer Res 2021
 T002_primary_DNA			tumor_tissue	OPHSC	primary		medium	Nakagawa et al. Nat Commun 2025: surgical HPV+ oropharyngeal SCC; naming follows the primary-tumour cohort of Pang et al. Clin Cancer Res 2021
