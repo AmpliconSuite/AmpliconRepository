@@ -82,7 +82,7 @@ The overlay is inside the form, so whatever is set there is submitted.
           </div>
           <div class="adv-ct-bar" data-ct-bar{% if not hs.chips %} hidden{% endif %}><span data-ct-count>{{ hs.chips|length }} picked</span><a href="#" class="adv-ctclear">Clear all</a></div>
           <div data-ct-browse>
-            {% if hs.groups %}<details class="adv-grpbox"{% if hs.groups_open %} open{% endif %}><summary class="adv-grpsum"><b>Cancer type groups</b> <span class="adv-grpnames">{% for g in hs.groups %}{% if not forloop.first %} &middot; {% endif %}{{ g.short }}{% endfor %}</span></summary>
+            {% if hs.groups %}<details class="adv-grpbox"{% if hs.groups_open %} open{% endif %}><summary class="adv-grpsum"><b>Cancer type groups</b> <span class="adv-grpnames">{% for g in hs.groups %}{% if not forloop.first %} &middot; {% endif %}<a href="#" class="adv-grpname" data-pick="{{ g.value }}" title="Search {{ g.name }}">{{ g.short }}</a>{% endfor %}</span></summary>
             <div class="adv-grplist">
               {% for g in hs.groups %}<label class="adv-ck adv-grp"><input type="checkbox" data-group="{{ g.value }}" data-name="{{ g.name }}"{% if g.checked %} checked{% endif %}><span><b>{{ g.name }}</b>{% if g.hint %}<span class="adv-hint">{{ g.hint }}</span>{% endif %}</span><span class="adv-n">{{ g.count }}</span></label>
               {% endfor %}
@@ -180,8 +180,8 @@ The overlay is inside the form, so whatever is set there is submitted.
     <div class="adv-dlg" role="dialog" aria-modal="true" aria-label="All filters">
       <button type="button" class="adv-x" aria-label="Close">&times;</button>
       <div class="adv-dlg-b">
-        <div class="adv-col" data-slots="cancer glioma"></div>
-        <div class="adv-col" data-slots="specimen disease"></div>
+        <div class="adv-col" data-slots="cancer"></div>
+        <div class="adv-col" data-slots="glioma specimen disease"></div>
         <div class="adv-col" data-slots="patient seq conf"></div>
       </div>
       <div class="adv-dlg-f"><a href="#" class="adv-clear2">Clear all</a><span class="adv-dlg-sum"></span><button type="submit" class="adv-go adv-go2">Search</button></div>

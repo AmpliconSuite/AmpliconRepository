@@ -183,8 +183,9 @@ HARMONIZED_HELP = (
     '`confidence` (high, medium, low; none when a person decided); '
     '`evidence`, the columns and raw values it was read from; `rule`; and '
     '`vocab_version`. A value a person decided also carries `decided_at`, '
-    '`basis` and `note`. Null for a project that is not public or hidden, '
-    'and for a version that is not the current one. The raw metadata keys '
+    '`basis` and `note`. Private projects are harmonized too, and their '
+    'members see these records. Null for a version that is not the current '
+    'one and for a project whose harmonization failed. The raw metadata keys '
     'keep the submitter\'s text unchanged.')
 
 
@@ -477,6 +478,7 @@ class FacetSetSerializer(serializers.Serializer):
     oncotree = FacetValueSerializer(many=True)
     grouping = FacetValueSerializer(many=True)
     species = FacetValueSerializer(many=True)
+    specimen_site = FacetValueSerializer(many=True)
     specimen_kind = FacetValueSerializer(many=True)
     disease_state = FacetValueSerializer(many=True)
     sex = FacetValueSerializer(many=True)

@@ -99,6 +99,11 @@
 .adv-grpbox > summary{cursor:pointer;list-style:none;margin:10px 0 3px;font-size:12.5px;color:#414042;line-height:1.45}
 .adv-grpbox > summary b{white-space:nowrap;font-weight:600}
 .adv-grpnames{color:#1f66d0;margin-left:4px}
+.adv-grpname{text-decoration:none}
+.adv-grpname:hover{text-decoration:underline}
+/* A row just ticked from the summary, and the glioma markers when they appear: a brief tint, so the eye finds them. */
+@keyframes adv-flash{from{background:#fff3c4}to{background:transparent}}
+.adv-flash{animation:adv-flash 1.4s ease-out}
 .adv-grpbox[open] .adv-grpnames{display:none}
 .adv-grpbox > summary::-webkit-details-marker{display:none}
 .adv-grpbox > summary::before{content:'\25B8';display:inline-block;width:10px;flex:none;color:#414042;transition:transform .1s}
