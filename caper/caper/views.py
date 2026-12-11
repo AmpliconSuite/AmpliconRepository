@@ -8142,7 +8142,7 @@ def check_ec3d_available(project_name, sample_name):
 
 
 def gene_suggest(request):
-    """Autocomplete for the gene search boxes: ``GET ?q=`` -> up to 100 genes, and how many more matched.
+    """Autocomplete for the gene search boxes: ``GET ?q=`` -> up to 10 genes, and how many more matched.
 
     Answered from the gene map held in memory (gene_ids.gene_suggestions), so it
     costs no database query. Suggestions begin at 3 characters; below that only

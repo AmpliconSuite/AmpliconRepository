@@ -242,12 +242,12 @@ def ambiguous_message(resolution):
 # Autocomplete: suggestions start at this many characters; below it only an
 # exact match is offered (AR, ALK).  Jens, 2026-10-29.
 SUGGEST_MIN_PREFIX = 3
-# The most genes one reply lists; the reply says how many more matched, and the
-# box says to type on. Every match used to be cut at 10 without a word: CASC
-# matches 23 genes and CASC19 was not offered (Jens, 2026-12-11). Measured on
-# the local gene map that day: CASC 23, MYC 15, FAM 613, ZNF 808 genes, and LOC
-# 4,981 (1.1 MB of entries), which is why there is a cap at all.
-SUGGEST_LIMIT = 100
+# The most genes one reply lists, so the box's list needs no scrolling (Jens,
+# 2026-12-11). The reply says how many more matched and the box says to type
+# on: the cut used to be silent, and CASC19, the 11th of CASC's 23, could not
+# be found from it. Measured on the local gene map that day: CASC 23, MYC 15,
+# FAM 613, ZNF 808 genes, LOC 4,981.
+SUGGEST_LIMIT = 10
 
 
 def suggest_genes(text, limit=SUGGEST_LIMIT):

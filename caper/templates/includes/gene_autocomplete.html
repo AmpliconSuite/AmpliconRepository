@@ -10,8 +10,9 @@ the number and runs the search.
 
 It completes the term being typed -- the text after the last & or | -- from
 /api/gene-suggest/, which starts suggesting at 3 characters and before that
-offers only an exact name (AR, ALK). It lists up to 100 genes, best match
-first; past that, a last line says how many more matched and to type on. Each entry shows the gene's NCBI symbol,
+offers only an exact name (AR, ALK). It lists up to 10 genes, best match
+first, unscrolled; past that, a last line says how many more matched and to
+type on. Each entry shows the gene's NCBI symbol,
 full name and Gene ID, and the name the text matched when that is not the
 symbol (an alias, a former symbol, AmpliconSuite's own name for it, with the
 builds it is used in). In a plain box, choosing one writes the symbol into the
@@ -53,6 +54,7 @@ of them at once, can be added; CancerTypeChips below sets it up.
     .cohort-ac-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 9px; font-size: 11px;
         font-weight: normal; background: #bbbbbb; color: #fff; }
     .cancer-chips { max-height: 9em; overflow-y: auto; }
+    .gene-ac-list.gene-ac-genes { max-height: none; overflow-y: visible; }
     .gene-chips, .cancer-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; height: auto; min-height: 38px; cursor: text; }
     .gene-chip, .cancer-chip { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px 1px 8px; border-radius: 12px;
         background: #e8f0fb; border: 1px solid #b8cbe4; font-size: 0.9em; font-weight: 600; }
@@ -210,6 +212,8 @@ const SearchAutocomplete = (function () {
             items = suggestions;
             // The search reads & | " as operators, so it would not list the same names.
             more = extra > 0 && (geneList() || (input.form && !/[&|"]/.test(input.value))) ? extra : 0;
+            // Ten genes at most, so a gene list opens at full height, unscrolled.
+            list.classList.toggle('gene-ac-genes', geneList());
             list.innerHTML = '';
             if (!suggestions.length) {
                 // options.empty: a list that says when nothing matched, rather than not opening.
