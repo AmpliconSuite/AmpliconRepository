@@ -109,3 +109,63 @@ def test_submit_removes_temp_dir_after_task_completion(tmp_path):
         tracker.shutdown(wait=True)
 
     assert not temp_dir.exists()
+
+
+def _fake_app(tmp_path, monkeypatch):
+    """An application directory like /srv/caper: manage.py, the package, templates,
+    and the real temp root under it. _APP_DIR points at it, so nothing real is at risk."""
+    app = tmp_path / 'srv' / 'caper'
+    for d in ('caper', 'templates', 'static', 'tmp'):
+        (app / d).mkdir(parents=True)
+        _make_old(app / d)
+    (app / 'manage.py').write_text('')
+    monkeypatch.setattr(bt, '_APP_DIR', os.path.realpath(str(app)), raising=False)
+    monkeypatch.setattr(bt, '_get_tasks_collection', lambda: _TaskCollection())
+    return app
+
+
+def test_an_empty_tmp_root_setting_means_the_default(monkeypatch):
+    import importlib
+    monkeypatch.setenv('CAPER_TMP_ROOT', '')
+    try:
+        assert importlib.reload(bt)._DEFAULT_TMP_ROOT == './tmp'
+    finally:
+        monkeypatch.undo()
+        importlib.reload(bt)
+
+
+def test_cleanup_refuses_to_sweep_the_application_directory(tmp_path, monkeypatch):
+    # The 2026-12-11 incident: the root resolved to the app directory itself.
+    app = _fake_app(tmp_path, monkeypatch)
+    monkeypatch.chdir(app)
+    for root in ('', str(app), '.', str(app.parent)):
+        assert bt.cleanup_stale_temp_dirs(root, min_age_seconds=300) == 0
+    for d in ('caper', 'templates', 'static', 'tmp'):
+        assert (app / d).is_dir(), d
+
+
+def test_cleanup_refuses_any_directory_holding_a_manage_py(tmp_path, monkeypatch):
+    _fake_app(tmp_path, monkeypatch)
+    other = tmp_path / 'checkout'
+    (other / 'caper').mkdir(parents=True)
+    _make_old(other / 'caper')
+    (other / 'manage.py').write_text('')
+    assert bt.cleanup_stale_temp_dirs(str(other), min_age_seconds=300) == 0
+    assert (other / 'caper').is_dir()
+
+
+def test_the_real_temp_root_under_the_app_is_still_swept(tmp_path, monkeypatch):
+    app = _fake_app(tmp_path, monkeypatch)
+    orphan = app / 'tmp' / 'old_upload'
+    orphan.mkdir()
+    _make_old(orphan)
+    monkeypatch.chdir(app)
+    assert bt.cleanup_stale_temp_dirs('./tmp', min_age_seconds=300) == 1
+    assert not orphan.exists()
+    assert (app / 'caper').is_dir()
+
+
+def test_remove_temp_dir_refuses_when_the_root_holds_the_application(tmp_path, monkeypatch):
+    app = _fake_app(tmp_path, monkeypatch)
+    assert bt._remove_temp_dir(str(app / 'caper'), str(app)) is False
+    assert (app / 'caper').is_dir()
