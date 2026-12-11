@@ -146,6 +146,12 @@ def sample_rows(records):
         value = record.get('value')
         if value is None:
             reason = record.get('absence_reason')
+            if reason == 'not_applicable' and field == 'cancer_type':
+                # Only a non-malignant sample naming no cancer has no cancer type.
+                rows.append({'field': field, 'label': label, 'help': query.FIELD_HELP.get(field, ''),
+                             'value': None, 'absent': 'Does not apply: a non-malignant sample',
+                             'source': ''})
+                continue
             if reason == 'not_applicable':
                 continue
             if reason == 'missing' or not record.get('evidence'):

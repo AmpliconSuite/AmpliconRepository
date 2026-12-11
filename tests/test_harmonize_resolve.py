@@ -878,11 +878,23 @@ def test_an_identity_silent_on_a_field_leaves_it_missing():
     for field in ('disease_state', 'sex'):
         assert out[field]['absence_reason'] == 'missing', field
         assert out[field]['evidence'] == [], field
-    # A non-cancer line has no cancer type to state: missing too, not unmappable.
+    # A non-cancer line has no cancer type to state: it does not apply, rather than missing or unmappable.
     resolver = _identity_resolver(_identity('HEK293T', line_name='HEK293T', specimen_kind='cell_line',
                                             disease_state='non_malignant'))
     columns = sample_columns({'metadata': {}}, None, 'HEK293T', resolver.rules.sample_identities)
-    assert resolver.resolve(columns)['cancer_type']['absence_reason'] == 'missing'
+    assert resolver.resolve(columns)['cancer_type']['absence_reason'] == 'not_applicable'
+
+
+def test_a_non_malignant_sample_keeps_a_cancer_type_it_names(resolver):
+    # A matched normal carrying its patient's cancer keeps it; one naming nothing has none to name.
+    normal = 'TCGA-AB-1234-11A'   # a TCGA normal: the barcode states non_malignant
+    out = resolver.resolve(sample_columns({'metadata': {'cancer_type': 'Lung Adenocarcinoma'}}, name=normal))
+    assert out['disease_state']['value'] == 'non_malignant'
+    assert code_of(out['cancer_type']) == 'LUAD'
+    out = resolver.resolve(sample_columns({'metadata': {}}, name=normal))
+    assert out['cancer_type']['absence_reason'] == 'not_applicable'
+    # Unstated disease state: the cancer type is missing, as before.
+    assert resolver.resolve({'sex': 'female'})['cancer_type']['absence_reason'] == 'missing'
 
 
 def test_a_lineage_label_gives_way_to_a_stated_mesothelioma(resolver):

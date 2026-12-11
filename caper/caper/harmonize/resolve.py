@@ -39,7 +39,7 @@ from .normalize import as_number, fold, parts
 # indexer folds it into each harmonized project's digest, as it folds in the
 # rule-set version, so the drift check reports every such project stale until
 # it is reindexed under the new code.
-RESOLVER_VERSION = 5   # 5: the glioma markers idh_status, h3_status and codel_1p19q
+RESOLVER_VERSION = 6   # 6: a non-malignant sample naming no cancer: cancer type not_applicable
 
 # Fields a human decision can set. Tissue and every field read from cancer type
 # follow a decided cancer type, as they follow a resolved one; the cancer type
@@ -948,6 +948,13 @@ class Resolver:
         if 'disease_state' in decisions:
             out['disease_state'] = self.decided('disease_state', decisions['disease_state'],
                                                 out['disease_state'])
+        # A sample stated non-malignant that names no cancer has no cancer type
+        # to state: it does not apply, rather than going unstated. A cancer type
+        # it does name (a matched normal carrying its patient's) is kept, and so
+        # is one that could not be read or that disagrees.
+        if (out['cancer_type']['value'] is None and out['cancer_type']['absence_reason'] == 'missing'
+                and out['disease_state']['value'] == 'non_malignant'):
+            out['cancer_type'] = dict(out['cancer_type'], absence_reason='not_applicable')
         out['species'] = self.species(evidence['species'])
         out['sex'] = self.sex(evidence['sex'])
         out['age'] = self.age(evidence['age'])
