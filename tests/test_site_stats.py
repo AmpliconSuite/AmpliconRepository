@@ -632,3 +632,15 @@ def test_startup_rebuild_only_fires_when_the_stored_shape_is_behind():
         assert regenerate_site_statistics_if_stale() == []
     finally:
         _cleanup_stats_since(start_id)
+
+
+def test_other_fscna_is_every_focal_amplification_but_ecdna():
+    """The home page's "Other fsCNA" figure sums the five classes its panel lists under it.
+
+    It once left out BFB and FAN, which the panel showed above the sum.
+    """
+    from caper.site_stats import other_fscna_total
+    counts = {'ecDNA': 1000, 'BFB': 300, 'FAN': 70, 'Complex_non_cyclic': 400, 'Linear_amplification': 1300,
+              'Virus': 7, 'Unclassified': 50, 'No FSCNA': 9}
+    assert other_fscna_total(counts) == 300 + 70 + 400 + 1300 + 7
+    assert other_fscna_total({}) == 0

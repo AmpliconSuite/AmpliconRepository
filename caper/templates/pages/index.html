@@ -265,7 +265,7 @@
         color: #414042;
     }
 
-    /* The three classes that roll up into the headline number, indented under
+    /* The five classes that roll up into the headline "Other fsCNA" number, indented under
        the subtotal they belong to so the arithmetic is visible. */
     .home-breakdown-group {
         margin-top: 7px;
@@ -1685,21 +1685,21 @@
                         <span>ecDNA</span>
                         <b>{{ site_stats.public_amplicon_classifications_count.ecDNA|default:0 }}</b>
                     </div>
-                    <div class="home-breakdown-row">
-                        <span>BFB <abbr data-tip="Breakage-fusion-bridge"
-                                        aria-label="Breakage-fusion-bridge"
-                                        tabindex="0"><i class="far fa-question-circle" aria-hidden="true"></i></abbr></span>
-                        <b>{{ site_stats.public_amplicon_classifications_count.BFB|default:0 }}</b>
-                    </div>
-                    <div class="home-breakdown-row">
-                        <span>FAN <a href="https://github.com/AmpliconSuite/AmpliconClassifier/blob/main/docs/fan_primer.md"
-                                     target="_blank" rel="noopener noreferrer"
-                                     data-tip="Focal amplification in neochromosome - click to read more"
-                                     aria-label="Focal amplification in neochromosome - click to read more"><i class="far fa-question-circle" aria-hidden="true"></i></a></span>
-                        <b>{{ site_stats.public_amplicon_classifications_count.FAN|default:0 }}</b>
-                    </div>
                     <div class="home-breakdown-group">
                         <div class="home-breakdown-sub">Other fsCNA</div>
+                        <div class="home-breakdown-row">
+                            <span>BFB <abbr data-tip="Breakage-fusion-bridge"
+                                            aria-label="Breakage-fusion-bridge"
+                                            tabindex="0"><i class="far fa-question-circle" aria-hidden="true"></i></abbr></span>
+                            <b>{{ site_stats.public_amplicon_classifications_count.BFB|default:0 }}</b>
+                        </div>
+                        <div class="home-breakdown-row">
+                            <span>FAN <a href="https://github.com/AmpliconSuite/AmpliconClassifier/blob/main/docs/fan_primer.md"
+                                         target="_blank" rel="noopener noreferrer"
+                                         data-tip="Focal amplification in neochromosome - click to read more"
+                                         aria-label="Focal amplification in neochromosome - click to read more"><i class="far fa-question-circle" aria-hidden="true"></i></a></span>
+                            <b>{{ site_stats.public_amplicon_classifications_count.FAN|default:0 }}</b>
+                        </div>
                         <div class="home-breakdown-row">
                             <span>Complex non-cyclic</span>
                             <b>{{ site_stats.public_amplicon_classifications_count.Complex_non_cyclic|default:0 }}</b>
