@@ -19,7 +19,7 @@ def test_loading_page_uses_requested_processing_message():
     ) in source
 
 
-def test_project_archive_inputs_accept_zip_and_edit_drop_zone_selects_files():
+def test_project_archive_inputs_accept_zip_and_drop_zones_select_files():
     sources = [
         (TEMPLATE_DIR / template_name).read_text()
         for template_name in ("create_project.html", "edit_project.html")
@@ -34,15 +34,22 @@ def test_project_archive_inputs_accept_zip_and_edit_drop_zone_selects_files():
             'href="https://docs.ampliconrepository.org/en/latest/getting-started/"'
             in source
         )
+        # Both show the "drag files here" box, so both need the handler behind
+        # it. The create page had the box and no handler from July 2024.
+        assert 'id="file-drop-area"' in source
+        assert '{% include "includes/file_drop_area.html" %}' in source
+        # A rejected file must not stay in the input, which is what is submitted.
+        rejected = source.split("if (!allFilesValid) {", 1)[1].split("}", 1)[0]
+        assert "updateFileInput();" in rejected
 
-    source = sources[1]
+    handler = (TEMPLATE_DIR.parent / "includes" / "file_drop_area.html").read_text()
 
-    assert "fileDropArea.addEventListener('dragover'" in source
-    assert "fileDropArea.addEventListener('drop'" in source
-    assert "event.preventDefault();" in source
-    assert "input.files = event.dataTransfer.files;" in source
+    assert "area.addEventListener('dragover'" in handler
+    assert "area.addEventListener('drop'" in handler
+    assert "event.preventDefault();" in handler
+    assert "input.files = event.dataTransfer.files;" in handler
     assert (
-        "input.dispatchEvent(new Event('change', { bubbles: true }));" in source
+        "input.dispatchEvent(new Event('change', { bubbles: true }));" in handler
     )
 
 
@@ -399,19 +406,35 @@ def test_removing_every_sample_warns_before_it_happens():
     assert "Remove all samples?" in source
 
 
-def test_the_remove_all_warning_is_resynced_when_the_boxes_are_cleared():
-    """Choosing replace/re-aggregate unchecks every box.
+def test_replace_mode_keeps_sample_removal_off_however_the_inputs_change():
+    """Replace and re-aggregate cannot remove samples.
 
-    That branch cannot call updateInputs() -- it would re-enable the checkboxes
-    it just disabled -- so it has to resync the warning on its own, or a warning
-    raised by an earlier selection is left on screen describing nothing.
+    updateInputs() runs on every file, metadata and mode change, so the rule has
+    to live inside it. When it lived only in the mode handler, removing a file
+    re-enabled the checkboxes, and a replace with no file but a ticked sample
+    removed that sample without making a new version.
     """
     source = (TEMPLATE_DIR / "edit_project.html").read_text()
 
-    branch = source.split(
-        "setCheckboxesDisabled(true, 'Not available when replacing or "
-        "re-aggregating the project.');")[1].split('} else {')[0]
-    assert 'syncRemoveAllWarning();' in branch
+    body = source.split("function updateInputs() {")[1].split("// Helper to add/remove")[0]
+    assert "cb.checked = false" in body
+    # Cleared before the warning is synced, or it describes boxes no longer ticked.
+    assert body.index("cb.checked = false") < body.index("syncRemoveAllWarning();")
+    assert "Not available when replacing or re-aggregating the project." in body
+    assert "radio.addEventListener('change', updateInputs);" in source
+
+
+def test_removing_a_file_updates_the_submit_buttons():
+    """Setting an input's files from script fires no change event."""
+    edit = (TEMPLATE_DIR / "edit_project.html").read_text()
+    assert edit.count("fileListChanged();") == 2  # Remove and Clear File Uploads
+    assert "input.dispatchEvent(new Event('filelistchange'));" in edit
+    assert "$fileInput.on('change filelistchange'" in edit
+
+    create = (TEMPLATE_DIR / "create_project.html").read_text()
+    clear = create.split("function clearFileInput() {")[1].split("function addFileRow")[0]
+    assert "updateSubmitButtonState();" in clear
+    assert "js-progressbar" not in clear  # no such element: it threw here
 
 
 def test_documentation_links_carry_the_readthedocs_version_prefix():
