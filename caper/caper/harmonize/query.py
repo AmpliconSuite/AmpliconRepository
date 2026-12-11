@@ -619,7 +619,8 @@ PAGE_GROUPING = 'PRECURSOR'
 PAGE_GROUPING_HINT = 'In-situ carcinomas, adenomas, IPMN, MGUS, Barrett esophagus'
 # The tissue whose types the glioma markers describe.
 GLIOMA_TISSUE = 'BRAIN'
-GLIOMA_GROUPINGS = ('GBM',)
+# Groups whose every code is a CNS/Brain glioma, so they bring the markers too.
+GLIOMA_GROUPINGS = ('GBM', 'GLIOMA')
 
 # The gist of each grouping the Advanced page offers beside the tissues: each
 # gathers types from more than one tissue. A grouping with no hint here is
@@ -713,8 +714,8 @@ def advanced_form(parsed, counts=None):
         'types': counts.get('types', 0),
         'groups': groups,
         'groups_open': any(g['checked'] for g in groups),
-        # The glioma markers are offered once a CNS/Brain type (or the GBM
-        # group) is chosen: the codes under CNS/Brain, for the page to check.
+        # The glioma markers are offered once a CNS/Brain type (or the GBM or
+        # Glioma group) is chosen: the codes under CNS/Brain, for the page to check.
         'glioma_codes': {'codes': sorted(code for code in tree.nodes if tree.tissue_of(code) == GLIOMA_TISSUE),
                          'groups': list(GLIOMA_GROUPINGS)},
         'precursor': precursor,

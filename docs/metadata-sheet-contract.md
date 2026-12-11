@@ -25,9 +25,9 @@ from them. It never rewrites a stated cell to agree with a standardized value.
   text, so `053` stays `053`.
 - **Required:** one column, `sample_name`, holding the sample's name on the site.
   A row may instead match on `original_sample_name` or `sample_name_alias` (§3.1).
-  Column order does not matter. (The create page currently says the second column
-  must be `cancer_type`. Nothing enforces that, and many cohorts have no cancer
-  type to give: cell-line panels, normals, models.)
+  Column order does not matter. (Before the contract the create page said the
+  second column must be `cancer_type`. Nothing enforced that, and many cohorts have
+  no cancer type to give: cell-line panels, normals, models.)
 - **Everything else is optional.** A sheet with only `sample_name` and one column is
   a valid sheet.
 
@@ -190,7 +190,7 @@ for download beside them.
 | Download | Uploaded columns | Standardized values |
 | --- | --- | --- |
 | Project metadata TSV | every column, verbatim | `std_` columns after them (live since 2026-12-08) |
-| Per-sample metadata JSON | every key, verbatim | **none today**; proposed: the same `std_` keys as the sample's TSV row |
+| Per-sample metadata JSON | every key, verbatim | the same `std_` keys as the sample's TSV row (since the contract) |
 | API (`/api/v1/features/samples/`, one-sample endpoint) | `extra_metadata` | `harmonized` records (live) |
 
 The per-sample JSON getting the TSV's keys keeps one naming across both files: a

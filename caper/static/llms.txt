@@ -244,7 +244,7 @@ meaning; the harmonized ones are separate parameters:
   including samples labelled before the 2021 WHO reclassification. The others
   are `GLIOMA`, `SARCOMA`, `LEUKEMIA`, `MELANOMA`, `SQUAMOUS`,
   `NEUROENDOCRINE`, `RHABDOID`, `GERM_CELL`, `MESOTHELIOMA` and `PRECURSOR`
-  (precancerous lesions); the facets endpoint lists them with their labels and
+  (precancerous lesions); the facets endpoint lists the ones that occur, with
   counts.
 - `species` (taxon id or name), `specimen_kind`, `specimen_site`,
   `disease_state`, `sex`, `assay_strategy`, `assay_analyte`,
@@ -313,8 +313,9 @@ rows whose project states nothing for a field are in no facet entry for it.
 - **An unrecognised parameter is a `400`, not silence.** If you get one, the
   error names the parameters that do exist. Fix the name and retry rather than
   trusting a result you are not sure was filtered.
-- **Only the metadata filters and `classification` repeat.** `cancer_type`,
-  `sample_type`, `tissue_of_origin`, `classification` and the harmonized
+- **Only the metadata filters, `classification` and `project_id` repeat.**
+  `cancer_type`, `sample_type`, `tissue_of_origin`, `classification`,
+  `project_id` and the harmonized
   filters that name values (`oncotree`, `grouping`, `species` and the closed
   lists) take several values (as OR); every other parameter takes one, and
   sending it twice with different values is a `400` (`invalid_parameter`), not
