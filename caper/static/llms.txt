@@ -239,9 +239,13 @@ meaning; the harmonized ones are separate parameters:
   small cell carcinomas and samples coded only as lung, however each was
   spelled. Codes are case-insensitive; the facets endpoint lists the ones that
   occur, each with its name.
-- `grouping`: a named set of codes searched as one. `?grouping=GBM` is
-  glioblastoma of any IDH status, including samples labelled before the 2021
-  WHO reclassification.
+- `grouping`: a named set of codes searched as one, for cancers OncoTree files
+  under several tissues. `?grouping=GBM` is glioblastoma of any IDH status,
+  including samples labelled before the 2021 WHO reclassification. The others
+  are `GLIOMA`, `SARCOMA`, `LEUKEMIA`, `MELANOMA`, `SQUAMOUS`,
+  `NEUROENDOCRINE`, `RHABDOID`, `GERM_CELL`, `MESOTHELIOMA` and `PRECURSOR`
+  (precancerous lesions); the facets endpoint lists the ones that occur, with
+  counts.
 - `species` (taxon id or name), `specimen_kind`, `specimen_site`,
   `disease_state`, `sex`, `assay_strategy`, `assay_analyte`,
   `assay_resolution`, `assay_read_type`: closed lists; the facets endpoint
@@ -275,13 +279,15 @@ free-text fields when you report what a sample is.
 
 Each sample from `/api/v1/features/samples/` and from the one-sample endpoint
 carries `harmonized`: per field, the value or the reason there is none
-(`missing`, `unmappable`, `not_applicable`, `conflicting`), its `source`
+(`missing`, `unmappable`, `not_applicable`, `conflicting`; a non-malignant
+sample that names no cancer has cancer type `not_applicable`, not `missing`),
+its `source`
 (`human`, `id_lookup`, `column`, `synonym`), its `confidence`, and the
 `evidence` it was read from. A value is only as good as its source: say which
 one you relied on. Search responses carry `vocabulary`, the OncoTree release
-in use, to cite. Harmonized values exist only where a project is public, so a
-harmonized count is also a floor: rows without them are in no harmonized
-facet entry.
+in use, to cite. Harmonized values cover public projects and, for their
+members (with a token), private ones. A harmonized count is still a floor:
+rows whose project states nothing for a field are in no facet entry for it.
 
 ## Calling conventions
 
@@ -307,8 +313,9 @@ facet entry.
 - **An unrecognised parameter is a `400`, not silence.** If you get one, the
   error names the parameters that do exist. Fix the name and retry rather than
   trusting a result you are not sure was filtered.
-- **Only the metadata filters and `classification` repeat.** `cancer_type`,
-  `sample_type`, `tissue_of_origin`, `classification` and the harmonized
+- **Only the metadata filters, `classification` and `project_id` repeat.**
+  `cancer_type`, `sample_type`, `tissue_of_origin`, `classification`,
+  `project_id` and the harmonized
   filters that name values (`oncotree`, `grouping`, `species` and the closed
   lists) take several values (as OR); every other parameter takes one, and
   sending it twice with different values is a `400` (`invalid_parameter`), not
