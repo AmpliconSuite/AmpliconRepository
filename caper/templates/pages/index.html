@@ -179,6 +179,13 @@
         line-height: 1.15;
     }
 
+    /* "in N tissues": the figure's bars are tissues, its number is cancer types. */
+    .home-fig .home-fig-sub {
+        display: block;
+        font-size: 11px;
+        color: #8b9096;
+    }
+
     .home-fig .home-fig-l {
         display: block;
         font-size: 11px;
@@ -1594,11 +1601,12 @@
                     {% endcomment %}
                     <div class="home-fig home-fig-ct">
                         <button type="button" class="home-fig-button home-ct-open" aria-haspopup="dialog"
-                                aria-controls="home-ct-overlay" title="Show public samples by cancer type">
+                                aria-controls="home-ct-overlay" title="Public samples by tissue, and how many cancer types each tissue holds">
                             <svg class="home-spark" viewBox="0 0 {{ home_search.spark_width }} 30" width="{{ home_search.spark_width }}" height="30" aria-hidden="true">{% for b in home_search.spark %}<rect x="{{ b.x }}" y="{{ b.y }}" width="3" height="{{ b.h }}" rx="1"/>{% endfor %}</svg>
                             <span>
                                 <span class="home-fig-n">{{ home_search.types }}</span>
-                                <span class="home-fig-l">Cancer types</span>
+                                <span class="home-fig-l">Cancer types <i class="fas fa-chevron-down home-fig-caret" aria-hidden="true"></i></span>
+                                <span class="home-fig-sub">in {{ home_search.tissues_n }} tissues</span>
                             </span>
                         </button>
                     </div>

@@ -697,7 +697,7 @@ are not calibrated and must not be presented as if they were.
 
 `missing` — no evidence at all. `unmappable` — evidence exists but names no
 vocabulary term. `not_applicable` — the field does not apply (survival for a
-cell line). `conflicting` — evidence disagrees (§6.6). These are reported and
+cell line; the cancer type of a sample stated `non_malignant` that names no cancer). `conflicting` — evidence disagrees (§6.6). These are reported and
 filterable; an unset field is never silently equivalent to "no".
 
 ---

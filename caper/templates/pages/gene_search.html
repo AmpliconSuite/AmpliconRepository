@@ -23,10 +23,10 @@
     }
 
     /* `word-wrap: break-word` does not lower a table column's minimum width,
-       so one long unbroken Feature ID or sample name set the whole table's
+       so one long unbroken sample or project name set the whole table's
        floor (~955 px with short names) and the table scrolled sideways even
-       on a wide screen. `anywhere` lets the identifier cells (links and the
-       Feature ID <code>) break instead. Plain-text cells keep whole words, and
+       on a wide screen. `anywhere` lets the identifier cells (links and any
+       <code>) break instead. Plain-text cells keep whole words, and
        so do headers. style.css gives <code> `break-word`, which would
        otherwise override the inherited value. */
     .table td > a,
@@ -262,23 +262,24 @@
             });
         }
 
-        // The genes of a row, the searched ones first and marked; past five
-        // they fold behind a "Show all" button.
-        function genesCell(data) {
+        // The genes of a row: the searched ones first and marked, then its
+        // oncogenes in bold, then the rest; past five they fold behind a
+        // "Show all" button, so an oncogene is never the one folded away.
+        function genesCell(data, oncogeneText) {
             const genes = data ? data.split(', ') : [];
-            let shown = genes.map(esc);
-            if (searchTerms.length > 0) {
-                const matched = [], other = [];
-                genes.forEach(gene => {
-                    // Exact match: "EGFR" must not mark "EGFR-AS1".
-                    if (searchTerms.some(term => geneMatchesTerm(gene.toUpperCase(), term))) {
-                        matched.push(`<mark>${esc(gene)}</mark>`);
-                    } else {
-                        other.push(esc(gene));
-                    }
-                });
-                if (matched.length > 0) shown = [...matched, ...other];
-            }
+            const onco = new Set((oncogeneText ? oncogeneText.split(', ') : []).map(g => g.toUpperCase()));
+            const matched = [], bold = [], other = [];
+            genes.forEach(gene => {
+                // Exact match: "EGFR" must not mark "EGFR-AS1".
+                const isOnco = onco.has(gene.toUpperCase());
+                const text = isOnco ? `<b>${esc(gene)}</b>` : esc(gene);
+                if (searchTerms.some(term => geneMatchesTerm(gene.toUpperCase(), term))) {
+                    matched.push(`<mark>${text}</mark>`);
+                } else {
+                    (isOnco ? bold : other).push(text);
+                }
+            });
+            const shown = [...matched, ...bold, ...other];
             if (genes.length <= 5) return shown.join(', ');
             return `<div class="gene-container">
                 <div class="gene-content collapsed">${shown.slice(0, 5).join(', ')}</div>
@@ -291,6 +292,8 @@
         // DataTables builds only the rows of the page shown, so a search that
         // lists every sample on the site stays usable. What is ticked is kept
         // by row, so "Select All" covers every filtered row, drawn or not.
+        const colourSource = document.getElementById('class-colours');
+        const CLASS_COLOURS = (colourSource && JSON.parse(colourSource.textContent)) || {};
         function sampleTable(kind) {
             const source = document.getElementById(kind + '-rows');
             const table = $('#' + kind + '-samples-table');
@@ -332,12 +335,20 @@
                             ? `<a target="_blank" href="/project/${esc(P[row[0]][0])}/sample/${esc(encodeURIComponent(d))}">${esc(d)}</a>`
                             : d;
                     }},
-                    {data: 2, render: plain(t => `<code>${t}</code>`)},
-                    {data: 3, render: function (d, type) { return type === 'display' ? genesCell(d) : d; }},
-                    {data: 4, render: plain(t => t)},
+                    // The class, in the colour the plots give it; the feature
+                    // id it came from is its tooltip, and the table's filter
+                    // box still finds it.
+                    {data: 4, render: function (d, type, row) {
+                        if (type === 'filter') return d + ' ' + row[2];
+                        if (type !== 'display') return d;
+                        const c = CLASS_COLOURS[d];
+                        return `<span class="gs-cls${c ? '' : ' gs-cls-none'}"${c ? ` style="color:${c}"` : ''} title="${esc(row[2])}">${esc(d)}</span>`;
+                    }},
+                    {data: 3, render: function (d, type, row) { return type === 'display' ? genesCell(d, row[10]) : d; }},
                     {data: 5, render: recorded(1)},
                     {data: 6, render: recorded(2)},
-                    {data: 7, render: recorded(4)}
+                    {data: 7, render: recorded(4)},
+                    {data: 9, defaultContent: '', render: plain(t => t)}
                 ]
             });
             function key(i) { return P[R[i][0]][0] + ':' + R[i][1]; }
@@ -964,12 +975,12 @@
                             <th><input type="checkbox" id="public-select-all-checkbox"></th>
                             <th>Project Name</th>
                             <th>Sample Name</th>
-                            <th>Feature ID</th>
-                            <th>Genes</th>
                             <th>Classification</th>
+                            <th>Genes</th>
                             <th>Sample Type</th>
                             <th>Cancer Type</th>
                             <th>Tissue</th>
+                            <th title="Reference genome">Reference</th>
                         </tr>
                     </thead>
                     <tbody></tbody>
@@ -1022,12 +1033,12 @@
                             <th><input type="checkbox" id="private-select-all-checkbox"></th>
                             <th>Project Name</th>
                             <th>Sample Name</th>
-                            <th>Feature ID</th>
-                            <th>Genes</th>
                             <th>Classification</th>
+                            <th>Genes</th>
                             <th>Sample Type</th>
                             <th>Cancer Type</th>
                             <th>Tissue</th>
+                            <th title="Reference genome">Reference</th>
                         </tr>
                     </thead>
                     <tbody></tbody>
@@ -1043,6 +1054,7 @@
 {% csrf_token %}
 {{ gene_highlight|json_script:"gene-highlight" }}
 {{ public_table|json_script:"public-rows" }}
+{{ class_colours|json_script:"class-colours" }}
 {% if user.is_authenticated %}{{ private_table|json_script:"private-rows" }}{% endif %}
 
 <style>
@@ -1055,6 +1067,8 @@
     .gene-pick-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
     .cancer-pick-list { max-height: 16em; overflow-y: auto; }
     .gs-raw { color: #777; font-style: italic; }
+    .gs-cls { font-weight: 600; white-space: nowrap; }
+    .gs-cls-none { font-weight: 400; color: #414042; }
     .gs-raw-key { font-size: 0.8rem; color: #555; margin: 4px 0; }
     .cancer-pick-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 6px; }
     .cancer-pick-all { border: 0; background: #1f66d0; color: #fff; border-radius: 5px; padding: 4px 14px; font-weight: 600; cursor: pointer; }

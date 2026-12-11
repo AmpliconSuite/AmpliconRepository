@@ -11,7 +11,7 @@
   function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
   function fold(t) { return String(t || '').toLowerCase(); }
   function data(id) { var el = document.getElementById(id); return el ? JSON.parse(el.textContent) : []; }
-  var PROJECTS = data('adv-projects'), SITES = data('adv-sites');
+  var PROJECTS = data('adv-projects'), SITES = data('adv-sites'), GLIOMA = data('adv-glioma-codes');
 
   // ---- chips that carry a hidden input; removed with their x ----
   function makeChip(cls, name, value, text, label) {
@@ -65,11 +65,12 @@
     list.addEventListener('click', function (ev) {
       ev.stopPropagation();
       var b = ev.target.closest('.adv-sug'); if (!b) { return; }
-      choose(b); input.value = ''; input.focus(); show();
+      choose(b); input.value = ''; list.hidden = true; input.focus();
     });
-    document.addEventListener('click', function (ev) {
+    input.addEventListener('click', function () { if (list.hidden) { show(); } });
+    document.addEventListener('mousedown', function (ev) {
       if (ev.target !== input && !list.contains(ev.target)) { list.hidden = true; }
-    });
+    }, true);
     return show;
   }
 
@@ -140,27 +141,93 @@
   function cancerChip(param, value) {
     return cchips().filter(function (c) { return c.dataset.param === param && c.dataset.value === value; })[0];
   }
+  // A type under a chosen one is already searched: it shows ticked and greyed,
+  // and unticking it is left to its chosen parent.
   function tickTissues() {
+    var chosen = {};
+    cchips().forEach(function (c) { if (c.dataset.param === 'oncotree') { chosen[c.dataset.value] = true; } });
     $$('[data-tissue],[data-group]').forEach(function (i) {
-      i.checked = !!cancerChip(i.dataset.group ? 'grouping' : 'oncotree', i.dataset.group || i.dataset.tissue);
+      var own = !!cancerChip(i.dataset.group ? 'grouping' : 'oncotree', i.dataset.group || i.dataset.tissue);
+      var by = own ? null : (i.dataset.up || '').split(' ').filter(function (c) { return chosen[c]; })[0];
+      i.checked = own || !!by; i.disabled = !!by;
+      var row = i.closest('label');
+      row.classList.toggle('is-inc', !!by);
+      row.title = by ? 'Included: ' + by + ' is chosen' : '';
     });
   }
-  $$('[data-tissue],[data-group]').forEach(function (i) {
-    i.addEventListener('change', function () {
-      var param = i.dataset.group ? 'grouping' : 'oncotree', value = i.dataset.group || i.dataset.tissue;
-      var have = cancerChip(param, value);
-      if (i.checked && !have) {
-        var c = document.createElement('span');
-        c.className = 'cancer-chip'; c.dataset.param = param; c.dataset.value = value;
-        c.innerHTML = '<input type="hidden" name="' + param + '" value="' + esc(value) + '">' + esc(i.dataset.name)
-          + '<button type="button" class="cancer-chip-remove" aria-label="Remove ' + esc(i.dataset.name) + '">&times;</button>';
-        cbox.insertBefore(c, cIn);
-      } else if (!i.checked && have) {
-        have.remove();
-      }
-    });
+  function onTick(i) {
+    var param = i.dataset.group ? 'grouping' : 'oncotree', value = i.dataset.group || i.dataset.tissue;
+    var have = cancerChip(param, value);
+    if (i.checked && !have) {
+      var c = document.createElement('span');
+      c.className = 'cancer-chip'; c.dataset.param = param; c.dataset.value = value;
+      c.innerHTML = '<input type="hidden" name="' + param + '" value="' + esc(value) + '">' + esc(i.dataset.name)
+        + '<button type="button" class="cancer-chip-remove" aria-label="Remove ' + esc(i.dataset.name) + '">&times;</button>';
+      cbox.insertBefore(c, cIn);
+    } else if (!i.checked && have) {
+      have.remove();
+    }
+  }
+  // Delegated: a tissue's types are drawn when it is opened. On the body, which
+  // moves between its pop and All filters, as the pop stops clicks going further.
+  var cbody = $('[data-body="cancer"]');
+  cbody.addEventListener('change', function (ev) {
+    if (ev.target.matches('[data-tissue],[data-group]')) { onTick(ev.target); }
   });
-  new MutationObserver(function () { tickTissues(); sync(); }).observe(cbox, {childList: true});
+
+  // ---- a tissue's types, fetched once when the first tissue is opened ----
+  var browse = $('[data-ct-browse]'), pane = $('[data-ct-pane]'), tree = null;
+  function count(n) { return Number(n).toLocaleString('en-US'); }
+  function drawTissue(code, name, n) {
+    var rows = (tree && tree.tissues[code]) || [];
+    var html = '<div class="adv-drillhead"><button type="button" class="adv-back">&lsaquo; All tissues</button><span><b>'
+      + esc(name) + '</b> &middot; ' + rows.length + ' cancer type' + (rows.length === 1 ? '' : 's') + '</span></div>'
+      + '<label class="adv-ck adv-tt adv-tt-all"><input type="checkbox" data-tissue="' + esc(code) + '" data-name="' + esc(name)
+      + '"><span><b>All of ' + esc(name) + '</b></span><span class="adv-n">' + esc(n) + '</span></label><div class="adv-ttlist">'
+      + rows.map(function (r) {
+        return '<label class="adv-ck adv-tt" style="padding-left:' + (4 + 16 * (r.depth - 1)) + 'px"><input type="checkbox" data-tissue="'
+          + esc(r.code) + '" data-name="' + esc(r.name + ' (' + r.code + ')') + '" data-up="' + esc([code].concat(r.up).join(' '))
+          + '"><span><b>' + esc(r.name) + '</b><span class="adv-code">' + esc(r.code) + '</span></span><span class="adv-n">'
+          + count(r.n) + '</span></label>';
+      }).join('') + '</div>';
+    pane.innerHTML = html;
+    tickTissues();
+  }
+  function openTissue(b) {
+    browse.hidden = true; pane.hidden = false;
+    if (tree) { drawTissue(b.dataset.drill, b.dataset.name, b.dataset.n); return; }
+    pane.innerHTML = '<div class="adv-drillmsg">Loading the types in ' + esc(b.dataset.name) + '&hellip;</div>';
+    fetch("{% url 'cancer_type_tree' %}").then(function (r) {
+      if (!r.ok) { throw new Error(r.status); }
+      return r.json();
+    }).then(function (d) {
+      tree = d;
+      if (!pane.hidden) { drawTissue(b.dataset.drill, b.dataset.name, b.dataset.n); }
+    }).catch(function () {
+      pane.innerHTML = '<div class="adv-drillhead"><button type="button" class="adv-back">&lsaquo; All tissues</button></div>'
+        + '<div class="adv-drillmsg">The types could not be loaded. Type a name in the box to find one.</div>';
+    });
+  }
+  function closeTissue() { pane.hidden = true; pane.innerHTML = ''; browse.hidden = false; }
+  cbody.addEventListener('click', function (ev) {
+    var drill = ev.target.closest('.adv-drill');
+    if (drill) { ev.preventDefault(); ev.stopPropagation(); openTissue(drill); return; }
+    if (ev.target.closest('.adv-back')) { ev.preventDefault(); closeTissue(); }
+  });
+
+  // ---- how many are picked, and one click to drop them all ----
+  var ctBar = $('[data-ct-bar]');
+  function countPicked() {
+    var n = cchips().length;
+    ctBar.hidden = !n;
+    cIn.placeholder = n ? 'Add a type' : (cIn.dataset.emptyPlaceholder || cIn.placeholder);
+    $('[data-ct-count]', ctBar).textContent = n + ' picked';
+  }
+  $('.adv-ctclear', ctBar).addEventListener('click', function (ev) {
+    ev.preventDefault();
+    cchips().forEach(function (c) { c.remove(); });
+  });
+  new MutationObserver(function () { tickTissues(); countPicked(); sync(); }).observe(cbox, {childList: true});
 
   // ---- pills open their filter; All filters shows every filter at once ----
   function closePops() {
@@ -198,7 +265,7 @@
     $$('[data-slots]', ov).forEach(function (col) {
       col.innerHTML = '';
       col.dataset.slots.split(' ').forEach(function (k) {
-        var h = document.createElement('h3'); h.textContent = TITLES[k]; col.appendChild(h);
+        var h = document.createElement('h3'); h.textContent = TITLES[k]; h.dataset.for = k; col.appendChild(h);
         col.appendChild(document.querySelector('[data-body="' + k + '"]'));
       });
     });
@@ -230,13 +297,14 @@
     var lo = val('age_min'), hi = val('age_max');
     var age = lo || hi ? 'age ' + (lo && hi ? lo + '–' + hi : lo ? lo + '+' : 'up to ' + hi) : '';
     var species = $('input[name="species"]:checked');
+    var build = $('input[name="reference_build"]:checked');
     return {
       cancer: cchips().map(chipText),
       specimen: ticked('specimen_kind').concat(schips().map(function (c) { return 'from ' + c.dataset.text; })),
       disease: ticked('disease_state'),
       glioma: ticked('idh_status').concat(ticked('h3_status'), ticked('codel_1p19q')),
       patient: ticked('sex').concat([age, species && species.value ? species.dataset.label : ''].filter(Boolean), ticked('has_os')),
-      seq: ticked('assay_read_type').concat(ticked('assay_analyte')),
+      seq: ticked('assay_read_type').concat(ticked('assay_analyte'), build && build.value ? [build.dataset.label] : []),
       conf: ticked('confidence')
     };
   }
@@ -262,7 +330,20 @@
     var genes = $$('.gene-chip').length;
     $('.adv-clear').hidden = !(any || genes || pchips().length || val('metadata_sample_name') || amps < 6 || $$('.adv-chip-x').length);
     $('.adv-amphint').textContent = amps === 6 ? 'All types: click one to leave it out' : amps === 0 ? 'None ticked: all types are searched' : '';
-    $('.adv-dlg-sum', ov).innerHTML = words.length ? words.join(' &middot; ') : 'No sample filters set.';
+    // Glioma markers only mean something for a CNS/Brain type: offered once
+    // one (or the GBM group) is chosen, and never hidden while one is set.
+    var cns = cchips().some(function (c) {
+      return c.dataset.param === 'oncotree' ? (GLIOMA.codes || []).indexOf(c.dataset.value) >= 0
+                                            : (GLIOMA.groups || []).indexOf(c.dataset.value) >= 0;
+    });
+    var showGlioma = !GLIOMA.codes || cns || s.glioma.length > 0;
+    $('.adv-f[data-f="glioma"]').hidden = !showGlioma;
+    $$('[data-for="glioma"],[data-body="glioma"]').forEach(function (el) { el.hidden = !showGlioma; });
+    var setCount = ['cancer', 'specimen', 'disease', 'glioma', 'patient', 'seq', 'conf']
+      .filter(function (k) { return (s[k] || []).length; }).length;
+    $('.adv-samphint').textContent = setCount > 1 ? 'A sample must match every filter set'
+      : setCount ? '' : 'None set: every sample is searched';
+    $('.adv-dlg-sum', ov).innerHTML = words.length ? words.join(' &middot; ') : 'No sample filters set: every sample is searched.';
     // Once results are shown, a change waits for Update search: classification
     // types and filters are often set several at a time, and a search is slow.
     var stale = searched !== null && snapshot() !== searched;
@@ -287,7 +368,7 @@
   function clearAll() {
     $$('.gene-chip,.cancer-chip,.adv-chip').forEach(function (c) { c.remove(); });
     $$('input[type=checkbox]').forEach(function (i) { i.checked = i.name === 'classquery'; });
-    $$('input[name="species"]')[0].checked = true;
+    $$('.adv-seg').forEach(function (s) { s.querySelector('input').checked = true; });
     $$('input[type=number],input[type=text]').forEach(function (i) { i.value = ''; });
     $('.gene-match').hidden = true;
     sync();

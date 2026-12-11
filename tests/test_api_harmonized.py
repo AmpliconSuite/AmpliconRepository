@@ -171,7 +171,7 @@ def test_confidence_is_any_set_of_levels(harmonized):
 @pytest.mark.parametrize('qs,named', [
     ('oncotree=NOTACODE', 'oncotree'),
     ('oncotree=TISSUE', 'oncotree'),
-    ('grouping=GLIOMA', 'grouping'),
+    ('grouping=NOTAGROUP', 'grouping'),
     ('sex=unknown', 'sex'),
     ('species=rat', 'species'),
     ('age_min=old', 'age_min'),
@@ -233,6 +233,9 @@ def test_picker_counts_are_public_samples_only(harmonized):
         {'$match': {'$and': [index_access_filter(None), {'harmonized.cancer_type_path': 'LUAD'}]}},
         {'$group': {'_id': '$sample_key'}}]))
     assert counts['oncotree']['LUAD'] == public_luad
+    # Types are counted per tissue too: every public type lies under one tissue.
+    assert counts['types_by_tissue'].get('LUNG', 0) >= 1
+    assert sum(counts['types_by_tissue'].values()) == counts['types']
 
 
 def test_sample_results_carry_records_without_the_decider(harmonized):
@@ -286,7 +289,7 @@ def test_rows_carry_the_values_their_filters_match(harmonized):
     assert (values['sex'], values['age_years'], values['pediatric']) == ('female', 45, False)
     assert (values['specimen_site'], values['disease_state']) == ('LIVER', 'metastatic')
     assert values['species'] == 9606 and values['confidence'] in ('high', 'medium', 'low')
-    assert rows['pytest_ha_gbm']['harmonized_values']['groupings'] == ['GBM']
+    assert rows['pytest_ha_gbm']['harmonized_values']['groupings'] == ['GBM', 'GLIOMA']
     assert rows['pytest_ha_nosex']['harmonized_values']['sex'] is None
     # Each value is one the filter on it returns the row for.
     for sample, row in rows.items():

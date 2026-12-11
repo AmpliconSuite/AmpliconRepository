@@ -50,6 +50,14 @@ ENUM_FILTERS = {
 
 BOOL_FILTERS = {'pediatric': 'pediatric', 'has_os': 'has_os'}
 
+# The reference genome an amplicon was called against: the index row's
+# ``reference_build``, with GRCh37/GRCh38 folded to hg19/hg38. Not sample
+# metadata, so not in PARAMS: the API takes it under this name already and
+# parses it itself (api_features.parse_reference_build). The search page parses
+# it with that same function and hands it in *parsed* for ``clauses`` and
+# ``describe``; the API's own parse never puts it there, so it is not applied twice.
+REFERENCE_BUILD = 'reference_build'
+
 # Enum filters that also take ``not_stated``: a sample with no value for the
 # field, for whatever reason (nothing stated, unreadable, sources disagreeing).
 # It combines with values as an OR, so female + male + not_stated is every
@@ -291,6 +299,8 @@ def clauses(parsed):
     if 'confidence' in parsed:
         ranks = sorted({rank for level in parsed['confidence'] for rank in CONFIDENCE_LEVELS[level]})
         found.append({PREFIX + 'min_confidence_rank': {'$in': ranks}})
+    if REFERENCE_BUILD in parsed:
+        found.append({'reference_build': parsed[REFERENCE_BUILD]})
     return found
 
 
@@ -417,6 +427,7 @@ FIELD_LABELS = {
     'assay_analyte': 'Analyte',
     'assay_resolution': 'Resolution',
     'assay_read_type': 'Read type',
+    'reference_build': 'Reference genome',
     'idh_status': 'IDH status',
     'h3_status': 'H3 status',
     'codel_1p19q': '1p/19q codeletion',
@@ -603,9 +614,29 @@ _VALUE_HINTS = {
                    'low': 'Inferred, e.g. from the project description'},
 }
 
-# The grouping the cancer-type section offers beside the tissues, and its gist.
+# The grouping the home page offers beside the tissues, and its gist.
 PAGE_GROUPING = 'PRECURSOR'
 PAGE_GROUPING_HINT = 'In-situ carcinomas, adenomas, IPMN, MGUS, Barrett esophagus'
+# The tissue whose types the glioma markers describe.
+GLIOMA_TISSUE = 'BRAIN'
+GLIOMA_GROUPINGS = ('GBM',)
+
+# The gist of each grouping the Advanced page offers beside the tissues: each
+# gathers types from more than one tissue. A grouping with no hint here is
+# still offered, under its label alone.
+GROUPING_HINTS = {
+    PAGE_GROUPING: PAGE_GROUPING_HINT,
+    'SARCOMA': 'Bone, soft tissue, GIST, and the sarcomas of the uterus, breast and other organs',
+    'MESOTHELIOMA': 'Pleural, peritoneal, testicular, or the site not stated',
+    'GBM': 'Glioblastoma, and samples labelled GBM before WHO 2021',
+    'NEUROENDOCRINE': 'Lung incl. small cell and carcinoid, GI, pancreas, cervix, prostate, Merkel cell',
+    'LEUKEMIA': 'AML, ALL, CML, CLL and the rarer leukemias, from both blood tissues',
+    'MELANOMA': 'Cutaneous, uveal and mucosal',
+    'SQUAMOUS': 'Head and neck, lung, esophagus, cervix, skin, anus and others',
+    'GLIOMA': 'Diffuse gliomas, pilocytic astrocytoma, PXA; not ependymoma',
+    'RHABDOID': 'AT/RT and rhabdoid tumours of the kidney and liver',
+    'GERM_CELL': 'Testis, ovary, brain and extragonadal',
+}
 
 
 def _options(name, values, chosen, words=value_label):
@@ -632,10 +663,19 @@ def advanced_form(parsed, counts=None):
     tree = _resolver().tree
     by_code = counts.get('oncotree') or {}
     chosen_types = set(parsed.get('oncotree') or ())
+    types_in = counts.get('types_by_tissue') or {}   # absent from counts cached before it was kept
     tissues = sorted(({'value': code, 'name': node['name'], 'count': by_code.get(code, 0),
-                       'checked': code in chosen_types}
+                       'types': types_in.get(code, 0), 'checked': code in chosen_types}
                       for code, node in tree.nodes.items() if node.get('parent') == ROOT),
                      key=lambda t: (-t['count'], t['name']))
+    by_group = counts.get('grouping') or {}
+    chosen_groups = set(parsed.get('grouping') or ())
+    groups = sorted(({'value': g['name'], 'name': g.get('label') or g['name'],
+                      'short': (g.get('label') or g['name']).split(' (')[0],
+                      'hint': GROUPING_HINTS.get(g['name'], ''), 'count': by_group.get(g['name'], 0),
+                      'checked': g['name'] in chosen_groups}
+                     for g in _resolver().rules.groupings),
+                    key=lambda g: (-g['count'], g['name']))
     grouping = _grouping(PAGE_GROUPING)
     precursor = grouping and {
         'value': PAGE_GROUPING, 'name': grouping.get('label') or PAGE_GROUPING,
@@ -670,6 +710,13 @@ def advanced_form(parsed, counts=None):
     return {
         'chips': chips(parsed),
         'tissues': tissues,
+        'types': counts.get('types', 0),
+        'groups': groups,
+        'groups_open': any(g['checked'] for g in groups),
+        # The glioma markers are offered once a CNS/Brain type (or the GBM
+        # group) is chosen: the codes under CNS/Brain, for the page to check.
+        'glioma_codes': {'codes': sorted(code for code in tree.nodes if tree.tissue_of(code) == GLIOMA_TISSUE),
+                         'groups': list(GLIOMA_GROUPINGS)},
         'precursor': precursor,
         'specimen_kind': _options('specimen_kind', accepted('specimen_kind'), parsed.get('specimen_kind') or ()),
         'site_chips': [{'value': v, 'text': site_label(v)} for v in parsed.get('specimen_site') or ()],
@@ -685,6 +732,9 @@ def advanced_form(parsed, counts=None):
             for taxon, name in SPECIES.items()],
         'read_type': assay['assay_read_type'],
         'analyte': assay['assay_analyte'],
+        'reference': [{'value': '', 'label': 'Any', 'checked': not parsed.get(REFERENCE_BUILD)}] + [
+            {'value': build, 'label': build, 'checked': build == parsed.get(REFERENCE_BUILD)}
+            for build in reference_builds(parsed.get(REFERENCE_BUILD))],
         **{marker: _options(marker, accepted(marker), parsed.get(marker) or (),
                             words=lambda value, marker=marker: field_value_label(marker, value))
            for marker in MARKERS},
@@ -719,15 +769,20 @@ def home_search(counts=None):
     precursor = form['precursor'] if form['precursor'] and form['precursor']['count'] else None
     if precursor:
         precursor['n'] = f"{precursor['count']:,}"
+    groups = [g for g in form['groups'] if g['count']]
+    for g in groups:
+        g['n'] = f"{g['count']:,}"
     spark = [{'x': 4 * i, 'h': round(28 * t['count'] / top, 1), 'y': round(30 - 28 * t['count'] / top, 1)}
              for i, t in enumerate(tissues[:HOME_SPARK_BARS])]
     return {
         'tissues': tissues,
         'precursor': precursor,
+        'groups': groups,
         'specimen_kind': form['specimen_kind'],
         'disease_state': form['disease_state'],
         'read_type': form['read_type'],
         'types': counts.get('types', 0),
+        'tissues_n': len(tissues),
         'samples': counts.get('samples', 0),
         'typed': counts.get('typed', 0),
         'samples_n': f"{counts.get('samples', 0):,}",
@@ -735,6 +790,37 @@ def home_search(counts=None):
         'spark': spark,
         'spark_width': max(len(spark) * 4 - 1, 0),
     }
+
+
+def cancer_type_tree(counts=None):
+    """Every cancer type with public samples, by tissue, for browsing.
+
+    ``{'tissues': {code: [{'code', 'name', 'depth', 'n', 'up'}, ...]}}``: each
+    tissue's types in tree order (parents first, siblings most samples first),
+    ``depth`` 1 for a child of the tissue, ``up`` the codes between the tissue
+    and the type (exclusive), so a page can show a type as included when one of
+    those is chosen. ``n`` is public samples at or under the type. Types with
+    no public samples are left out; the picker's search still finds them.
+    """
+    counts = picker_counts() if counts is None else counts
+    by_code = counts.get('oncotree') or {}
+    tree = _resolver().tree
+    children = {}
+    for code, node in tree.nodes.items():
+        if by_code.get(code):
+            children.setdefault(node.get('parent'), []).append(code)
+    for codes in children.values():
+        codes.sort(key=lambda c: (-by_code[c], tree.nodes[c]['name']))
+    out = {}
+    for tissue in children.get(ROOT, ()):
+        rows, stack = [], [(code, 1, ()) for code in reversed(children.get(tissue, ()))]
+        while stack:
+            code, depth, up = stack.pop()
+            rows.append({'code': code, 'name': tree.nodes[code]['name'], 'depth': depth,
+                         'n': by_code[code], 'up': list(up)})
+            stack.extend((child, depth + 1, up + (code,)) for child in reversed(children.get(code, ())))
+        out[tissue] = rows
+    return {'tissues': out}
 
 
 def _age_text(years):
@@ -754,9 +840,6 @@ def describe(parsed):
         # page folds away: a search for every sarcoma names 86 types.
         shown, more = types[:TYPES_SAID], types[TYPES_SAID:]
         text = ' or '.join(shown) + (f', or one of {len(more)} more' if more else '')
-        if parsed.get('oncotree'):
-            text += (', with every type under it' if len(parsed['oncotree']) == 1
-                     else ', each with every type under it')
         lines.append({'label': 'Cancer type', 'text': text, 'more': more})
     for name in ('specimen_kind', 'specimen_site', 'disease_state', 'sex'):
         if name in parsed:
@@ -777,6 +860,8 @@ def describe(parsed):
         if part in parsed:
             lines.append({'label': FIELD_LABELS[part],
                           'text': ' or '.join(value_label(v) for v in parsed[part])})
+    if REFERENCE_BUILD in parsed:
+        lines.append({'label': FIELD_LABELS[REFERENCE_BUILD], 'text': parsed[REFERENCE_BUILD]})
     for marker in MARKERS:
         if marker in parsed:
             lines.append({'label': FIELD_LABELS[marker],
@@ -824,7 +909,7 @@ def _read_as_sheet_text(text):
 # pass over the 19,901 public samples takes about 1 s. A count that lags an
 # upload by up to this long only orders the list; it filters nothing.
 PICKER_COUNTS_TTL = 3600
-_PICKER_COUNTS_KEY = 'harmonize:picker-counts:v3'
+_PICKER_COUNTS_KEY = 'harmonize:picker-counts:v5'   # v5: types are every node below a tissue
 
 
 def picker_counts():
@@ -857,7 +942,8 @@ def picker_counts():
         {'$group': {'_id': {'path': '$path', 'groupings': '$groupings', 'site': '$site', 'type': '$type'},
                     'samples': {'$sum': 1}}},
     ]
-    counts = {'oncotree': {}, 'grouping': {}, 'specimen_site': {}, 'samples': 0, 'typed': 0, 'types': 0}
+    counts = {'oncotree': {}, 'grouping': {}, 'specimen_site': {}, 'samples': 0, 'typed': 0, 'types': 0,
+              'types_by_tissue': {}}
     try:
         combos = list(feature_index_handle.aggregate(pipeline, allowDiskUse=True))
     except Exception:
@@ -872,9 +958,49 @@ def picker_counts():
         counts['samples'] += combo['samples']
         if combo['_id'].get('type'):
             counts['typed'] += combo['samples']
-    counts['types'] = len({combo['_id']['type'] for combo in combos if combo['_id'].get('type')})
+    # A type is an OncoTree node below the tissue level with public samples at
+    # or under it: what a visitor can pick, and what a tissue's browse list
+    # shows. Counted per tissue (the path's first code) too, and the tissues'
+    # counts add up to the whole.
+    by_tissue = {}
+    for combo in combos:
+        path = combo['_id'].get('path') or []
+        if len(path) > 1:
+            by_tissue.setdefault(path[0], set()).update(path[1:])
+    counts['types_by_tissue'] = {tissue: len(types) for tissue, types in by_tissue.items()}
+    counts['types'] = sum(counts['types_by_tissue'].values())
     cache.set(_PICKER_COUNTS_KEY, counts, PICKER_COUNTS_TTL)
     return counts
+
+
+_REFERENCE_BUILDS_KEY = 'harmonize:reference-builds:v1'
+# Newest human build first, then the older one; any other build (mm10 on prod)
+# after them, by name.
+_BUILD_ORDER = ('hg38', 'hg19')
+
+
+def reference_builds(chosen=None):
+    """The reference builds public rows carry, for the search page to offer.
+
+    Read from the index, not written down: prod carries mm10, which dev and the
+    local corpus do not, and a fixed list is how the API once offered a build
+    its filter refused. Cached with the picker counts and dropped with them. A
+    build the search was made with is offered even if no public row has it.
+    """
+    from django.core.cache import cache
+
+    builds = cache.get(_REFERENCE_BUILDS_KEY)
+    if builds is None:
+        from ..feature_index import feature_index_handle, index_access_filter
+        try:
+            builds = [b for b in feature_index_handle.distinct('reference_build', index_access_filter(None)) if b]
+        except Exception:
+            logger.exception('Reference builds could not be read')
+            builds = list(_BUILD_ORDER)
+        else:
+            cache.set(_REFERENCE_BUILDS_KEY, builds, PICKER_COUNTS_TTL)
+    builds = set(builds) | ({chosen} if chosen else set())
+    return sorted(builds, key=lambda b: (_BUILD_ORDER.index(b) if b in _BUILD_ORDER else len(_BUILD_ORDER), b))
 
 
 def forget_picker_counts():
@@ -886,7 +1012,7 @@ def forget_picker_counts():
     from django.core.cache import cache
 
     try:
-        cache.delete(_PICKER_COUNTS_KEY)
+        cache.delete_many([_PICKER_COUNTS_KEY, _REFERENCE_BUILDS_KEY])
     except Exception:
         logger.exception('Cancer-type picker counts could not be dropped')
 
