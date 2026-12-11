@@ -9,6 +9,9 @@ has no use for.
 **Companion to** [metadata-harmonization-spec.md](metadata-harmonization-spec.md),
 whose invariant I1 (raw metadata is never modified by harmonization) this contract
 keeps. It narrows one item that spec put out of scope, upload validation (§4.2).
+**Implemented:** on production since 2026-12-08 (main `ca213d9`, with a full
+reindex). Where this document says what the site did *before* the contract, it
+is marked as such.
 
 ---
 
@@ -56,7 +59,7 @@ in the field's own vocabulary is read at high confidence. Any other wording goes
 through the same synonyms as every other column. A value that names nothing is
 `unmappable` and waits for review. The upload is never refused for content.
 
-| Column | What to write | Standardized field | Today |
+| Column | What to write | Standardized field | Read |
 | --- | --- | --- | --- |
 | `sample_name` | the sample's name on the site | — | required |
 | `oncotree_code` | an OncoTree code (`LUAD`) | `cancer_type`, `tissue` | read |
@@ -65,28 +68,29 @@ through the same synonyms as every other column. A value that names nothing is
 | `idh_status` | `mutant`, `wildtype` | `idh_status` (and `cancer_type`: GB, ASTR) | read |
 | `h3_status` | `k27_altered`, `g34_mutant`, `wildtype` | `h3_status` | read |
 | `codel_1p19q` | `codeleted`, `non_codeleted` | `codel_1p19q` | read |
-| `specimen_kind` | `tumor_tissue`, `normal_tissue`, `biofluid`, `cell_line`, `pdx`, `organoid`, `patient_derived_other`, `engineered_model`, `other` | `specimen_kind` | **not read** |
-| `specimen_site` | an organ, or `blood`, `bone_marrow`, `lymph_node`, `urine`, `ascites`, `pleural_effusion`, `pericardial_effusion` | `specimen_site` | **not read** |
-| `disease_state` | `primary`, `metastatic`, `recurrent`, `second_malignancy`, `non_malignant` | `disease_state` | **not read** |
+| `specimen_kind` | `tumor_tissue`, `normal_tissue`, `biofluid`, `cell_line`, `pdx`, `organoid`, `patient_derived_other`, `engineered_model`, `other` | `specimen_kind` | read, since the contract |
+| `specimen_site` | an organ, or `blood`, `bone_marrow`, `lymph_node`, `urine`, `ascites`, `pleural_effusion`, `pericardial_effusion` | `specimen_site` | read, since the contract |
+| `disease_state` | `primary`, `metastatic`, `recurrent`, `second_malignancy`, `non_malignant` | `disease_state` | read, since the contract |
 | `cell_line_name` | the line's name as you use it | `model` | read |
 | `rrid` | a Cellosaurus accession (`CVCL_0023`) | `model`, `specimen_kind` | read |
 | `species` | `Homo sapiens`, `Mus musculus` | `species` | read |
 | `sex` | `female`, `male` | `sex` | read |
 | `age` | age in years, a number | `age`, `pediatric` | read |
 | `vital_status`, `days_to_death`, `days_to_last_follow_up` | `Alive`/`Dead`; days | `overall_survival` | read |
-| `assay_strategy` | `wgs`, `wes`, `targeted_panel`, `other` | `assay_strategy` | **not read** |
-| `assay_analyte` | `genomic_dna`, `cell_free_dna` | `assay_analyte` | **not read** |
-| `assay_resolution` | `bulk`, `single_cell` | `assay_resolution` | **not read** |
-| `assay_read_type` | `short_read`, `long_read` | `assay_read_type` | **not read** |
+| `assay_strategy` | `wgs`, `wes`, `targeted_panel`, `other` | `assay_strategy` | read, since the contract |
+| `assay_analyte` | `genomic_dna`, `cell_free_dna` | `assay_analyte` | read, since the contract |
+| `assay_resolution` | `bulk`, `single_cell` | `assay_resolution` | read, since the contract |
+| `assay_read_type` | `short_read`, `long_read` | `assay_read_type` | read, since the contract |
 
 The new names are the field names the site already uses in its API, its search
 form and, with a `std_` prefix, its TSV download. A submitter who reads one can
 write the other.
 
-"Not read" matters most for the assay. A sheet whose `assay_analyte` column says
-`cell_free_dna` today gets `genomic_dna` from the site default, because the
-column is invisible to the harmonizer. Checked locally against rules at
-`a62be38` (2026-12-08); the same holds for `specimen_kind` and `disease_state`.
+Before the contract, the seven columns marked "since the contract" were not
+read, and that mattered most for the assay: a sheet whose `assay_analyte`
+column said `cell_free_dna` got `genomic_dna` from the site default, because the
+column was invisible to the harmonizer (checked locally against rules at
+`a62be38`, 2026-12-08; the same held for `specimen_kind` and `disease_state`).
 
 In a standard column, wording that names no value is `unmappable`. For the
 assay parts this differs from the site value of D18: an `assay_analyte` cell
@@ -106,9 +110,9 @@ pathology reports use (`R132H`, `K27M`, `codel`, `intact`; the full list is in
 metadata-harmonization-spec.md §6.11). A marker is worth stating for a glioma;
 for another cancer it is kept when stated, and otherwise does not apply.
 
-No sheet on the site uses any of the new names (production, 2026-12-08), so
-adding them changes no value on the site today. It does change the rule set, so
-every harmonized project goes stale and needs a reindex.
+No sheet on the site used any of the new names (production, 2026-12-08), so
+adding them changed no value on the site. It changed the rule set, so it shipped
+with a full reindex.
 
 ## 3 · Reserved columns
 
@@ -139,10 +143,10 @@ No sheet on the site has a column with a `std_` prefix (production,
 
 ### 4.1 Structure: refused
 
-Today a sheet with no `sample_name` column, or none of whose rows names a sample
-of the project, is accepted and applies no metadata. The upload preview warns in
-the browser, but the server takes the sheet regardless. Under the
-contract the server refuses both, with the preview's wording:
+Before the contract, a sheet with no `sample_name` column, or none of whose rows
+named a sample of the project, was accepted and applied no metadata: the upload
+preview warned in the browser, but the server took the sheet regardless. The
+server now refuses both, with the preview's wording:
 
 - no `sample_name` column;
 - on the edit page, no row matching a sample of the project.
