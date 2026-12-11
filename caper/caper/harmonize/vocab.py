@@ -124,6 +124,12 @@ MARKERS = {
 # (IDH in AML or cholangiocarcinoma means something).
 MARKER_ROOTS = ('DIFG', 'ENCG')
 
+# A cancer type known only to the organ: the brain (the text "Glioma" maps here,
+# by a seed rule, because it names no diffuse or circumscribed family). Such a
+# sample may well be a glioma, so a marker nothing states is ``missing`` there,
+# not ``not_applicable``: 327 prod samples sat at BRAIN on 2026-12-10.
+MARKER_ORGANS = ('BRAIN',)
+
 # What a cancer type states about the markers, by node: each value is in the
 # node's OncoTree name ("Oligodendroglioma, IDH-mutant, and 1p/19q-Codeleted"),
 # and holds for the nodes under it (GB's Gliosarcoma and Small Cell

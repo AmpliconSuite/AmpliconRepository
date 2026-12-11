@@ -746,8 +746,9 @@ class Resolver:
         at the cancer type's source and confidence, when the sample states
         none; a stated value that disagrees with it is ``conflicting``, and the
         cancer type stays as its own rules made it. With nothing stated or
-        implied, the marker is ``not_applicable`` outside the glioma subtrees
-        (``vocab.MARKER_ROOTS``) and ``missing`` inside them.
+        implied, the marker is ``missing`` inside the glioma subtrees
+        (``vocab.MARKER_ROOTS``) and for a brain tumour of no stated type
+        (``vocab.MARKER_ORGANS``), and ``not_applicable`` everywhere else.
         """
         code = _code_of(cancer_type)
         implied, rule = None, None
@@ -772,7 +773,8 @@ class Resolver:
             record['rule'] = rule
             return record
         if stated['absence_reason'] == 'missing' and not (
-                code is not None and set(self.tree.path(code)) & set(vocab.MARKER_ROOTS)):
+                code is not None and (set(self.tree.path(code)) & set(vocab.MARKER_ROOTS)
+                                      or code in vocab.MARKER_ORGANS)):
             return dict(stated, absence_reason='not_applicable')
         return stated
 

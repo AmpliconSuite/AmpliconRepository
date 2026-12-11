@@ -1165,6 +1165,9 @@ def test_markers_outside_the_gliomas_do_not_apply(resolver):
     for code in ('DIFG', 'GNOS', 'ADIFG', 'PAST'):
         _, found = markers(resolver, oncotree_code=code)
         assert all(r['absence_reason'] == 'missing' for r in found.values()), code
+    # A brain tumour of no stated type may be a glioma: its gap is a gap.
+    _, found = markers(resolver, cancer_type='Glioma')
+    assert all(r['absence_reason'] == 'missing' for r in found.values())
     # Applicability decides missing against not_applicable, nothing else:
     # wording that names no value is unmappable for any cancer.
     _, found = markers(resolver, cancer_type='Lung Adenocarcinoma', idh_status='pending')

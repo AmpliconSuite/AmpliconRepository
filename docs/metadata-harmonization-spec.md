@@ -638,13 +638,14 @@ of §7, stored like `sex` or `disease_state`.
   only in wording that names no value takes the implication when there is one.
 - **Applicability.** A marker applies to samples whose cancer type lies under
   `DIFG` (Diffuse Glioma, which holds Glioma, NOS and High-Grade Glioma, NOS)
-  or `ENCG` (Encapsulated Glioma). For any other sample, including one with no
-  cancer type, a marker nothing states is `not_applicable`, not `missing`, so
-  the coverage report does not count it as a gap. A stated value is kept for
+  or `ENCG` (Encapsulated Glioma), and to a brain tumour known only to the
+  organ (`BRAIN`), which may well be a glioma. For any other sample, including
+  one with no cancer type, a marker nothing states is `not_applicable`, not
+  `missing`, so the coverage report does not count it as a gap. A stated value is kept for
   any cancer type (IDH in AML or cholangiocarcinoma means something), and
   unreadable wording stays `unmappable`: applicability only decides `missing`
-  against `not_applicable`. The text "Glioma" alone resolves to `BRAIN`, which
-  is not under either root, so such a sample's markers are `not_applicable`.
+  against `not_applicable`. The text "Glioma" alone resolves to `BRAIN`, so
+  such a sample's unstated markers are `missing`.
 - **Search and API.** Each marker is a filter and a facet under its own name,
   taking its values as listed; it takes no `not_stated`, which outside the
   gliomas would match every other cancer.
