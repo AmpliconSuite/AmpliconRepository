@@ -198,11 +198,12 @@ class TestGeneSearchTemplateCost:
         rows = [{'project_linkid': 'P1', 'project_name': 'One', 'project_url': '/project/P1',
                  'Sample_name': f'S{i}', 'Feature_ID': f'S{i}_amplicon1', 'All_genes': ['MYC', 'PVT1'],
                  'Classification': 'ecDNA', 'Sample_type_std': 'Cell line', 'Cancer_type': 'odd label',
-                 'Tissue_std': None, 'Tissue_of_origin': None} for i in range(3)]
+                 'Tissue_std': None, 'Tissue_of_origin': None, 'Reference_version': 'GRCh38',
+                 'Oncogenes': ['MYC']} for i in range(3)]
         table = _results_table(rows)
         assert table['projects'] == [['P1', 'One', '/project/P1']]
         assert table['rows'][0] == [0, 'S0', 'S0_amplicon1', 'MYC, PVT1', 'ecDNA',
-                                    'Cell line', 'odd label', '', 2 | 4]
+                                    'Cell line', 'odd label', '', 2 | 4, 'hg38', 'MYC']
 
 
 class TestBatchDownloadReadAmplification:

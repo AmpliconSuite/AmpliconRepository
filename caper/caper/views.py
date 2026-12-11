@@ -17,11 +17,12 @@ from .shutdown_guard import SHUTDOWN_MESSAGE, RETRY_AFTER as SHUTDOWN_RETRY_AFTE
 from . import version_purge
 from .canonical import project_canonical_url, sample_canonical_url
 from .email_contact import contact_footer_text, reply_to
-from .api_features import FeatureQueryError
+from .api_features import FeatureQueryError, parse_reference_build
 from .gene_ids import (BLOCKING_OUTCOMES, describe_gene_request, filter_resolution,
                        filter_universe, gene_chip_title, gene_resolution_notes,
                        gene_search_request, highlight_names, suggest_genes)
-from .feature_index import (gene_term_clause, project_harmonized_records, sample_harmonized_records)
+from .feature_index import (gene_term_clause, normalize_reference, project_harmonized_records,
+                            sample_harmonized_records)
 from .harmonize import display as harmonized_display
 from .harmonize import query as harmonized_query
 from .harmonize import sheet as harmonized_sheet
@@ -7743,9 +7744,14 @@ def _harmonized_search_request(post):
             note['candidates'] = candidates
             note['blocking'] = True
     note['params'] = [(name, values[name]) for name in harmonized_query.PARAMS if values.get(name)]
+    build = _search_field(post.get(harmonized_query.REFERENCE_BUILD, ''))[:32]
     try:
         parsed = harmonized_query.parse(lambda name: values.get(name, []))
-    except harmonized_query.HarmonizedFilterError as error:
+        if build:
+            # The API's parser, so the page and the API fold GRCh38 the same way.
+            parsed[harmonized_query.REFERENCE_BUILD] = parse_reference_build(build)
+            note['params'].append((harmonized_query.REFERENCE_BUILD, [parsed[harmonized_query.REFERENCE_BUILD]]))
+    except (harmonized_query.HarmonizedFilterError, FeatureQueryError) as error:
         note['error'] = error.message
         note['blocking'] = True
         return {}, note
@@ -7758,7 +7764,7 @@ def _harmonized_search_request(post):
 SEARCH_PARAMS = frozenset({
     'gene', 'genequery', 'gene_match', 'gene_scope', 'project_name', 'project_id', 'scope',
     'classquery', 'metadata_sample_name', 'metadata_sample_type', 'metadata_cancer_tissue',
-    'cancer_type_text', *harmonized_query.PARAMS,
+    'cancer_type_text', harmonized_query.REFERENCE_BUILD, *harmonized_query.PARAMS,
 })
 
 
@@ -7792,8 +7798,10 @@ def _results_table(sample_data):
     stopped responding on; dev's 15,615 were 10.9 MB. Each project's name and
     link are sent once; a row names its project by position. A row is
     [project, sample, feature id, genes, classification, sample type, cancer
-    type, tissue, raw]: bit 1, 2 or 4 of raw marks the sample type, cancer type
-    or tissue as the project recorded it, with no standardized value.
+    type, tissue, raw, reference build, oncogenes]: bit 1, 2 or 4 of raw marks
+    the sample type, cancer type or tissue as the project recorded it, with no
+    standardized value. The build is folded as the index folds it (GRCh38 is
+    hg38); the oncogenes are the ones among the genes, for the table to bold.
     """
     def text(v):
         return '' if v is None else str(v)
@@ -7814,9 +7822,13 @@ def _results_table(sample_data):
             else:
                 raw |= bit
                 shown.append(text(s.get(recorded)))
+        oncogenes = s.get('Oncogenes') or []
         rows.append([where[pid], text(s.get('Sample_name')), text(s.get('Feature_ID')),
                      genes if isinstance(genes, str) else ', '.join(text(g) for g in genes),
-                     text(s.get('Classification'))] + shown + [raw])
+                     text(s.get('Classification'))] + shown + [
+                     raw,
+                     normalize_reference(s.get('Reference_version') or s.get('Reference version')),
+                     oncogenes if isinstance(oncogenes, str) else ', '.join(text(g) for g in oncogenes)])
     return {'projects': projects, 'rows': rows}
 
 

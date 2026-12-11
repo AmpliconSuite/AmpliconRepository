@@ -326,7 +326,7 @@ def build_index_query(genequery=None, project_name=None, classquery=None, projec
 # empty cell rather than as an error, so an omission here is invisible until
 # somebody notices a blank column.
 RESULT_ROW_KEYS = (
-    'Sample_name', 'Feature_ID', 'Classification', 'All_genes', 'Oncogenes',
+    'Sample_name', 'Feature_ID', 'Classification', 'All_genes', 'Oncogenes', 'Reference_version',
     'Sample_type', 'Cancer_type', 'Tissue_of_origin',
     'Sample_type_std', 'Cancer_type_std', 'Tissue_std',
     'project_name', 'project_linkid', 'project_url',
@@ -362,6 +362,8 @@ def _result_row(row, project_url, cells=None):
         # against: 1,083 symbols in the corpus are not upper-case.
         'All_genes': row.get('genes_display') or [],
         'Oncogenes': row.get('oncogenes_display') or [],
+        # Folded to hg19/hg38 at indexing; the table folds the scan path's the same way.
+        'Reference_version': row.get('reference_build') or '',
         'Sample_type': metadata.get('Sample_type', ''),
         'Cancer_type': metadata.get('Cancer_type', ''),
         'Tissue_of_origin': metadata.get('Tissue_of_origin', ''),

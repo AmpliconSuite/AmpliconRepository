@@ -155,6 +155,8 @@ The overlay is inside the form, so whatever is set there is submitted.
           <div class="adv-pair">{% for o in hs.read_type.options %}{% include "includes/adv_check.html" with name="assay_read_type" %}{% endfor %}</div>
           <div class="adv-lab">Analyte</div>
           <div class="adv-pair">{% for o in hs.analyte.options %}{% include "includes/adv_check.html" with name="assay_analyte" %}{% endfor %}</div>
+          <div class="adv-lab">Reference genome</div>
+          <div class="adv-seg" role="radiogroup" aria-label="Reference genome">{% for o in hs.reference %}<input type="radio" name="reference_build" id="adv-ref-{{ o.value|default:'any' }}" value="{{ o.value }}" data-label="{{ o.label }}"{% if o.checked %} checked{% endif %}><label for="adv-ref-{{ o.value|default:'any' }}">{{ o.label }}</label>{% endfor %}</div>
         </div>
         <div class="adv-pop-foot"><a href="#" class="adv-pclear">Clear</a><button type="button" class="adv-pdone">Done</button></div>
       </div>

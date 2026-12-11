@@ -50,6 +50,14 @@ ENUM_FILTERS = {
 
 BOOL_FILTERS = {'pediatric': 'pediatric', 'has_os': 'has_os'}
 
+# The reference genome an amplicon was called against: the index row's
+# ``reference_build``, with GRCh37/GRCh38 folded to hg19/hg38. Not sample
+# metadata, so not in PARAMS: the API takes it under this name already and
+# parses it itself (api_features.parse_reference_build). The search page parses
+# it with that same function and hands it in *parsed* for ``clauses`` and
+# ``describe``; the API's own parse never puts it there, so it is not applied twice.
+REFERENCE_BUILD = 'reference_build'
+
 # Enum filters that also take ``not_stated``: a sample with no value for the
 # field, for whatever reason (nothing stated, unreadable, sources disagreeing).
 # It combines with values as an OR, so female + male + not_stated is every
@@ -291,6 +299,8 @@ def clauses(parsed):
     if 'confidence' in parsed:
         ranks = sorted({rank for level in parsed['confidence'] for rank in CONFIDENCE_LEVELS[level]})
         found.append({PREFIX + 'min_confidence_rank': {'$in': ranks}})
+    if REFERENCE_BUILD in parsed:
+        found.append({'reference_build': parsed[REFERENCE_BUILD]})
     return found
 
 
@@ -417,6 +427,7 @@ FIELD_LABELS = {
     'assay_analyte': 'Analyte',
     'assay_resolution': 'Resolution',
     'assay_read_type': 'Read type',
+    'reference_build': 'Reference genome',
     'idh_status': 'IDH status',
     'h3_status': 'H3 status',
     'codel_1p19q': '1p/19q codeletion',
@@ -721,6 +732,9 @@ def advanced_form(parsed, counts=None):
             for taxon, name in SPECIES.items()],
         'read_type': assay['assay_read_type'],
         'analyte': assay['assay_analyte'],
+        'reference': [{'value': '', 'label': 'Any', 'checked': not parsed.get(REFERENCE_BUILD)}] + [
+            {'value': build, 'label': build, 'checked': build == parsed.get(REFERENCE_BUILD)}
+            for build in reference_builds(parsed.get(REFERENCE_BUILD))],
         **{marker: _options(marker, accepted(marker), parsed.get(marker) or (),
                             words=lambda value, marker=marker: field_value_label(marker, value))
            for marker in MARKERS},
@@ -846,6 +860,8 @@ def describe(parsed):
         if part in parsed:
             lines.append({'label': FIELD_LABELS[part],
                           'text': ' or '.join(value_label(v) for v in parsed[part])})
+    if REFERENCE_BUILD in parsed:
+        lines.append({'label': FIELD_LABELS[REFERENCE_BUILD], 'text': parsed[REFERENCE_BUILD]})
     for marker in MARKERS:
         if marker in parsed:
             lines.append({'label': FIELD_LABELS[marker],
@@ -957,6 +973,36 @@ def picker_counts():
     return counts
 
 
+_REFERENCE_BUILDS_KEY = 'harmonize:reference-builds:v1'
+# Newest human build first, then the older one; any other build (mm10 on prod)
+# after them, by name.
+_BUILD_ORDER = ('hg38', 'hg19')
+
+
+def reference_builds(chosen=None):
+    """The reference builds public rows carry, for the search page to offer.
+
+    Read from the index, not written down: prod carries mm10, which dev and the
+    local corpus do not, and a fixed list is how the API once offered a build
+    its filter refused. Cached with the picker counts and dropped with them. A
+    build the search was made with is offered even if no public row has it.
+    """
+    from django.core.cache import cache
+
+    builds = cache.get(_REFERENCE_BUILDS_KEY)
+    if builds is None:
+        from ..feature_index import feature_index_handle, index_access_filter
+        try:
+            builds = [b for b in feature_index_handle.distinct('reference_build', index_access_filter(None)) if b]
+        except Exception:
+            logger.exception('Reference builds could not be read')
+            builds = list(_BUILD_ORDER)
+        else:
+            cache.set(_REFERENCE_BUILDS_KEY, builds, PICKER_COUNTS_TTL)
+    builds = set(builds) | ({chosen} if chosen else set())
+    return sorted(builds, key=lambda b: (_BUILD_ORDER.index(b) if b in _BUILD_ORDER else len(_BUILD_ORDER), b))
+
+
 def forget_picker_counts():
     """Drop the cached counts; the next picker request recounts. Never raises.
 
@@ -966,7 +1012,7 @@ def forget_picker_counts():
     from django.core.cache import cache
 
     try:
-        cache.delete(_PICKER_COUNTS_KEY)
+        cache.delete_many([_PICKER_COUNTS_KEY, _REFERENCE_BUILDS_KEY])
     except Exception:
         logger.exception('Cancer-type picker counts could not be dropped')
 

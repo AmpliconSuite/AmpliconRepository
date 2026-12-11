@@ -320,6 +320,10 @@ def _sample_names(context):
     ({'specimen_site': ['LIVER', 'not_stated']}, 'specimen_site=LIVER&specimen_site=not_stated'),
     ({'disease_state': 'not_stated'}, 'disease_state=not_stated'),
     ({'confidence': ['high', 'medium']}, 'confidence=high&confidence=medium'),
+    # The fixture's features are on GRCh38, which both fold to hg38.
+    ({'reference_build': 'GRCh38'}, 'reference_build=hg38'),
+    ({'reference_build': 'hg38', 'oncotree': 'LUNG'}, 'reference_build=hg38&oncotree=LUNG'),
+    ({'reference_build': 'hg19'}, 'reference_build=hg19'),
 ])
 def test_the_page_returns_what_the_api_returns(search_page, harmonized, form, qs):  # noqa: F811
     context = search_page(form)
@@ -376,6 +380,31 @@ def test_a_refused_value_is_reported_not_ignored(search_page):
     context = search_page({'oncotree': 'NOTACODE'})
     assert 'oncotree' in context['harmonized_note']['error']
     assert context['public_sample_data'] == []
+
+
+@pytest.mark.integration
+def test_the_reference_genome_is_searched_said_and_shown(search_page):
+    context = search_page({'reference_build': 'GRCh38'})
+    assert len(_sample_names(context)) == 5
+    assert context['user_query']['harmonized'] == {'reference_build': 'hg38'}
+    assert {'label': 'Reference genome', 'text': 'hg38'} in context['harmonized_note']['filters']
+    assert ('reference_build', 'hg38') in context['api_call']['params']
+    assert {row[9] for row in context['public_table']['rows']} == {'hg38'}
+
+
+@pytest.mark.integration
+def test_an_unknown_reference_genome_is_reported_not_ignored(search_page):
+    context = search_page({'reference_build': 'hg17'})
+    assert context['harmonized_note']['blocking']
+    assert 'hg17' in context['harmonized_note']['error']
+    assert context['public_sample_data'] == []
+
+
+def test_the_form_offers_the_reference_genome_a_search_was_made_with():
+    form = query.advanced_form({'reference_build': 'hs1'}, counts={})
+    assert form['reference'][0] == {'value': '', 'label': 'Any', 'checked': False}
+    assert [o['value'] for o in form['reference'] if o['checked']] == ['hs1']
+    assert query.clauses({'reference_build': 'hg38'}) == [{'reference_build': 'hg38'}]
 
 
 @pytest.mark.integration
