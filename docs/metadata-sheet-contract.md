@@ -62,6 +62,9 @@ through the same synonyms as every other column. A value that names nothing is
 | `oncotree_code` | an OncoTree code (`LUAD`) | `cancer_type`, `tissue` | read |
 | `cancer_type` | the diagnosis in words | `cancer_type` | read |
 | `tissue_of_origin` | organ of the primary tumour | `tissue` | read |
+| `idh_status` | `mutant`, `wildtype` | `idh_status` (and `cancer_type`: GB, ASTR) | read |
+| `h3_status` | `k27_altered`, `g34_mutant`, `wildtype` | `h3_status` | read |
+| `codel_1p19q` | `codeleted`, `non_codeleted` | `codel_1p19q` | read |
 | `specimen_kind` | `tumor_tissue`, `normal_tissue`, `biofluid`, `cell_line`, `pdx`, `organoid`, `patient_derived_other`, `engineered_model`, `other` | `specimen_kind` | **not read** |
 | `specimen_site` | an organ, or `blood`, `bone_marrow`, `lymph_node`, `urine`, `ascites`, `pleural_effusion`, `pericardial_effusion` | `specimen_site` | **not read** |
 | `disease_state` | `primary`, `metastatic`, `recurrent`, `second_malignancy`, `non_malignant` | `disease_state` | **not read** |
@@ -95,6 +98,13 @@ recommended names: `biological_sex` → `sex`; `age_in_years`, `age_years` →
 `age`; `age_in_days` → `age`, converted, with years winning when both are
 given. An age in days becomes completed years (days / 365.25, rounded down),
 and the rule records the conversion (`column:age_in_days/365.25`).
+
+The glioma markers have column synonyms of their own: `idh`, `idh1`,
+`idh_mutation` → `idh_status`; `h3`, `h3k27m`, `h3f3a` → `h3_status`; `1p19q`,
+`1p_19q`, `1p19q_codeletion` → `codel_1p19q`. Their cells take the spellings
+pathology reports use (`R132H`, `K27M`, `codel`, `intact`; the full list is in
+metadata-harmonization-spec.md §6.11). A marker is worth stating for a glioma;
+for another cancer it is kept when stated, and otherwise does not apply.
 
 No sheet on the site uses any of the new names (production, 2026-12-08), so
 adding them changes no value on the site today. It does change the rule set, so

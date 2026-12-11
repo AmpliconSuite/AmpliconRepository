@@ -173,9 +173,11 @@ class ProjectSerializer(serializers.Serializer):
 HARMONIZED_HELP = (
     'The sample\'s harmonized metadata: per field (cancer_type, tissue, '
     'specimen_kind, disease_state, species, sex, age, pediatric, '
-    'overall_survival, the assay parts, ...), a record of `value` or, when '
+    'overall_survival, the assay parts, the glioma markers idh_status, '
+    'h3_status and codel_1p19q, ...), a record of `value` or, when '
     'there is none, `absence_reason` (missing, unmappable, not_applicable, '
-    'conflicting); `source` (human, id_lookup, column, synonym, '
+    'conflicting; a glioma marker nothing states is not_applicable outside '
+    'the gliomas); `source` (human, id_lookup, column, synonym, '
     'site_default for an assay part no column states: every sample is bulk '
     'WGS of genomic DNA); '
     '`confidence` (high, medium, low; none when a person decided); '
@@ -295,7 +297,8 @@ HARMONIZED_VALUES_HELP = (
     '`cancer_type` (OncoTree code) and `cancer_type_name`, `tissue` and '
     '`tissue_name`, `groupings`, `specimen_kind`, `specimen_site`, '
     '`disease_state`, `species` (NCBI taxon id), `sex`, `age_years`, '
-    '`pediatric`, `has_os`, the four assay parts, and `confidence`, the level '
+    '`pediatric`, `has_os`, the four assay parts, the glioma markers '
+    '`idh_status`, `h3_status` and `codel_1p19q`, and `confidence`, the level '
     'of the sample\'s least certain value (`human` when a person decided '
     'every one). Null where a field has no value. The provenance of each value '
     'is on the sample from /features/samples/. Null for a row with no '
@@ -481,6 +484,9 @@ class FacetSetSerializer(serializers.Serializer):
     assay_analyte = FacetValueSerializer(many=True)
     assay_resolution = FacetValueSerializer(many=True)
     assay_read_type = FacetValueSerializer(many=True)
+    idh_status = FacetValueSerializer(many=True)
+    h3_status = FacetValueSerializer(many=True)
+    codel_1p19q = FacetValueSerializer(many=True)
     pediatric = FacetValueSerializer(many=True)
     has_os = FacetValueSerializer(many=True)
 

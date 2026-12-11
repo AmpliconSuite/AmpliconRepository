@@ -1646,6 +1646,12 @@ _SHARED_FEATURE_FILTERS = [
                     'with no sex recorded; several values are an OR.'),
             'assay_read_type': ' From the reconstruction tool where the aggregator '
                                'recorded it (AmpliconArchitect short, CoRAL long).',
+            'idh_status': (' IDH1/2 mutation status, as the metadata states it or as a glioma '
+                           'cancer type names it (GB is IDH-wildtype, ASTR and ODG IDH-mutant).'),
+            'h3_status': (' Histone H3 status of a diffuse glioma, as the metadata states it or '
+                          'as the cancer type names it (DMG is K27-altered, DHG G34-mutant).'),
+            'codel_1p19q': (' 1p/19q codeletion, as the metadata states it or as the cancer type '
+                            'names it (ODG is codeleted).'),
         }.get(name, '')) for name in harmonized_query.ENUM_FILTERS),
         ('pediatric', bool,
          'true for patients under 18, false for 18 and over; '
@@ -1839,7 +1845,7 @@ class FeatureFacetsView(APIView):
             'usually returns an empty result rather than an error.\n\n'
             'The harmonized facets (`oncotree`, `grouping`, `species`, '
             '`specimen_kind`, `specimen_site`, `disease_state`, `sex`, the four assay parts, '
-            '`pediatric`, `has_os`) count the same rows by their harmonized '
+            '`idh_status`, `h3_status`, `codel_1p19q`, `pediatric`, `has_os`) count the same rows by their harmonized '
             'values. An `oncotree` entry counts its node with everything under '
             'it, as the filter matches it, so entries overlap and do not sum '
             'to a total.'),

@@ -9,7 +9,7 @@ import pytest
 from django.http import HttpResponse
 
 from caper.harmonize import query
-from caper.harmonize.vocab import DISEASE_STATES, SEXES, SPECIES, SPECIMEN_KINDS
+from caper.harmonize.vocab import DISEASE_STATES, MARKERS, SEXES, SPECIES, SPECIMEN_KINDS
 
 from test_api_harmonized import _names, _samples, harmonized  # noqa: F401  (fixture)
 
@@ -161,7 +161,8 @@ def _offered(form):
     """Every name the form sends, with the values it offers, as the page writes them."""
     offered = {f['name']: [o['value'] for o in f['options']]
                for f in (form['specimen_kind'], form['disease_state'], form['sex'],
-                         form['read_type'], form['analyte'], form['confidence'])}
+                         form['read_type'], form['analyte'], form['confidence'],
+                         *(form[marker] for marker in MARKERS))}
     offered['oncotree'] = [t['value'] for t in form['tissues']]
     offered['grouping'] = [form['precursor']['value']]
     offered['specimen_site'] = [r['value'] for r in form['sites']]
@@ -177,6 +178,8 @@ def test_the_form_offers_exactly_the_values_the_filters_accept():
     assert offered['sex'] == list(SEXES) + ['not_stated']
     assert offered['species'] == [str(v) for v in SPECIES]
     assert offered['confidence'] == list(query.CONFIDENCE_LEVELS)
+    # The glioma markers take no not_stated: outside the gliomas they do not apply.
+    assert all(offered[marker] == list(values) for marker, values in MARKERS.items())
     assert offered['specimen_site'][-1] == 'not_stated'
     assert set(offered['specimen_site'][:-1]) == set(query.specimen_sites())
     for name, values in offered.items():
@@ -359,10 +362,14 @@ def test_without_filters_the_page_is_unchanged(search_page):
 @pytest.mark.integration
 def test_new_filters_are_said_in_words():
     parsed = query.parse(lambda name: {'specimen_site': ['LIVER', 'lymph_node', 'not_stated'],
-                                       'confidence': ['high', 'medium']}.get(name, []))
+                                       'confidence': ['high', 'medium'], 'idh_status': ['wildtype'],
+                                       'h3_status': ['WILDTYPE', 'k27_altered']}.get(name, []))
     lines = {line['label']: line['text'] for line in query.describe(parsed)}
     assert lines['Specimen site'] == 'Liver or Lymph node or Not stated'
     assert lines['Confidence'] == 'High or Medium'
+    # Two markers share a value; each is said as pathology says it.
+    assert lines['IDH status'] == 'IDH-wildtype'
+    assert lines['H3 status'] == 'H3-wildtype or H3 K27-altered'
 
 
 # ── Projects by id ──────────────────────────────────────────────────────────
@@ -472,6 +479,7 @@ def test_the_results_page_renders_the_filters_and_the_picker(monkeypatch, harmon
     assert html.count('<input type="hidden" name="oncotree" value="LUNG">') == 1
     assert '<input type="checkbox" data-tissue="LUNG" data-name="Lung" checked>' in html
     assert 'name="sex" value="male" data-label="Male" checked>' in html
+    assert 'name="idh_status" value="mutant" data-label="IDH-mutant">' in html
     # The project name searched with stays, as its one "name contains" chip.
     assert '<input type="hidden" name="project_name" value="&quot;pytest harmonized api&quot;">' in html
     assert 'pytest_ha_lusc' in html and 'pytest_ha_luad' not in html
@@ -553,9 +561,10 @@ def test_the_values_rows_carry_are_pinned_to_the_schema_version():
     from caper.harmonize.indexing import flat_values
     resolver = query._resolver()
     keys = sorted(flat_values(resolver.resolve({}, {}), resolver.rules))
-    assert (feature_index.SCHEMA_VERSION, keys) == (9, [
+    assert (feature_index.SCHEMA_VERSION, keys) == (10, [
         'absent', 'age_years', 'assay_analyte', 'assay_read_type', 'assay_resolution', 'assay_strategy',
-        'cancer_type', 'cancer_type_path', 'disease_state', 'groupings', 'has_os', 'min_confidence_rank',
+        'cancer_type', 'cancer_type_path', 'codel_1p19q', 'disease_state', 'groupings', 'h3_status',
+        'has_os', 'idh_status', 'min_confidence_rank',
         'pediatric', 'sex', 'species', 'specimen_kind', 'specimen_site', 'tissue'])
 
 

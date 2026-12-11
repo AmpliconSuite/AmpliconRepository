@@ -328,10 +328,51 @@ def test_harmonized_facets_count_what_their_filters_return(harmonized):
     assert next(e for e in data['specimen_site'] if e['value'] == 'lymph_node')['label'] == 'Lymph node'
     for name in ('oncotree', 'grouping', 'species', 'specimen_kind', 'specimen_site', 'disease_state', 'sex',
                  'assay_strategy', 'assay_analyte', 'assay_resolution', 'assay_read_type',
-                 'pediatric', 'has_os'):
+                 'idh_status', 'h3_status', 'codel_1p19q', 'pediatric', 'has_os'):
         assert name in data, name
         for entry in data[name]:
             resp = _features('?%s=%s&count_only=true' % (name, quote(str(entry['value']))))
             if resp.status_code != 200 or resp.data['count'] != entry['count']:
                 wrong.append((name, entry, resp.status_code, resp.data.get('count')))
     assert not wrong, wrong
+
+
+def test_glioma_markers_filter_from_the_sheet_and_from_the_cancer_type(monkeypatch):
+    """A marker the sheet states and one the cancer type's name states are filtered alike.
+
+    A sample outside the gliomas that states nothing has no value, and the
+    filter takes no ``not_stated``: it would match every other cancer.
+    """
+    from caper.utils import collection_handle_primary
+
+    project = _project('pytest harmonized glioma markers', {
+        'pytest_hg_gb': ('Glioblastoma', 'Male', '60', {'idh_status': 'IDH-wildtype'}),
+        'pytest_hg_odg': ('', 'Female', '40', {'oncotree_code': 'ODG'}),
+        'pytest_hg_dmg': ('Diffuse Glioma', 'Female', '8', {'h3k27m': 'K27M'}),
+        'pytest_hg_luad': ('Lung Adenocarcinoma', 'Female', '70'),
+    })
+    collection_handle_primary.insert_one(project)
+    index_project(project)
+    monkeypatch.setattr(api_features, 'index_is_usable', lambda: True)
+    try:
+        assert _names(project, 'idh_status=wildtype') == ['pytest_hg_gb']
+        assert _names(project, 'idh_status=MUTANT') == ['pytest_hg_odg']
+        assert _names(project, 'idh_status=mutant,wildtype') == ['pytest_hg_gb', 'pytest_hg_odg']
+        assert _names(project, 'codel_1p19q=codeleted') == ['pytest_hg_odg']
+        assert _names(project, 'h3_status=k27_altered') == ['pytest_hg_dmg']
+        assert _names(project, 'h3_status=k27_altered&oncotree=DIFG') == ['pytest_hg_dmg']
+        resp = _samples(f"?project_id={project['_id']}&idh_status=not_stated")
+        assert resp.status_code == 400 and 'idh_status' in resp.data['error']
+        rows = {r['sample_name']: r['harmonized_values']
+                for r in _features(f"?project_id={project['_id']}").data['results']}
+        assert (rows['pytest_hg_odg']['idh_status'], rows['pytest_hg_odg']['codel_1p19q']) == ('mutant', 'codeleted')
+        assert rows['pytest_hg_luad']['idh_status'] is None
+        records = {r['sample_name']: r['harmonized']
+                   for r in _samples(f"?project_id={project['_id']}").data['results']}
+        assert records['pytest_hg_luad']['idh_status']['absence_reason'] == 'not_applicable'
+        assert records['pytest_hg_dmg']['idh_status']['absence_reason'] == 'missing'
+        assert records['pytest_hg_odg']['idh_status']['rule'].startswith('cancer_type:ODG@')
+    finally:
+        collection_handle_primary.delete_one({'_id': project['_id']})
+        unindex_project(project['_id'])
+        seen_handle.delete_many({'version_chain_id': project['version_chain_id']})

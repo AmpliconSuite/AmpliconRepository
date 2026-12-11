@@ -16,7 +16,10 @@ Rules that decide what a value may be, beyond the vocabulary itself:
   IDH-wildtype and IDH-mutant. A route that reaches them without that status
   stated -- the NCIt code for "Glioblastoma", say, which OncoTree attaches to
   ``GB`` -- stops at the node the rule set names instead, keeping the legacy
-  label. Stated status upgrades a legacy GBM label the other way.
+  label. Stated status upgrades a legacy GBM label the other way. The status
+  is read by ``stated_marker``, the one parser the ``idh_status`` field reads
+  it with too, so the field and the cancer type cannot disagree about what a
+  sample states.
 * **Absence is a value.** ``missing`` (no evidence), ``unmappable`` (evidence
   that names nothing), ``not_applicable``, ``conflicting``.
 
@@ -36,16 +39,18 @@ from .normalize import as_number, fold, parts
 # indexer folds it into each harmonized project's digest, as it folds in the
 # rule-set version, so the drift check reports every such project stale until
 # it is reindexed under the new code.
-RESOLVER_VERSION = 4
+RESOLVER_VERSION = 5   # 5: the glioma markers idh_status, h3_status and codel_1p19q
 
 # Fields a human decision can set. Tissue and every field read from cancer type
-# follow a decided cancer type, as they follow a resolved one.
-DECIDABLE_FIELDS = ('cancer_type', 'specimen_kind', 'disease_state', 'assay_analyte')
+# follow a decided cancer type, as they follow a resolved one; the cancer type
+# reads a decided IDH status as it reads a stated one.
+DECIDABLE_FIELDS = ('cancer_type', 'specimen_kind', 'disease_state', 'assay_analyte', *vocab.MARKERS)
 
 # Decidable fields whose value is one of a closed set.
 DECIDED_ENUMS = {'specimen_kind': vocab.SPECIMEN_KINDS,
                  'disease_state': vocab.DISEASE_STATES,
-                 'assay_analyte': vocab.ASSAY_PARTS['assay_analyte']}
+                 'assay_analyte': vocab.ASSAY_PARTS['assay_analyte'],
+                 **vocab.MARKERS}
 
 # How sure a decision may say its person is. A decision that states none is a
 # plain human value; one that states a confidence carries it, so a filter on
@@ -88,8 +93,93 @@ DEPMAP_ID = re.compile(r'^ACH-\d{6}$')
 MAX_AGE_YEARS = 130
 # Days in a year, for an age stated in days.
 DAYS_PER_YEAR = 365.25
-IDH_TEXT = {'idh wildtype': 'idh_wildtype', 'idh wild type': 'idh_wildtype',
-            'idh mutant': 'idh_mutant', 'idh mutated': 'idh_mutant'}
+
+# ── glioma markers ──────────────────────────────────────────────────────────
+#
+# One parser per marker: ``Resolver.stated_marker`` reads a marker with these
+# tables, for the marker's own field and, for IDH, for the cancer type's
+# ``requires`` and ``legacy_upgrades``. Nothing else reads a marker from a cell.
+
+# Words naming the marker itself, taken off the front of a marker column's cell
+# before it is read: "IDH1 R132H" is "r132h", "1p/19q codeleted" is "codeleted".
+_MARKER_NAMES = {
+    'idh_status': ('idh', 'idh1', 'idh2'),
+    'h3_status': ('h3', 'h3f3a'),
+    'codel_1p19q': ('1p', '19q', '1p19q'),
+}
+
+# What a marker column's cell says, folded, its marker's name taken off. A value
+# spelled as the field's own (``mutant``, ``k27_altered``) needs no entry.
+MARKER_SYNONYMS = {
+    'idh_status': {
+        'mutated': 'mutant', 'mut': 'mutant', 'positive': 'mutant', 'idhmut': 'mutant',
+        'wild type': 'wildtype', 'wt': 'wildtype', 'negative': 'wildtype', 'idhwt': 'wildtype',
+    },
+    'h3_status': {
+        'k27m': 'k27_altered', 'h3k27m': 'k27_altered',
+        'g34r': 'g34_mutant', 'g34v': 'g34_mutant', 'g34r v': 'g34_mutant',
+        'wild type': 'wildtype', 'wt': 'wildtype',
+    },
+    'codel_1p19q': {
+        'codel': 'codeleted', 'co deleted': 'codeleted', 'yes': 'codeleted',
+        'non codel': 'non_codeleted', 'non co deleted': 'non_codeleted', 'intact': 'non_codeleted',
+        'no': 'non_codeleted',
+    },
+}
+# Any IDH1 codon-132 substitution: R132H, R132C, ... ("R132x" as people write it).
+_IDH_R132 = re.compile(r'^r132[a-z]$')
+
+# Phrases in a diagnosis that state a marker, folded, matched as whole words.
+# The IDH phrases are the ones the cancer type has read since it first read IDH.
+# Within a marker the phrases are tried in this order, and a phrase found is
+# taken out of the text: "non-codeleted" contains "codeleted".
+MARKER_TEXT = {
+    'idh_status': {'idh wildtype': 'wildtype', 'idh wild type': 'wildtype',
+                   'idh mutant': 'mutant', 'idh mutated': 'mutant'},
+    'h3_status': {'h3 k27 altered': 'k27_altered', 'h3 k27m': 'k27_altered', 'h3k27m': 'k27_altered',
+                  'h3 g34 mutant': 'g34_mutant',
+                  'h3 wildtype': 'wildtype', 'h3 wild type': 'wildtype'},
+    'codel_1p19q': {'non codeleted': 'non_codeleted', 'non co deleted': 'non_codeleted',
+                    'not codeleted': 'non_codeleted', '1p 19q intact': 'non_codeleted',
+                    'codeleted': 'codeleted', 'co deleted': 'codeleted'},
+}
+
+# How the rule set names a stated IDH status (``requires``, ``legacy_upgrades``).
+IDH_RULE_EVIDENCE = {'wildtype': 'idh_wildtype', 'mutant': 'idh_mutant'}
+
+
+def _whole_words(phrase):
+    return re.compile(rf'(?<!\w){re.escape(phrase)}(?!\w)')
+
+
+def marker_cell(field, raw):
+    """``(value, wording)`` a marker column's cell states, or None when it states none.
+
+    *wording* is the folded text the value was read from, its marker's name
+    taken off; the record's rule names it.
+    """
+    words = fold(raw).split()
+    while words and words[0] in _MARKER_NAMES[field]:
+        words = words[1:]
+    said = ' '.join(words)
+    if said.replace(' ', '_') in vocab.MARKERS[field]:
+        return said.replace(' ', '_'), said
+    if said in MARKER_SYNONYMS[field]:
+        return MARKER_SYNONYMS[field][said], said
+    if field == 'idh_status' and _IDH_R132.match(said):
+        return 'mutant', said
+    return None
+
+
+def marker_text(field, raw):
+    """``[(value, phrase)]``: each phrase of ``MARKER_TEXT`` a text cell uses for *field*."""
+    folded, found = fold(raw), []
+    for phrase, value in MARKER_TEXT[field].items():
+        pattern = _whole_words(phrase)
+        if pattern.search(folded):
+            found.append((value, phrase))
+            folded = pattern.sub(' ', folded)
+    return found
 
 
 class Candidate:
@@ -111,6 +201,11 @@ class Candidate:
 
     def rank(self):
         return (SOURCE_RANK[self.source], CONFIDENCE_RANK[self.confidence])
+
+
+def _code_of(record):
+    value = record.get('value')
+    return value.get('code') if isinstance(value, dict) else None
 
 
 def _evidence_list(items):
@@ -247,21 +342,6 @@ class Resolver:
                              self._tree_rule('oncotree:ncit', code))
         return None
 
-    @staticmethod
-    def _stated_idh(evidence):
-        """``idh_wildtype``, ``idh_mutant`` or None, from IDH columns or text that states it."""
-        stated = set()
-        for column, raw, kind in evidence.items:
-            folded = fold(raw)
-            if kind == 'idh':
-                if 'wild' in folded or folded in ('wt', 'negative'):
-                    stated.add('idh_wildtype')
-                elif 'mut' in folded or folded == 'positive':
-                    stated.add('idh_mutant')
-            elif kind == 'text':
-                stated.update(status for phrase, status in IDH_TEXT.items() if phrase in folded)
-        return stated.pop() if len(stated) == 1 else None
-
     def _stated_tissue(self, evidence):
         """The one tissue a sample's tissue columns state, or None."""
         stated = {c.value for column, raw, _ in evidence.items
@@ -298,10 +378,12 @@ class Resolver:
                 yield Candidate(row[field], 'id_lookup', row.get('confidence') or 'high', column, raw,
                                 self.rules.rule_id('sample_identities', fold(raw)))
 
-    def cancer_type(self, evidence, tissue_evidence=None):
+    def cancer_type(self, evidence, tissue_evidence=None, idh=None):
+        """*idh* is the sample's IDH status, ``mutant`` or ``wildtype``, as
+        ``stated_marker`` read it (or a decision set it); None when unknown."""
         items = evidence.items
         resolvable = [i for i in items if i[2] not in ('context', 'idh')]
-        idh = self._stated_idh(evidence)
+        idh = IDH_RULE_EVIDENCE.get(idh)
         tissue = self._stated_tissue(tissue_evidence) if tissue_evidence is not None else None
         sites = self._stated_sites(evidence, tissue_evidence)
         candidates, named_nothing = [], False
@@ -618,6 +700,84 @@ class Resolver:
         return any(next(self._enum_candidates(part, column, raw, allowed), None)
                    for part, allowed in vocab.ASSAY_PARTS.items())
 
+    # ── glioma markers ──────────────────────────────────────────────────────
+
+    def stated_marker(self, field, evidence):
+        """The record of what a sample's own metadata states about a glioma marker.
+
+        The one parser of a marker (``vocab.MARKERS``): the marker's field is
+        built on it, and the cancer type reads the IDH status from it. A marker
+        column's cell is read through ``marker_cell``; a diagnosis states one
+        only in the phrases of ``MARKER_TEXT``. Text that names no marker says
+        nothing about it, so a sample is ``missing`` unless a marker column
+        holds words naming no value (``unmappable``). Disagreeing cells are
+        ``conflicting``.
+        """
+        candidates, unread = [], False
+        for column, raw, kind in evidence.items:
+            if kind in ('enum', 'marker'):
+                found = []
+                for cell in parts(raw):
+                    read = marker_cell(field, cell)
+                    if read is None:
+                        continue
+                    value, wording = read
+                    if kind == 'enum' and wording.replace(' ', '_') == value:
+                        found.append(Candidate(value, 'column', 'high', column, raw, f'column:{column}'))
+                    elif wording.replace(' ', '_') == value:
+                        found.append(Candidate(value, 'synonym', 'high', column, raw, f'enumeration:{field}'))
+                    else:
+                        found.append(Candidate(value, 'synonym', 'medium', column, raw,
+                                               f'marker_synonyms.{field}:{wording}'))
+                unread = unread or not found
+                candidates += found
+            elif kind == 'text':
+                candidates += [Candidate(value, 'synonym', 'medium', column, raw, f'marker_text.{field}:{phrase}')
+                               for value, phrase in marker_text(field, raw)]
+        if not candidates:
+            return self._record(absence='unmappable' if unread else 'missing', items=evidence.items)
+        return self._single_valued(evidence, candidates)
+
+    def marker(self, field, stated, cancer_type):
+        """A glioma marker's record: what the sample states, else what its cancer type's name states.
+
+        *stated* is ``stated_marker``'s record. A cancer type whose OncoTree
+        name states the marker (``vocab.MARKER_IMPLICATIONS``) gives its value,
+        at the cancer type's source and confidence, when the sample states
+        none; a stated value that disagrees with it is ``conflicting``, and the
+        cancer type stays as its own rules made it. With nothing stated or
+        implied, the marker is ``missing`` inside the glioma subtrees
+        (``vocab.MARKER_ROOTS``) and for a brain tumour of no stated type
+        (``vocab.MARKER_ORGANS``), and ``not_applicable`` everywhere else.
+        """
+        code = _code_of(cancer_type)
+        implied, rule = None, None
+        if code is not None:
+            for node in self.tree.path(code):
+                value = vocab.MARKER_IMPLICATIONS.get(node, {}).get(field)
+                if value is not None:
+                    implied, rule = value, f'cancer_type:{node}@{self.tree.release}'
+        if stated['value'] is not None:
+            if implied is None or implied == stated['value']:
+                return stated
+            record = self._record(absence='conflicting', vocab_version=self.tree.release)
+            record['evidence'] = stated['evidence'] + [e for e in cancer_type['evidence']
+                                                       if e not in stated['evidence']]
+            record['rule'] = rule
+            return record
+        if stated['absence_reason'] == 'conflicting':
+            return stated
+        if implied is not None:
+            record = dict(cancer_type)
+            record['value'] = implied
+            record['rule'] = rule
+            return record
+        if stated['absence_reason'] == 'missing' and not (
+                code is not None and (set(self.tree.path(code)) & set(vocab.MARKER_ROOTS)
+                                      or code in vocab.MARKER_ORGANS)):
+            return dict(stated, absence_reason='not_applicable')
+        return stated
+
     # ── identity, species ───────────────────────────────────────────────────
 
     def model(self, evidence, specimen_kind):
@@ -761,10 +921,22 @@ class Resolver:
         evidence = {field: self._without_silent_identity(item) for field, item in extract(columns).items()}
         decisions = decisions or {}
         out = {}
-        out['cancer_type'] = self.cancer_type(evidence['cancer_type'], evidence['tissue'])
+        # What the sample states about each marker, before its cancer type is
+        # known. The cancer type reads IDH from it, or from a decision on IDH
+        # that applies to it, so a person correcting the IDH status moves a
+        # legacy GBM the way a sheet stating it would.
+        stated = {field: self.stated_marker(field, evidence[field]) for field in vocab.MARKERS}
+        idh = stated['idh_status']
+        if 'idh_status' in decisions:
+            idh = self.decided('idh_status', decisions['idh_status'], idh)
+        out['cancer_type'] = self.cancer_type(evidence['cancer_type'], evidence['tissue'], idh['value'])
         if 'cancer_type' in decisions:
             out['cancer_type'] = self.decided('cancer_type', decisions['cancer_type'], out['cancer_type'])
         out['tissue'] = self.tissue(evidence['tissue'], out['cancer_type'])
+        for field in vocab.MARKERS:
+            out[field] = self.marker(field, stated[field], out['cancer_type'])
+            if field in decisions:
+                out[field] = self.decided(field, decisions[field], out[field])
         out['specimen_site'] = self.specimen_site(evidence['specimen_site'])
         out['specimen_kind'] = self.specimen_kind(evidence['specimen_kind'], out['tissue'])
         if 'specimen_kind' in decisions:

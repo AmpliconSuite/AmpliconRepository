@@ -29,7 +29,7 @@ from ..sample_metadata_rows import METADATA_KEY, sample_metadata_of
 from ..visibility import normalize_visibility_field
 from .evidence import FIELDS as EVIDENCE_FIELDS, ROW_FIELD_COLUMNS, extract, sample_columns
 from .resolve import sample_decisions
-from .vocab import ASSAY_PARTS
+from .vocab import ASSAY_PARTS, MARKERS
 
 REVIEWABLE_VISIBILITY = ('public', 'hidden_public')
 
@@ -163,6 +163,7 @@ def flat_values(records, rules):
         'pediatric': value['pediatric'],
         'has_os': survival is not None,
         **{part: value[part] for part in ASSAY_PARTS},
+        **{marker: value[marker] for marker in MARKERS},
         'min_confidence_rank': min(ranks) if ranks else None,
         'absent': sorted(f"{field}:{record['absence_reason']}"
                          for field, record in records.items() if record['value'] is None),

@@ -18,8 +18,8 @@ Several values of one filter are an OR; different filters are an AND.
 import logging
 
 from .normalize import fold
-from .vocab import (ABSENCE_REASONS, ASSAY_PARTS, DISEASE_STATES, ROOT, SEXES, SPECIES, SPECIMEN_KINDS,
-                    SPECIMEN_SITES_EXTRA)
+from .vocab import (ABSENCE_REASONS, ASSAY_PARTS, DISEASE_STATES, MARKERS, ROOT, SEXES, SPECIES,
+                    SPECIMEN_KINDS, SPECIMEN_SITES_EXTRA)
 
 PREFIX = 'harmonized.'
 
@@ -45,6 +45,7 @@ ENUM_FILTERS = {
     'disease_state': ('disease_state', DISEASE_STATES),
     'sex': ('sex', SEXES),
     **{part: (part, values) for part, values in ASSAY_PARTS.items()},
+    **{marker: (marker, values) for marker, values in MARKERS.items()},
 }
 
 BOOL_FILTERS = {'pediatric': 'pediatric', 'has_os': 'has_os'}
@@ -52,7 +53,8 @@ BOOL_FILTERS = {'pediatric': 'pediatric', 'has_os': 'has_os'}
 # Enum filters that also take ``not_stated``: a sample with no value for the
 # field, for whatever reason (nothing stated, unreadable, sources disagreeing).
 # It combines with values as an OR, so female + male + not_stated is every
-# harmonized sample.
+# harmonized sample. The glioma markers do not take it: outside the gliomas
+# they are not_applicable, and "not stated" would match every other cancer.
 NOT_STATED = 'not_stated'
 NOT_STATED_FILTERS = ('sex', 'disease_state', 'specimen_site')
 
@@ -415,6 +417,9 @@ FIELD_LABELS = {
     'assay_analyte': 'Analyte',
     'assay_resolution': 'Resolution',
     'assay_read_type': 'Read type',
+    'idh_status': 'IDH status',
+    'h3_status': 'H3 status',
+    'codel_1p19q': '1p/19q codeletion',
     'pediatric': 'Age group',
     'has_os': 'Survival data',
     'age_min': 'Age at least',
@@ -441,6 +446,13 @@ FIELD_HELP = {
     'assay_analyte': 'The DNA sequenced: genomic DNA from cells, or cell-free DNA (e.g. from plasma).',
     'assay_resolution': 'Bulk (many cells together) or single-cell sequencing.',
     'assay_read_type': 'Short reads (e.g. Illumina, analysed by AmpliconArchitect) or long reads (analysed by CoRAL).',
+    'idh_status': ('Whether the glioma carries an IDH1 or IDH2 mutation. Stated by the metadata, or by a '
+                   'cancer type whose name includes it (Glioblastoma, IDH-wildtype). Gliomas only, '
+                   'unless the metadata states it.'),
+    'h3_status': ('Histone H3 status of a diffuse glioma: K27-altered, G34-mutant or wildtype. Gliomas only, '
+                  'unless the metadata states it.'),
+    'codel_1p19q': ('Whether chromosome arms 1p and 19q are both deleted, as in oligodendroglioma. '
+                    'Gliomas only, unless the metadata states it.'),
 }
 
 # Words for enumeration values whose spelling is not already readable. Display
@@ -471,6 +483,14 @@ PAGE_ASSAY = {
     'assay_read_type': ('short_read', 'long_read'),
 }
 
+# The glioma markers in words, as pathology reports write them. By field,
+# because two markers share the value ``wildtype``.
+MARKER_WORDS = {
+    'idh_status': {'mutant': 'IDH-mutant', 'wildtype': 'IDH-wildtype'},
+    'h3_status': {'k27_altered': 'H3 K27-altered', 'g34_mutant': 'H3 G34-mutant', 'wildtype': 'H3-wildtype'},
+    'codel_1p19q': {'codeleted': '1p/19q-codeleted', 'non_codeleted': '1p/19q non-codeleted'},
+}
+
 _BOOL_WORDS = {
     'pediatric': {True: 'Under 18', False: '18 or older'},
     'has_os': {True: 'Has overall survival', False: 'No overall survival'},
@@ -480,6 +500,12 @@ _BOOL_WORDS = {
 def value_label(value):
     text = _VALUE_WORDS.get(value)
     return text if text else str(value).replace('_', ' ').capitalize()
+
+
+def field_value_label(field, value):
+    """A value of *field* in words: a glioma marker as pathology writes it, any other as ``value_label``."""
+    words = MARKER_WORDS.get(field, {}).get(value)
+    return words if words else value_label(value)
 
 
 def site_label(value):
@@ -539,6 +565,7 @@ def row_values(flat):
         'pediatric': flat.get('pediatric'),
         'has_os': flat.get('has_os'),
         **{part: flat.get(part) for part in ASSAY_PARTS},
+        **{marker: flat.get(marker) for marker in MARKERS},
         'confidence': next((name for name, r in CONFIDENCE_RANKS.items() if r == rank), None),
     })
 
@@ -658,6 +685,9 @@ def advanced_form(parsed, counts=None):
             for taxon, name in SPECIES.items()],
         'read_type': assay['assay_read_type'],
         'analyte': assay['assay_analyte'],
+        **{marker: _options(marker, accepted(marker), parsed.get(marker) or (),
+                            words=lambda value, marker=marker: field_value_label(marker, value))
+           for marker in MARKERS},
         'confidence': _options('confidence', tuple(CONFIDENCE_LEVELS), parsed.get('confidence') or (),
                                words=str.capitalize),
         'extra': extra,
@@ -747,6 +777,10 @@ def describe(parsed):
         if part in parsed:
             lines.append({'label': FIELD_LABELS[part],
                           'text': ' or '.join(value_label(v) for v in parsed[part])})
+    for marker in MARKERS:
+        if marker in parsed:
+            lines.append({'label': FIELD_LABELS[marker],
+                          'text': ' or '.join(field_value_label(marker, v) for v in parsed[marker])})
     if 'min_confidence' in parsed:
         words = dict(PAGE_CONFIDENCES).get(parsed['min_confidence'],
                                            f"Every value at least {parsed['min_confidence']}")
