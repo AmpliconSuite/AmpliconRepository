@@ -2,12 +2,11 @@
 An in-place edit rebuilds the project's sample_data from the runs it stores.
 
 sample_data is a per-sample summary derived from runs: the project page's
-sample table, the zero-feature search placeholders and the feature index read
-it. The in-place edit path used to write the old copy back, so a metadata sheet
-that gave samples a cancer type changed their feature rows and search, but the
-project page went on showing none (prod 2026-12-10: 2,397 samples in 5 public
-projects). These tests run edit_project_page against a project whose cached
-copy predates the sheet.
+sample table reads its counts, and the zero-feature search placeholders and the
+feature index read its metadata fields. The in-place edit path used to write the
+old copy back, so after a metadata sheet the cache disagreed with the feature
+rows (prod 2026-12-10: 2,397 samples in 5 public projects). These tests run
+edit_project_page against a project whose cached copy predates the sheet.
 """
 
 import uuid

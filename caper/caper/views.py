@@ -4164,13 +4164,16 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
         if project.get('sample_data', False) and samples_to_remove and len(samples_to_remove) > 0:
             current_runs = remove_samples_from_runs(current_runs, samples_to_remove)
 
-        # sample_data is the per-sample summary the project page's table, zero-
-        # feature search placeholders and the feature index read; it is derived
-        # from runs, so it is rebuilt from the runs this edit stores, exactly as
-        # store_page_fields builds it.  Carrying the old copy forward left every
-        # metadata-sheet edit invisible on the project page: measured on prod
-        # 2026-12-10, 2,397 samples in 5 public projects showed no cancer type
-        # there while their feature rows and search had one.
+        # sample_data is a per-sample summary derived from runs: the project
+        # page's table reads its counts, and the search placeholders and feature
+        # index read its Cancer_type / Sample_type / Tissue_of_origin for samples
+        # stored with no feature rows.  It is rebuilt from the runs this edit
+        # stores, exactly as store_page_fields builds it.  Carrying the old copy
+        # forward left it behind every metadata sheet: on prod 2026-12-10 the
+        # cached cancer type of 2,397 samples in 5 public projects was blank
+        # while their feature rows had one.  Nothing displayed the stale cells
+        # then (prod held no sample with an empty feature list), but every
+        # reader of the cache would have.
         # replace_space_to_underscore renames keys in place, so it gets copies:
         # the runs written below keep their stored spellings.
         sample_data = sample_data_from_feature_list(replace_space_to_underscore(

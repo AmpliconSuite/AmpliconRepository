@@ -1,12 +1,12 @@
 """Rebuild projects' cached ``sample_data`` from their runs, where the cache has fallen behind.
 
 ``sample_data`` is a per-sample summary derived from ``runs``: the project
-page's sample table, the zero-feature search placeholders and the feature index
-read it. Until the in-place edit path learned to rebuild it, an edit that
-changed the runs -- a metadata sheet, above all -- wrote the old copy back, so
-the page showed no cancer type for samples whose feature rows had one (prod
-2026-12-10: 2,397 samples in 5 public projects, CUGA the largest). This command
-repairs what that left behind.
+page's sample table reads its counts, and the zero-feature search placeholders
+and the feature index read its metadata fields. Until the in-place edit path
+learned to rebuild it, an edit that changed the runs -- a metadata sheet, above
+all -- wrote the old copy back (prod 2026-12-10: the cached cancer type of 2,397
+samples in 5 public projects was blank while their feature rows had one, CUGA
+the largest). This command repairs what that left behind.
 
     manage.py refresh_sample_data --expect-db caper --all-stale
     manage.py refresh_sample_data --expect-db caper --project <id> [--project <id> ...]
