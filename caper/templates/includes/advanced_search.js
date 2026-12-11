@@ -234,6 +234,7 @@
       cancer: cchips().map(chipText),
       specimen: ticked('specimen_kind').concat(schips().map(function (c) { return 'from ' + c.dataset.text; })),
       disease: ticked('disease_state'),
+      glioma: ticked('idh_status').concat(ticked('h3_status'), ticked('codel_1p19q')),
       patient: ticked('sex').concat([age, species && species.value ? species.dataset.label : ''].filter(Boolean), ticked('has_os')),
       seq: ticked('assay_read_type').concat(ticked('assay_analyte')),
       conf: ticked('confidence')

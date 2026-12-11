@@ -38,12 +38,17 @@ READ_COLUMNS = frozenset(
 
 # The fields the check reports, in the order the site lists them. ``pediatric``
 # is read from age and needs no line of its own.
-REPORTED_FIELDS = ('cancer_type', 'tissue', 'specimen_kind', 'specimen_site', 'disease_state',
+REPORTED_FIELDS = ('cancer_type', 'tissue', 'idh_status', 'h3_status', 'codel_1p19q',
+                   'specimen_kind', 'specimen_site', 'disease_state',
                    'model', 'species', 'sex', 'age', 'overall_survival',
                    'assay_strategy', 'assay_analyte', 'assay_resolution', 'assay_read_type')
 
 # Column kinds that are evidence for a field only when they name something.
 _HINT_KINDS = ('hint', 'context', 'model_form')
+
+# A glioma marker reads the cancer-type text too, but a diagnosis rarely states
+# one: its text columns put it in the report only when they gave some sample a value.
+_MARKER_HINT_KINDS = _HINT_KINDS + ('text',)
 
 # How many distinct unreadable or disagreeing evidence tuples a field lists.
 MAX_LISTED = 25
@@ -70,6 +75,12 @@ def standard_columns():
          'what': 'The diagnosis in words, such as "Lung adenocarcinoma".'},
         {'column': 'tissue_of_origin', 'field': 'tissue', 'values': _organs(),
          'what': 'The organ of the primary tumour.'},
+        {'column': 'idh_status', 'field': 'idh_status', 'values': tuple(vocab.MARKERS['idh_status']),
+         'what': 'For a glioma, or any tumour where it was tested: IDH1/2 mutation status.'},
+        {'column': 'h3_status', 'field': 'h3_status', 'values': tuple(vocab.MARKERS['h3_status']),
+         'what': 'For a diffuse glioma: histone H3 status.'},
+        {'column': 'codel_1p19q', 'field': 'codel_1p19q', 'values': tuple(vocab.MARKERS['codel_1p19q']),
+         'what': 'For a glioma: whether 1p and 19q are codeleted.'},
         {'column': 'specimen_kind', 'field': 'specimen_kind', 'values': tuple(vocab.SPECIMEN_KINDS),
          'what': 'What was sequenced.'},
         {'column': 'specimen_site', 'field': 'specimen_site',
@@ -153,7 +164,9 @@ def check(rows, resolver, headers=None):
               for field in REPORTED_FIELDS}
     # A conflated column (``sample_type``) is a hint: it counts for a field only
     # when it gave some sample a value. Tissue also follows from the cancer type.
-    direct = {field: any(c.name in present and c.kind not in _HINT_KINDS for c in FIELD_COLUMNS[field])
+    direct = {field: any(c.name in present
+                         and c.kind not in (_MARKER_HINT_KINDS if field in vocab.MARKERS else _HINT_KINDS)
+                         for c in FIELD_COLUMNS[field])
               for field in REPORTED_FIELDS}
     candidates = [f for f in REPORTED_FIELDS
                   if stated[f] or (f == 'tissue' and stated['cancer_type'])]

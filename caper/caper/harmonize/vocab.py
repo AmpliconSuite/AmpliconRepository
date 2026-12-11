@@ -108,6 +108,37 @@ SPECIMEN_KIND_REFINES = {
     'pdx': 'patient_derived_other',
 }
 
+# Glioma molecular markers, each a field of its own (spec §6.11). WHO 2021
+# defines the adult and paediatric diffuse gliomas by them, and OncoTree names
+# its glioma nodes after them.
+MARKERS = {
+    'idh_status': ('mutant', 'wildtype'),
+    'h3_status': ('k27_altered', 'g34_mutant', 'wildtype'),
+    'codel_1p19q': ('codeleted', 'non_codeleted'),
+}
+
+# Where a marker applies: samples whose cancer type lies in these subtrees of
+# the release. Glioma, NOS (GNOS) and High-Grade Glioma, NOS sit under DIFG in
+# oncotree_2026_11_20. For any other sample a marker nothing states is
+# ``not_applicable``, not ``missing``; a stated one is kept whatever the cancer
+# (IDH in AML or cholangiocarcinoma means something).
+MARKER_ROOTS = ('DIFG', 'ENCG')
+
+# What a cancer type states about the markers, by node: each value is in the
+# node's OncoTree name ("Oligodendroglioma, IDH-mutant, and 1p/19q-Codeleted"),
+# and holds for the nodes under it (GB's Gliosarcoma and Small Cell
+# Glioblastoma are IDH-wildtype glioblastomas). A test reads every name of the
+# release with the marker parser and checks this table against it.
+MARKER_IMPLICATIONS = {
+    'GB': {'idh_status': 'wildtype'},
+    'ASTR': {'idh_status': 'mutant'},
+    'GIDH': {'idh_status': 'mutant'},
+    'ODG': {'idh_status': 'mutant', 'codel_1p19q': 'codeleted'},
+    'DMG': {'h3_status': 'k27_altered'},
+    'DHG': {'h3_status': 'g34_mutant'},
+    'DPHGG': {'idh_status': 'wildtype', 'h3_status': 'wildtype'},
+}
+
 # NCBI Taxonomy.
 SPECIES = {9606: 'Homo sapiens', 10090: 'Mus musculus'}
 

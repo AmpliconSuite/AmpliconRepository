@@ -110,6 +110,20 @@ The overlay is inside the form, so whatever is set there is submitted.
         <div class="adv-pop-foot"><a href="#" class="adv-pclear">Clear</a><button type="button" class="adv-pdone">Done</button></div>
       </div>
     </span>
+    <span class="adv-f" data-f="glioma"><button type="button" class="adv-pill" data-title="Glioma markers" aria-haspopup="true">Glioma markers <i class="fas fa-caret-down"></i></button>
+      <div class="adv-pop" hidden>
+        <div class="adv-body" data-body="glioma">
+          <div class="adv-lab">IDH</div>
+          <div class="adv-inline">{% for o in hs.idh_status.options %}{% include "includes/adv_check.html" with name="idh_status" %}{% endfor %}</div>
+          <div class="adv-lab">H3</div>
+          <div class="adv-inline">{% for o in hs.h3_status.options %}{% include "includes/adv_check.html" with name="h3_status" %}{% endfor %}</div>
+          <div class="adv-lab">1p/19q</div>
+          <div class="adv-inline">{% for o in hs.codel_1p19q.options %}{% include "includes/adv_check.html" with name="codel_1p19q" %}{% endfor %}</div>
+          <p class="adv-note">As the metadata states it, or as a glioma's cancer type names it: Glioblastoma, IDH-wildtype is IDH-wildtype.</p>
+        </div>
+        <div class="adv-pop-foot"><a href="#" class="adv-pclear">Clear</a><button type="button" class="adv-pdone">Done</button></div>
+      </div>
+    </span>
     <span class="adv-f" data-f="patient"><button type="button" class="adv-pill" data-title="Patient" aria-haspopup="true">Patient <i class="fas fa-caret-down"></i></button>
       <div class="adv-pop" hidden>
         <div class="adv-body" data-body="patient">
@@ -155,7 +169,7 @@ The overlay is inside the form, so whatever is set there is submitted.
       <button type="button" class="adv-x" aria-label="Close">&times;</button>
       <div class="adv-dlg-b">
         <div class="adv-col" data-slots="cancer"></div>
-        <div class="adv-col" data-slots="specimen disease"></div>
+        <div class="adv-col" data-slots="specimen disease glioma"></div>
         <div class="adv-col" data-slots="patient seq conf"></div>
       </div>
       <div class="adv-dlg-f"><a href="#" class="adv-clear2">Clear all</a><span class="adv-dlg-sum"></span><button type="submit" class="adv-go adv-go2">Search</button></div>

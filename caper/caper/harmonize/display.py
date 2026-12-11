@@ -12,7 +12,8 @@ from . import query
 # are the search page's (``query.FIELD_LABELS``), so the two pages name a field
 # alike.
 FIELDS = tuple((field, query.FIELD_LABELS[field]) for field in (
-    'cancer_type', 'tissue', 'specimen_kind', 'specimen_site', 'disease_state', 'model',
+    'cancer_type', 'tissue', 'idh_status', 'h3_status', 'codel_1p19q',
+    'specimen_kind', 'specimen_site', 'disease_state', 'model',
     'species', 'sex', 'age', 'pediatric', 'overall_survival', 'progression_free_survival',
     'assay_strategy', 'assay_analyte', 'assay_resolution', 'assay_read_type'))
 
@@ -60,6 +61,8 @@ def value_text(field, value):
         return text
     if field == 'tissue':
         return query.node_text(value)
+    if field in query.MARKER_WORDS:
+        return query.field_value_label(field, value)
     if field == 'species':
         return value.get('name') or str(value.get('taxon_id'))
     if field == 'model':
@@ -103,6 +106,8 @@ def source_text(record):
         return text
     if rule.startswith('cancer_type@'):
         return 'Follows from the cancer type'
+    if rule.startswith('cancer_type:'):
+        return "Follows from the cancer type, whose name states it"
     if rule.startswith('sample_identities'):
         # The evidence names the sample itself; its column is internal.
         names = ', '.join(str(item.get('raw_value')) for item in evidence)

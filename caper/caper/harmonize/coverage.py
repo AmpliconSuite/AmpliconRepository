@@ -10,7 +10,8 @@ from ..feature_index import manifest_handle
 from .store import groups_handle
 
 # Record fields in the order the resolver produces them.
-FIELDS = ('cancer_type', 'tissue', 'specimen_site', 'specimen_kind', 'model', 'disease_state',
+FIELDS = ('cancer_type', 'tissue', 'idh_status', 'h3_status', 'codel_1p19q',
+          'specimen_site', 'specimen_kind', 'model', 'disease_state',
           'species', 'sex', 'age', 'pediatric', 'overall_survival', 'progression_free_survival',
           'assay_strategy', 'assay_analyte', 'assay_resolution', 'assay_read_type')
 
@@ -22,9 +23,10 @@ OUTCOMES = VALUE_OUTCOMES + ABSENCE_OUTCOMES
 
 # Column headings for the by-project table, which has a column per field: the
 # specimen, survival and assay fields sit under a shared heading with short
-# labels, so sixteen columns fit a screen. Same order as FIELDS.
+# labels, so nineteen columns fit a screen. Same order as FIELDS.
 FIELD_GROUPS = (
     (None, (('cancer_type', 'cancer type'), ('tissue', 'tissue'))),
+    ('glioma', (('idh_status', 'IDH'), ('h3_status', 'H3'), ('codel_1p19q', '1p/19q'))),
     ('specimen', (('specimen_site', 'site'), ('specimen_kind', 'kind'))),
     (None, (('model', 'model'), ('disease_state', 'disease state'), ('species', 'species'),
             ('sex', 'sex'), ('age', 'age'), ('pediatric', 'pediatric'))),

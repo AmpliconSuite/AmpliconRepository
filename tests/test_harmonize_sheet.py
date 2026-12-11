@@ -27,6 +27,18 @@ def test_the_check_reads_what_indexing_reads(resolver):
     assert sex['unmappable'] == [{'evidence': {'sex': 'x'}, 'samples': 1}]
     assert report['unread'] == ['notes']
     assert 'assay_analyte' in report['not_stated']
+    # A diagnosis that states no glioma marker does not put the markers in the report.
+    assert 'idh_status' in report['not_stated'] and 'idh_status' not in report['fields']
+
+
+def test_a_marker_column_puts_its_marker_in_the_report(resolver):
+    report = check([{'sample_name': 'S1', 'cancer_type': 'Glioblastoma', 'idh1': 'R132H'},
+                    {'sample_name': 'S2', 'cancer_type': 'Glioblastoma', 'idh1': 'pending'}], resolver)
+    idh = report['fields']['idh_status']
+    assert idh['outcomes'] == {'synonym/medium': 1, 'unmappable': 1}
+    assert idh['unmappable'] == [{'evidence': {'idh1': 'pending', 'cancer_type': 'Glioblastoma'},
+                                  'samples': 1}]
+    assert 'idh1' in idh['columns'] and 'h3_status' in report['not_stated']
 
 
 def test_a_hint_column_that_names_nothing_does_not_state_a_field(resolver):

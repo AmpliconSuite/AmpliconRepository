@@ -57,6 +57,23 @@ def test_a_field_that_does_not_apply_is_left_out(resolver):
     rows, not_stated = _rows_by_field(records)
     assert records['model']['absence_reason'] == 'not_applicable'
     assert 'model' not in rows and 'Model' not in not_stated
+    # Nor do the glioma markers outside the gliomas.
+    assert 'idh_status' not in rows and 'IDH status' not in not_stated
+
+
+def test_glioma_markers_are_worded_as_pathology_words_them(resolver):
+    rows, not_stated = _rows_by_field(resolver.resolve({'oncotree_code': 'ODG', 'h3': 'H3 wildtype'}))
+    assert rows['idh_status']['value'] == 'IDH-mutant'
+    assert rows['idh_status']['source'] == 'Follows from the cancer type, whose name states it'
+    assert rows['codel_1p19q']['value'] == '1p/19q-codeleted'
+    assert rows['h3_status']['value'] == 'H3-wildtype'
+    assert rows['h3_status']['source'] == 'Matched from h3: “H3 wildtype”'
+    # Inside the gliomas a marker nothing states is said to be not stated.
+    rows, not_stated = _rows_by_field(resolver.resolve({'cancer_type': 'Diffuse Glioma'}))
+    assert {'IDH status', 'H3 status', '1p/19q codeletion'} <= set(not_stated)
+    cells = display.export_cells(resolver.resolve({'oncotree_code': 'ODG'}))
+    assert (cells['std_idh_status'], cells['std_idh_status_source']) == ('mutant', 'id_lookup/high')
+    assert cells['std_h3_status_source'] == 'missing'
 
 
 def test_text_that_did_not_match_is_shown_rather_than_hidden(resolver):

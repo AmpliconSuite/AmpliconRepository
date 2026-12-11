@@ -351,6 +351,36 @@ def test_the_decide_command_decides_disease_state_with_a_confidence(indexed, sto
         admin.delete()
 
 
+def test_the_decide_command_decides_a_glioma_marker(indexed, stored, tmp_path):
+    """A decided IDH status is the sample's, and its legacy GBM moves to ASTR as a stated one would."""
+    from django.contrib.auth.models import User
+    from django.core.management import CommandError, call_command
+    from caper.utils import collection_handle_primary
+
+    project = indexed(stored(_project('pytest harmonize M', {'pytest_h_m1': 'Glioblastoma'})))
+    harmonized = _rows(project)[0]['harmonized']
+    assert (harmonized['cancer_type'], harmonized['idh_status']) == ('ADIFG', None)
+    admin = User.objects.create_user(username=f'pytest_decider_{ObjectId()}', is_staff=True)
+    db = collection_handle_primary.database.name
+    chain = {'version_chain_id': project['version_chain_id']}
+    good = tmp_path / 'good.tsv'
+    good.write_text('sample_name\tvalue\tbasis\tnote\npytest_h_m1\tmutant\tpublication\tpytest\n')
+    bad = tmp_path / 'bad.tsv'
+    bad.write_text('sample_name\tvalue\tbasis\tnote\npytest_h_m1\tR132H\tpublication\tpytest\n')
+    try:
+        with pytest.raises(CommandError):
+            call_command('harmonization_decide', str(project['_id']), file=str(bad), field='idh_status',
+                         decided_by=admin.username, expect_db=db, apply=True, no_lock='pytest')
+        assert decisions_handle.count_documents(chain) == 0
+        call_command('harmonization_decide', str(project['_id']), file=str(good), field='idh_status',
+                     decided_by=admin.username, expect_db=db, apply=True, no_lock='pytest')
+        harmonized = _rows(project)[0]['harmonized']
+        assert (harmonized['idh_status'], harmonized['cancer_type']) == ('mutant', 'ASTR')
+        assert harmonized['groupings'] == ['GBM']
+    finally:
+        admin.delete()
+
+
 def test_a_decision_keeps_its_evidence_and_an_edit_after_it_shows(indexed, stored, tmp_path):
     from django.contrib.auth.models import User
     from django.core.management import call_command

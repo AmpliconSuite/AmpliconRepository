@@ -250,6 +250,11 @@ meaning; the harmonized ones are separate parameters:
   `lymph_node`): for a metastasis, the metastasis; the primary tumour's organ
   is the cancer type's. `sex`, `disease_state` and `specimen_site` take
   `not_stated` for a sample with no value.
+- `idh_status` (`mutant`, `wildtype`), `h3_status` (`k27_altered`,
+  `g34_mutant`, `wildtype`), `codel_1p19q` (`codeleted`, `non_codeleted`):
+  glioma markers, as the metadata states them or as the cancer type names
+  them (GB is IDH-wildtype, ODG IDH-mutant and 1p/19q-codeleted).
+  `?idh_status=mutant&oncotree=DIFG` is the IDH-mutant diffuse gliomas.
 - `pediatric=true` (under 18), `has_os=true` (overall survival data),
   `age_min` and `age_max` (years, inclusive; samples with an age in years
   only).
