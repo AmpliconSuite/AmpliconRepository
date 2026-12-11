@@ -57,9 +57,9 @@ filters cannot narrow, so there they are greyed out and left out of the link.
         </div>
         {% if home_search %}
         <div class="home-filters" id="home-filters">
-            {% if home_search.tissues or home_search.precursor %}
+            {% if home_search.tissues or home_search.groups %}
             <span class="home-f" data-field="cancer">
-                <button type="button" class="home-fpill" data-label="Cancer type" aria-expanded="false">Cancer type <i class="fas fa-caret-down" aria-hidden="true"></i></button>
+                <button type="button" class="home-fpill" data-label="Cancer tissue" aria-expanded="false">Cancer tissue <i class="fas fa-caret-down" aria-hidden="true"></i></button>
                 <div class="home-fmenu" hidden>
                     <input type="text" class="home-ffind" placeholder="Find a tissue" aria-label="Find a tissue" autocomplete="off">
                     <div class="home-fsub">Tissues &middot; public samples</div>
@@ -68,11 +68,11 @@ filters cannot narrow, so there they are greyed out and left out of the link.
                     <label><input type="checkbox" name="oncotree" value="{{ t.value }}"><span class="home-fname">{{ t.name }}</span><span class="home-fn">{{ t.n }}</span></label>
                     {% endfor %}
                     </div>
-                    {% if home_search.precursor %}
-                    <div class="home-fsep"></div>
-                    <label class="home-fhinted"><input type="checkbox" name="grouping" value="{{ home_search.precursor.value }}"><span class="home-fname">{{ home_search.precursor.name }}<small>{{ home_search.precursor.hint }}</small></span><span class="home-fn">{{ home_search.precursor.n }}</span></label>
-                    {% endif %}
-                    <a href="{% url 'search_results' %}" class="home-fadv">{% if home_search.types %}All {{ home_search.types }} types{% else %}Every cancer type{% endif %} in Advanced search <i class="fas fa-angle-right" aria-hidden="true"></i></a>
+                    {% if home_search.groups %}
+                    <div class="home-fsub home-fsub-grp">Cancer type groups</div>
+                    {% for g in home_search.groups %}<label class="home-fhinted"><input type="checkbox" name="grouping" value="{{ g.value }}"><span class="home-fname">{{ g.name }}<small>{{ g.hint }}</small></span><span class="home-fn">{{ g.n }}</span></label>
+                    {% endfor %}{% endif %}
+                    <a href="{% url 'search_results' %}" class="home-fadv">{% if home_search.types %}All {{ home_search.types }} cancer types and subtypes{% else %}Every cancer type{% endif %} on Advanced search <i class="fas fa-angle-right" aria-hidden="true"></i></a>
                     <div class="home-ffoot"><a href="#" class="home-fclear">Clear</a><button type="button" class="home-fdone">Done</button></div>
                 </div>
             </span>

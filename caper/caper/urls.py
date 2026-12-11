@@ -187,6 +187,7 @@ urlpatterns += [
     path('api/sample-suggest/', SampleSuggestView.as_view(), name='sample_suggest'),
     path('api/gene-suggest/', views.gene_suggest, name='gene_suggest'),
     path('api/cancer-type-suggest/', views.cancer_type_suggest, name='cancer_type_suggest'),
+    path('api/cancer-type-tree/', views.cancer_type_tree, name='cancer_type_tree'),
     path('api/cohort-suggest/', CohortSuggestView.as_view(), name='cohort_suggest'),
     path('api/metadata-sheet-check/', views.metadata_sheet_check, name='metadata_sheet_check'),
     path('metadata-sheet-template.tsv', views.metadata_sheet_template, name='metadata_sheet_template'),

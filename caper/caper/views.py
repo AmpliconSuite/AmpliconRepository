@@ -17,11 +17,12 @@ from .shutdown_guard import SHUTDOWN_MESSAGE, RETRY_AFTER as SHUTDOWN_RETRY_AFTE
 from . import version_purge
 from .canonical import project_canonical_url, sample_canonical_url
 from .email_contact import contact_footer_text, reply_to
-from .api_features import FeatureQueryError
+from .api_features import FeatureQueryError, parse_reference_build
 from .gene_ids import (BLOCKING_OUTCOMES, describe_gene_request, filter_resolution,
                        filter_universe, gene_chip_title, gene_resolution_notes,
-                       gene_search_request, highlight_names, suggest_genes)
-from .feature_index import (gene_term_clause, project_harmonized_records, sample_harmonized_records)
+                       gene_search_request, gene_suggestions, highlight_names)
+from .feature_index import (gene_term_clause, normalize_reference, project_harmonized_records,
+                            sample_harmonized_records)
 from .harmonize import display as harmonized_display
 from .harmonize import query as harmonized_query
 from .harmonize import sheet as harmonized_sheet
@@ -7743,9 +7744,14 @@ def _harmonized_search_request(post):
             note['candidates'] = candidates
             note['blocking'] = True
     note['params'] = [(name, values[name]) for name in harmonized_query.PARAMS if values.get(name)]
+    build = _search_field(post.get(harmonized_query.REFERENCE_BUILD, ''))[:32]
     try:
         parsed = harmonized_query.parse(lambda name: values.get(name, []))
-    except harmonized_query.HarmonizedFilterError as error:
+        if build:
+            # The API's parser, so the page and the API fold GRCh38 the same way.
+            parsed[harmonized_query.REFERENCE_BUILD] = parse_reference_build(build)
+            note['params'].append((harmonized_query.REFERENCE_BUILD, [parsed[harmonized_query.REFERENCE_BUILD]]))
+    except (harmonized_query.HarmonizedFilterError, FeatureQueryError) as error:
         note['error'] = error.message
         note['blocking'] = True
         return {}, note
@@ -7758,7 +7764,7 @@ def _harmonized_search_request(post):
 SEARCH_PARAMS = frozenset({
     'gene', 'genequery', 'gene_match', 'gene_scope', 'project_name', 'project_id', 'scope',
     'classquery', 'metadata_sample_name', 'metadata_sample_type', 'metadata_cancer_tissue',
-    'cancer_type_text', *harmonized_query.PARAMS,
+    'cancer_type_text', harmonized_query.REFERENCE_BUILD, *harmonized_query.PARAMS,
 })
 
 
@@ -7792,8 +7798,10 @@ def _results_table(sample_data):
     stopped responding on; dev's 15,615 were 10.9 MB. Each project's name and
     link are sent once; a row names its project by position. A row is
     [project, sample, feature id, genes, classification, sample type, cancer
-    type, tissue, raw]: bit 1, 2 or 4 of raw marks the sample type, cancer type
-    or tissue as the project recorded it, with no standardized value.
+    type, tissue, raw, reference build, oncogenes]: bit 1, 2 or 4 of raw marks
+    the sample type, cancer type or tissue as the project recorded it, with no
+    standardized value. The build is folded as the index folds it (GRCh38 is
+    hg38); the oncogenes are the ones among the genes, for the table to bold.
     """
     def text(v):
         return '' if v is None else str(v)
@@ -7814,9 +7822,13 @@ def _results_table(sample_data):
             else:
                 raw |= bit
                 shown.append(text(s.get(recorded)))
+        oncogenes = s.get('Oncogenes') or []
         rows.append([where[pid], text(s.get('Sample_name')), text(s.get('Feature_ID')),
                      genes if isinstance(genes, str) else ', '.join(text(g) for g in genes),
-                     text(s.get('Classification'))] + shown + [raw])
+                     text(s.get('Classification'))] + shown + [
+                     raw,
+                     normalize_reference(s.get('Reference_version') or s.get('Reference version')),
+                     oncogenes if isinstance(oncogenes, str) else ', '.join(text(g) for g in oncogenes)])
     return {'projects': projects, 'rows': rows}
 
 
@@ -8064,6 +8076,8 @@ def search_results(request):
         "api_call": api_call,
         "llms_url": search_api_call.absolute(request, reverse('llms.txt')),
         "public_table": _results_table(public_sample_data),
+        # The plots' colours, so a classification reads the same in the table.
+        "class_colours": fa_cmap,
         "private_table": _results_table(private_sample_data),
         "project_choices": choices,
         "project_chips": project_chips,
@@ -8128,14 +8142,14 @@ def check_ec3d_available(project_name, sample_name):
 
 
 def gene_suggest(request):
-    """Autocomplete for the gene search boxes: ``GET ?q=`` -> up to 10 genes.
+    """Autocomplete for the gene search boxes: ``GET ?q=`` -> up to 10 genes, and how many more matched.
 
-    Answered from the gene map held in memory (gene_ids.suggest_genes), so it
+    Answered from the gene map held in memory (gene_ids.gene_suggestions), so it
     costs no database query. Suggestions begin at 3 characters; below that only
     an exact name is offered (AR, ALK). Public: gene names are not private.
     """
     query = request.GET.get('q', '')[:64]
-    return JsonResponse({'query': query, 'suggestions': suggest_genes(query)})
+    return JsonResponse({'query': query, **gene_suggestions(query)})
 
 
 def cancer_type_suggest(request):
@@ -8148,6 +8162,16 @@ def cancer_type_suggest(request):
     query = request.GET.get('q', '')[:64]
     return JsonResponse({'query': query,
                          'suggestions': harmonized_query.suggest_cancer_types(query)})
+
+
+def cancer_type_tree(request):
+    """The Advanced page's browse list: ``GET`` -> every type with public samples, by tissue.
+
+    Fetched when a visitor first opens a tissue, so the page does not carry it.
+    From the vocabulary in memory and the hour-long public count
+    (harmonize.query.cancer_type_tree): nothing private, like cancer_type_suggest.
+    """
+    return JsonResponse(harmonized_query.cancer_type_tree())
 
 
 def gene_resolve(request):

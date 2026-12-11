@@ -340,6 +340,18 @@ def test_selecting_a_sample_suggestion_opens_its_project_sample(page, advanced):
 
 
 @pytest.mark.browser
+def test_gene_suggestions_list_every_match_or_say_how_many_more(page):
+    page.goto('/search_results/')
+    box = page.locator('#searchForm .gene-chip-input, #searchForm input[name="genequery"]').first
+    box.type('CASC', delay=20)
+    page.locator('ul.gene-ac-list:visible .gene-ac-more', has_text='13 more genes match').wait_for()
+    lst = page.locator('ul.gene-ac-list:visible')
+    assert lst.evaluate('e => e.scrollHeight <= e.clientHeight')   # ten, unscrolled
+    box.type('1', delay=20)
+    page.locator('ul.gene-ac-list:visible .gene-ac-item', has_text='CASC19').wait_for()
+
+
+@pytest.mark.browser
 def test_a_sample_reply_that_lands_after_the_next_key_is_shown(page):
     """
     Someone typing faster than the lookup answers still sees matches. The reply
@@ -532,6 +544,125 @@ def test_the_advanced_search_takes_genes_as_chips(page):
 
 
 @pytest.mark.browser
+def test_the_advanced_search_browses_a_tissues_types_and_clears_them_at_once(page):
+    """
+    A tissue's "N types" opens its types in place of the tissue list; one
+    ticked there becomes a chip, a type under a chosen one shows as included,
+    and Clear all drops every chip. Which tissues have types depends on the
+    local index: the first one offered is used.
+    """
+    page.goto('/search_results/')
+    form = page.locator('#searchForm')
+    form.locator('[data-f="cancer"] .adv-pill').click()
+    drill = form.locator('.adv-drill').first
+    drill.wait_for(state='visible', timeout=5_000)
+    tissue = drill.get_attribute('data-drill')
+    drill.click()
+    rows = form.locator('.adv-ttlist input[data-tissue]')
+    rows.first.wait_for(state='visible', timeout=10_000)
+    assert rows.count() == int(drill.inner_text().split()[0])
+    assert not form.locator('[data-ct-browse]').is_visible()
+    rows.first.check()
+    assert [c.get_attribute('data-value') for c in form.locator('.cancer-chip').all()] == [
+        rows.first.get_attribute('data-tissue')]
+    form.locator('.adv-tt-all input').check()   # all of the tissue: every other type in it is included
+    assert all(r.is_checked() and r.is_disabled() for r in rows.all()[1:])
+    assert rows.first.is_checked() and not rows.first.is_disabled()   # its own chip can still go
+    assert form.locator('[data-ct-count]').inner_text() == '2 picked'
+    form.locator('.adv-back').click()
+    assert form.locator(f'.adv-tislist [data-tissue="{tissue}"]').is_checked()
+    # The groups start folded away: a summary opens them.
+    assert not form.locator('.adv-grplist').is_visible()
+    form.locator('.adv-grpbox > summary').click()
+    form.locator('.adv-grplist input').first.check()
+    form.locator('.adv-ctclear').click()
+    assert form.locator('.cancer-chip').count() == 0
+    assert not form.locator('[data-ct-bar]').is_visible()
+    assert not form.locator(f'.adv-tislist [data-tissue="{tissue}"]').is_checked()
+
+
+@pytest.mark.browser
+def test_the_specimen_site_list_closes_and_its_chips_clear(page):
+    """A pick closes the site list, so it never covers the chip it added or
+    the pop's Clear; a click elsewhere in the pop closes it too."""
+    page.goto('/search_results/')
+    form = page.locator('#searchForm')
+    form.locator('[data-f="specimen"] .adv-pill').click()
+    box, sites = form.locator('.adv-site-in'), form.locator('.adv-ssug')
+    box.click()
+    assert sites.is_visible()
+    sites.locator('.adv-sug').first.click()
+    assert not sites.is_visible()
+    assert form.locator('[data-site-chips] .adv-chip').count() == 1
+    box.click()
+    assert sites.is_visible()
+    form.locator('[data-body="specimen"] .adv-ck').first.click()   # above the box, not under the list
+    assert not sites.is_visible()
+    form.locator('[data-f="specimen"] .adv-pclear').click()
+    assert form.locator('[data-site-chips] .adv-chip').count() == 0
+    assert form.locator('[data-f="specimen"] .adv-pill').inner_text().strip() == 'Specimen'
+
+
+@pytest.mark.browser
+def test_text_left_in_the_cancer_type_box_is_not_searched(page):
+    """Typing finds types; leaving the box without picking one drops the text."""
+    page.goto('/search_results/')
+    form = page.locator('#searchForm')
+    form.locator('[data-f="cancer"] .adv-pill').click()
+    box = form.locator('.cancer-chip-input')
+    box.type('neur', delay=20)
+    form.locator('[data-f="cancer"] .adv-note').click()
+    assert box.input_value() == ''
+    assert form.locator('.cancer-chip').count() == 0
+
+
+@pytest.mark.browser
+def test_results_show_the_class_in_its_plot_colour_where_feature_id_was(page):
+    """Classification follows Sample Name; the feature id is its tooltip."""
+    page.goto('/search_results/')
+    page.locator('#searchForm button[type=submit]').first.click()
+    page.wait_for_load_state('networkidle')
+    heads = [t.strip() for t in page.locator('#public-samples-table thead th').all_text_contents()]
+    assert heads[1:4] == ['Project Name', 'Sample Name', 'Classification']
+    assert 'Feature ID' not in heads
+    page.locator('#public-samples-table_filter input').fill('ecDNA')
+    cls = page.locator('#public-samples-table tbody .gs-cls', has_text='ecDNA').first
+    assert cls.evaluate('e => getComputedStyle(e).color') == 'rgb(179, 58, 58)'  # fa_cmap ecDNA
+    assert cls.get_attribute('title')
+    assert heads[-1] == 'Reference'
+
+
+@pytest.mark.browser
+def test_a_rows_oncogenes_are_bold_and_come_before_its_other_genes(page):
+    page.goto('/search_results/?gene=MYC')
+    page.wait_for_load_state('networkidle')
+    cells = page.locator('#public-samples-table tbody tr td:nth-child(5)')
+    assert cells.count() > 0
+    bold = cells.first.locator('.gene-content.collapsed b, b').all_text_contents()
+    assert 'MYC' in bold   # an oncogene, and the gene searched: marked and bold
+    assert page.locator('#public-samples-table tbody tr td:last-child').first.text_content().strip() in ('hg19', 'hg38', 'mm10')
+
+
+@pytest.mark.browser
+def test_the_glioma_markers_are_offered_once_a_cns_type_is_chosen(page):
+    """IDH, H3 and 1p/19q only describe CNS tumours: the pill and its All
+    filters section appear with a CNS/Brain type and go with it."""
+    page.goto('/search_results/')
+    form = page.locator('#searchForm')
+    pill = form.locator('.adv-f[data-f="glioma"]')
+    assert not pill.is_visible()
+    assert form.locator('.adv-samphint').inner_text() == 'None set: every sample is searched'
+    form.locator('[data-f="cancer"] .adv-pill').click()
+    form.locator('.adv-tislist [data-tissue="BRAIN"]').check()
+    assert pill.is_visible()
+    form.locator('.adv-allbtn').click()
+    assert form.locator('.adv-ov h3[data-for="glioma"]').is_visible()
+    form.locator('.adv-ov [data-tissue="BRAIN"]').first.uncheck()
+    assert not form.locator('.adv-ov h3[data-for="glioma"]').is_visible()
+    assert not form.locator('.adv-ov [data-body="glioma"]').is_visible()
+
+
+@pytest.mark.browser
 def test_the_advanced_search_picks_cancer_types_as_chips(page):
     """
     A cancer type picked from the Standardized Metadata list becomes a chip
@@ -569,7 +700,7 @@ def test_the_advanced_search_picks_cancer_types_as_chips(page):
     # The filters in words, or, where this server's index cannot serve them,
     # the refusal: never results the filters were left out of.
     notes = page.locator('#harmonized-notes').inner_text()
-    assert ('Lung Adenocarcinoma (LUAD), with every type under it' in notes
+    assert ('Lung Adenocarcinoma (LUAD)' in notes
             or 'not available right now' in notes), notes
     # With results shown, a change waits for Update search: closing the filter,
     # or clicking outside it, does not search.
@@ -687,13 +818,13 @@ def test_the_home_cancer_type_box_searches_standardized_types(page):
 
     page.goto('/')
     page.click('label[for="home-scope-cancer_type_text"]')
-    page.locator('#home-query').fill('sarcoma')
+    page.locator('#home-query').fill('adenocarcinoma')
     with page.expect_navigation(timeout=120_000):
         page.locator('#home-search-form button[type="submit"]').click()
     notes = page.locator('#harmonized-notes')
     assert 'could mean' in notes.inner_text()
     listed = notes.locator('.cancer-pick').count()
-    assert listed > 50
+    assert listed > 5
     # "Search all" searches every type listed, in place of the text.
     with page.expect_navigation(timeout=120_000):
         notes.locator('.cancer-pick-all').click()

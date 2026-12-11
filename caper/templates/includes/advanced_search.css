@@ -36,8 +36,8 @@
 .adv-pill.is-set{background:#eef4fe;border-color:#b7cdf3;color:#12489b}
 .adv-pill.is-set b{font-weight:600}
 .adv-pill.is-open{border-color:#5894f4}
-.adv-allbtn{appearance:none;border:1px solid #cfd6de;border-radius:6px;padding:3px 11px;background:#fff;color:#1f66d0;font-family:inherit;font-size:12.5px;font-weight:600;cursor:pointer;margin-left:4px}
-.adv-allbtn:hover{border-color:#5894f4;color:#12489b}
+.adv-allbtn{appearance:none;border:1px solid #5894f4;border-radius:6px;padding:3px 11px;background:#eef4fd;color:#1f66d0;font-family:inherit;font-size:12.5px;font-weight:600;cursor:pointer;margin-right:4px}
+.adv-allbtn:hover{background:#dde9fb;color:#12489b}
 .adv-clear{font-size:12.5px;margin-left:4px}
 .adv-clear[hidden],.adv-stale[hidden]{display:none}
 .adv-stale{font-size:12.5px;color:#8a5a00;margin-left:auto}
@@ -93,7 +93,36 @@
 .adv-sub span{font-weight:400;color:#8b9096}
 .adv-tislist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
 .adv-tis b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.adv-grp{margin-top:4px;border-top:1px solid #eef0f2;padding-top:6px}
+.adv-tis > span:first-of-type{flex-direction:row;align-items:baseline;gap:5px}
+.adv-tis-types{white-space:nowrap;flex:none}
+.adv-grpbox{margin-top:2px}
+.adv-grpbox > summary{cursor:pointer;list-style:none;margin:10px 0 3px;font-size:12.5px;color:#414042;line-height:1.45}
+.adv-grpbox > summary b{white-space:nowrap;font-weight:600}
+.adv-grpnames{color:#1f66d0;margin-left:4px}
+.adv-grpbox[open] .adv-grpnames{display:none}
+.adv-grpbox > summary::-webkit-details-marker{display:none}
+.adv-grpbox > summary::before{content:'\25B8';display:inline-block;width:10px;flex:none;color:#414042;transition:transform .1s}
+.adv-grpbox[open] > summary::before{transform:rotate(90deg)}
+.adv-grpbox > summary:hover{color:#1f66d0}
+.adv-grplist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+/* a tissue's "55 types >" opens its types in place of the list */
+.adv-drill{border:0;background:none;padding:0 2px;font:inherit;font-size:11.5px;color:#1f66d0;white-space:nowrap;flex:none;cursor:pointer}
+.adv-drill:hover,.adv-drill:focus-visible{text-decoration:underline}
+.adv-drillhead{display:flex;align-items:baseline;gap:10px;margin:10px 0 4px;font-size:13px}
+.adv-back{border:0;background:none;padding:0;font:inherit;font-size:12.5px;color:#1f66d0;cursor:pointer;white-space:nowrap}
+.adv-back:hover{text-decoration:underline}
+.adv-drillhead span{color:#6a6d73}
+.adv-ttlist{max-height:330px;overflow:auto;border-top:1px solid #eef0f2;padding-top:3px}
+.adv-tt b{white-space:normal}
+.adv-tt > span:first-of-type{flex-direction:row;align-items:baseline;gap:5px;flex-wrap:wrap}
+.adv-tt .adv-code{font-size:11px;color:#8b9096}
+.adv-tt.is-inc b{color:#6a6d73}
+.adv-tt-all{border-bottom:1px solid #eef0f2;margin-bottom:2px}
+.adv-drillmsg{font-size:12.5px;color:#8b9096;padding:8px 4px}
+/* how many types are picked, and one click to drop them all */
+.adv-ct-bar{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;color:#6a6d73;margin-top:5px}
+.adv-ct-bar[hidden]{display:none}
+.adv-ctclear{font-weight:600}
 /* results and the empty state */
 .adv-empty{border:1px dashed #cfd6de;border-radius:8px;padding:26px;text-align:center;color:#8b9096;font-size:14px}
 .adv-empty p{margin:0}
@@ -102,7 +131,7 @@
 .adv-ov[hidden]{display:none}
 .adv-dlg{width:min(1060px,100%);max-height:88vh;display:flex;flex-direction:column;background:#fff;border-radius:10px;box-shadow:0 18px 50px rgba(20,30,50,.3)}
 .adv-x{border:0;background:transparent;font-size:24px;line-height:1;color:#6a6d73;cursor:pointer}
-.adv-dlg-b{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:0;overflow:auto}
+.adv-dlg-b{display:grid;grid-template-columns:1.6fr 1fr 1fr;gap:0;overflow:auto}
 .adv-col{padding:6px 16px 14px;border-left:1px solid #eef0f2;min-width:0}
 .adv-col:first-child{border-left:0}
 .adv-col h3{font-size:13.5px;font-weight:600;color:#414042;margin:10px 0 6px}
@@ -149,7 +178,7 @@
 .adv-tg:hover input:checked + span::before{content:"\00d7"}
 .adv-tg:hover span{border-color:#8b9096}
 .adv-tg input:checked + span{border-color:#9dbcf0}
-.adv-amphint{font-size:11.5px;color:#8b9096;margin-left:6px}
+.adv-amphint,.adv-samphint{font-size:11.5px;color:#8b9096;margin-left:6px}
 /* All filters: no title bar; the tissue list shows every tissue */
 .adv-dlg{position:relative}
 .adv-x{position:absolute;top:6px;right:10px;z-index:2;width:30px;height:30px;border-radius:6px}
@@ -197,3 +226,4 @@
 .adv-tabbar .selected-count{margin-left:8px;font-weight:600;font-size:13px;color:#495057}
 /* A search the page made by itself is under way: the old results stay, dimmed. */
 .adv-updating .results-container{opacity:.45;pointer-events:none;transition:opacity .15s}
+.adv-f[hidden],.adv-col h3[hidden],.adv-body[hidden]{display:none!important}
