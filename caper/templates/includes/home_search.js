@@ -21,28 +21,39 @@
     // Cancer type scope lists OncoTree types and groups with their samples ----
     var plain = SearchAutocomplete.attach(input);
     var picked = '';   // the text a pick wrote; typing anything else drops the pick
+    var picks = [];    // the types that pick stands for: one, or every match
 
     function samples(count) {
         if (count === null || count === undefined) { return ''; }
         return count ? count.toLocaleString('en-US') + (count === 1 ? ' sample' : ' samples') : 'no samples';
     }
-    function setPick(param, value, name) {
-        pick.name = param;
-        pick.value = value;
+    // The hidden input keeps the pick across the back button.
+    function setPick(entries, name) {
+        picks = entries.map(function (e) { return {param: e.param, value: e.value}; });
+        pick.value = JSON.stringify(picks);
         pick.disabled = false;
         input.value = picked = name;
         update();
     }
     function dropPick() {
         pick.disabled = true;
-        pick.removeAttribute('name');
         pick.value = '';
+        picks = [];
         picked = '';
     }
     var types = SearchAutocomplete.attach(input, {
         suggestUrl: "{% url 'cancer_type_suggest' %}",
         when: function () { return scope() === CANCER; },
+        // An entry for all of them heads a list of more than one, as in the
+        // Advanced search's picker: the list never hides a match.
+        prepare: function (found) {
+            return found.length > 1 ? [{all: true, entries: found}].concat(found) : found;
+        },
         label: function (s) {
+            if (s.all) {
+                return '<span class="gene-ac-symbol">All ' + s.entries.length + ' matching types</span>'
+                    + '<div class="gene-ac-meta">List the samples of every type below</div>';
+            }
             var count = samples(s.count);
             var matched = s.matched ? ' &middot; matched &ldquo;' + esc(s.matched) + '&rdquo;' : '';
             return (count ? '<span class="gene-ac-count">' + count + '</span>' : '')
@@ -50,7 +61,14 @@
                 + '<span class="gene-ac-full">' + esc(s.value) + '</span>'
                 + '<div class="gene-ac-meta">' + esc(s.detail) + matched + '</div>';
         },
-        onChoose: function (entry) { setPick(entry.param, entry.value, entry.name); input.focus(); }
+        onChoose: function (entry) {
+            if (entry.all) {
+                setPick(entry.entries, input.value.trim() + ' (all ' + entry.entries.length + ' types)');
+            } else {
+                setPick([entry], entry.name);
+            }
+            input.focus();
+        }
     });
     // The Cohort scope lists matching projects (cohort_suggest.js); a pick opens them.
     var cohortList = CohortSuggest.attach(input, function () { return scope() === PROJECTS; });
@@ -179,8 +197,8 @@
         var params = new URLSearchParams();
         var text = input.value.trim();
         var s = scope();
-        if (s === CANCER && !pick.disabled && pick.value) {
-            params.append(pick.name, pick.value);
+        if (s === CANCER && !pick.disabled && picks.length) {
+            picks.forEach(function (p) { params.append(p.param, p.value); });
         } else if (text) {
             params.append(s, text);
         }
@@ -204,7 +222,10 @@
     // The back button restores the radios and boxes the markup did not set.
     function restore() {
         $$('.home-f').forEach(pillText);
-        if (!(scope() === CANCER && !pick.disabled && picked && input.value === picked)) { dropPick(); }
+        if (scope() === CANCER && !pick.disabled && pick.value && input.value) {
+            try { picks = JSON.parse(pick.value); picked = input.value; } catch (e) { picks = []; }
+        }
+        if (!(scope() === CANCER && !pick.disabled && picked && input.value === picked && picks.length)) { dropPick(); }
         applyScope(false);
         sizeAdvanced();
     }
@@ -227,7 +248,7 @@
                 overlay.hidden = true;
                 var tab = document.getElementById('home-scope-' + CANCER);
                 if (!tab.checked) { tab.checked = true; applyScope(true); }
-                setPick(barButton.dataset.param, barButton.dataset.value, barButton.dataset.name);
+                setPick([{param: barButton.dataset.param, value: barButton.dataset.value}], barButton.dataset.name);
                 form.scrollIntoView({block: 'center'});
                 input.focus();
             });

@@ -714,6 +714,40 @@ def _home_link(page, submit):
 
 
 @pytest.mark.browser
+def test_the_home_cancer_type_list_offers_every_match_at_once(page):
+    """
+    The home box's cancer-type list, like the Advanced picker's, is headed by
+    an entry for all the matches: picking it lists the samples of every type,
+    and typing again drops it. A single pick still sends just that type.
+    """
+    page.goto('/')
+    page.click('label[for="home-scope-cancer_type_text"]')
+    box = page.locator('#home-query')
+    box.type('sarcoma', delay=20)
+    listed = page.locator('.gene-ac-list:not([hidden]) .gene-ac-item:not(.gene-ac-all)')
+    listed.first.wait_for(timeout=10_000)
+    count = listed.count()
+    assert count > 50
+    every = page.locator('.gene-ac-list:not([hidden]) .gene-ac-all')
+    assert every.inner_text().startswith(f'All {count} matching types')
+    every.dispatch_event('mousedown')
+    assert box.input_value() == f'sarcoma (all {count} types)'
+    sent = _home_link(page, lambda: page.click('#home-go'))
+    assert 'cancer_type_text' not in sent
+    assert len(sent.get('oncotree', []) + sent.get('grouping', [])) == count
+
+    page.goto('/')
+    page.click('label[for="home-scope-cancer_type_text"]')
+    box = page.locator('#home-query')
+    box.type('osteosarcoma', delay=20)
+    one = page.locator('.gene-ac-list:not([hidden]) .gene-ac-item:not(.gene-ac-all)').first
+    one.wait_for(timeout=10_000)
+    one.dispatch_event('mousedown')
+    sent = _home_link(page, lambda: page.click('#home-go'))
+    assert len(sent.get('oncotree', []) + sent.get('grouping', [])) == 1, sent
+
+
+@pytest.mark.browser
 def test_the_home_box_searches_by_link_with_only_what_is_set(page):
     """
     The home box goes to a link, like the Advanced page: the box's text under
