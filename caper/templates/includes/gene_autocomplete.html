@@ -1,15 +1,18 @@
 {% comment %}
 Gene and sample autocomplete for a search box, and the gene chips of the Advanced search
-form. header.html includes this once on every page and sets up each search
-form's gene box (the header's Advanced modal, and the results page's own copy
-of that form); other boxes call
-SearchAutocomplete.attach(input). Sample choices open the sample page in the named project;
-one that is not public says so, and when more names matched than are listed, a last
-entry gives the number and runs the search.
+form. header.html includes this once on every page and sets up the Advanced
+search form (includes/advanced_search.html, form#searchForm) where a page has
+it; other boxes call SearchAutocomplete.attach(input). Sample choices open the
+sample page in the named project, except in the Advanced search's sample box
+(data-fill-on-choose), which is a filter and takes the name; one that is not
+public says so, and when more names matched than are listed, a last entry gives
+the number and runs the search.
 
 It completes the term being typed -- the text after the last & or | -- from
 /api/gene-suggest/, which starts suggesting at 3 characters and before that
-offers only an exact name (AR, ALK). Each entry shows the gene's NCBI symbol,
+offers only an exact name (AR, ALK). It lists up to 10 genes, best match
+first, unscrolled; past that, a last line says how many more matched and to
+type on. Each entry shows the gene's NCBI symbol,
 full name and Gene ID, and the name the text matched when that is not the
 symbol (an alias, a former symbol, AmpliconSuite's own name for it, with the
 builds it is used in). In a plain box, choosing one writes the symbol into the
@@ -34,6 +37,7 @@ of them at once, can be added; CancerTypeChips below sets it up.
     .gene-ac-withdrawn { color: #8a4b00; }
     .gene-ac-visibility { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 3px;
         background: #f0f1f3; color: #4a4d52; font-size: 11px; font-weight: 600; white-space: nowrap; }
+    .gene-ac-empty { padding: 6px 12px; color: #4a4f55; font-size: 13px; }
     .gene-ac-more { position: sticky; bottom: -4px; background: #fff; border-top: 1px solid #e1e7ee;
         color: #2b5c94; font-size: 13px; }
     .gene-ac-item { scroll-margin-bottom: 34px; }   /* keep a highlighted entry clear of the last one */
@@ -42,7 +46,15 @@ of them at once, can be added; CancerTypeChips below sets it up.
     .gene-ac-item { scroll-margin-top: 34px; }
     .gene-ac-tick { display: inline-block; width: 1.2em; color: #2b5c94; font-weight: 700; }
     .gene-ac-count { float: right; margin-left: 12px; color: #666; font-size: 12px; }
+    /* Cohort candidates (cohort_suggest.js): a description can be long, so it wraps. */
+    .cohort-ac { display: block; max-width: min(640px, calc(100vw - 40px)); white-space: normal; }
+    .cohort-ac-name { display: block; font-weight: 600; }
+    .cohort-ac-meta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+        color: #4a4f55; font-size: 12.5px; margin-top: 1px; }
+    .cohort-ac-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 9px; font-size: 11px;
+        font-weight: normal; background: #bbbbbb; color: #fff; }
     .cancer-chips { max-height: 9em; overflow-y: auto; }
+    .gene-ac-list.gene-ac-genes { max-height: none; overflow-y: visible; }
     .gene-chips, .cancer-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; height: auto; min-height: 38px; cursor: text; }
     .gene-chip, .cancer-chip { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px 1px 8px; border-radius: 12px;
         background: #e8f0fb; border: 1px solid #b8cbe4; font-size: 0.9em; font-weight: 600; }
@@ -83,7 +95,13 @@ const SearchAutocomplete = (function () {
     function attach(input, options) {
         const list = document.createElement('ul');
         list.className = 'gene-ac-list';
-        list.id = (input.id || 'gene') + '-suggestions';
+        // One box may carry several lists (the home box: genes and samples,
+        // cancer types, cohorts), each with an id of its own; the box names
+        // the open one in aria-controls.
+        const base = (input.id || 'gene') + '-suggestions';
+        let id = base;
+        for (let n = 2; document.getElementById(id); n++) { id = base + '-' + n; }
+        list.id = id;
         list.setAttribute('role', 'listbox');
         list.hidden = true;
         document.body.appendChild(list);
@@ -146,6 +164,13 @@ const SearchAutocomplete = (function () {
                 return;
             }
             if (!entry) { return; }
+            if (input.name === 'metadata_sample_name' && 'fillOnChoose' in input.dataset) {
+                // The Advanced search's sample box is a filter: a pick is that name, exactly.
+                close();
+                input.value = '"' + entry.sample_name + '"';
+                input.dispatchEvent(new Event('input', {bubbles: true}));
+                return;
+            }
             if (input.name === 'metadata_sample_name') {
                 close();
                 window.location.assign(entry.url);
@@ -177,26 +202,61 @@ const SearchAutocomplete = (function () {
             list.appendChild(li);
         }
 
+        // The list of genes, not of samples or (options.suggestUrl) cancer types.
+        function geneList() {
+            return input.name !== 'metadata_sample_name' && !(options && options.suggestUrl);
+        }
+
         // *extra* is how many more names matched the text in the box, when known.
         function render(suggestions, extra) {
             items = suggestions;
             // The search reads & | " as operators, so it would not list the same names.
-            more = extra > 0 && input.form && !/[&|"]/.test(input.value) ? extra : 0;
+            more = extra > 0 && (geneList() || (input.form && !/[&|"]/.test(input.value))) ? extra : 0;
+            // Ten genes at most, so a gene list opens at full height, unscrolled.
+            list.classList.toggle('gene-ac-genes', geneList());
             list.innerHTML = '';
-            if (!suggestions.length) { close(); return; }
+            if (!suggestions.length) {
+                // options.empty: a list that says when nothing matched, rather than not opening.
+                if (options && options.empty && input.value.trim()) { showEmpty(options.empty(input.value.trim())); } else { close(); }
+                return;
+            }
             suggestions.forEach(function (s, i) {
                 const label = options && options.label ? options.label(s)
                     : (input.name === 'metadata_sample_name' ? sampleLabel(s) : geneLabel(s));
                 addEntry(label, s.all ? 'gene-ac-item gene-ac-all' : 'gene-ac-item', i);
             });
-            if (more) {
+            if (more && geneList()) {
+                // Gene search has no wildcards, so searching the text would not
+                // list them: the way to the rest is more of the name.
+                const li = document.createElement('li');
+                li.className = 'gene-ac-empty gene-ac-more';
+                li.setAttribute('role', 'presentation');
+                li.textContent = more.toLocaleString('en-US') + ' more gene' + (more === 1 ? '' : 's')
+                    + ' match. Type more of the name to narrow the list.';
+                list.appendChild(li);
+                more = 0;
+            } else if (more) {
                 addEntry(more.toLocaleString('en-US') + ' more. Search for the full list',
                     'gene-ac-item gene-ac-more', items.length);
             }
             place();
             list.hidden = false;
+            input.setAttribute('aria-controls', list.id);
             input.setAttribute('aria-expanded', 'true');
             highlight(-1);
+        }
+
+        // One line, not an option: the arrow keys and Enter act as if no list were open.
+        function showEmpty(html) {
+            const li = document.createElement('li');
+            li.className = 'gene-ac-empty';
+            li.setAttribute('role', 'presentation');
+            li.innerHTML = html;
+            list.appendChild(li);
+            place();
+            list.hidden = false;
+            input.setAttribute('aria-controls', list.id);
+            input.setAttribute('aria-expanded', 'false');
         }
 
         function stillMatching(suggestions, key) {
@@ -240,7 +300,9 @@ const SearchAutocomplete = (function () {
                 + '<div class="gene-ac-meta">NCBI Gene ' + escapeHtml(s.gene_id) + matched + only + withdrawn + '</div>';
         }
 
-        input.addEventListener('input', function (event) {
+        function suggest(event) {
+            // A box with two lists (the home box: genes, or cancer types) asks each whether it is on.
+            if (options && options.when && !options.when()) { close(); return; }
             const custom = options && options.suggestUrl;
             const sample = !custom && input.name === 'metadata_sample_name';
             const term = sample || custom ? input.value.trim() : currentTerm(input.value).term;
@@ -271,10 +333,17 @@ const SearchAutocomplete = (function () {
                     })
                     .catch(function () { if (mine === session && number === requested) { close(); } });
             }, 120);
+        }
+
+        input.addEventListener('input', suggest);
+        // Text left in the box when it lost focus, or when the home box's scope
+        // changed, is suggested for again as the box gets focus back.
+        input.addEventListener('focus', function () {
+            if (list.hidden && input.value.trim()) { suggest({isComposing: false}); }
         });
 
         input.addEventListener('keydown', function (event) {
-            if (list.hidden) {
+            if (list.hidden || (!items.length && !more)) {
                 if (event.key === 'Escape') { close(); }
                 return;
             }
@@ -331,7 +400,9 @@ const CancerTypeChips = (function () {
             return chips().find(function (c) { return c.dataset.param === entry.param && c.dataset.value === entry.value; });
         }
 
-        function refresh() { input.placeholder = chips().length ? 'Add a type' : 'e.g. lung, LUAD, sarcoma'; }
+        // The page words the empty box (it can say how many types there are).
+        const emptyPlaceholder = input.dataset.emptyPlaceholder || 'e.g. lung, LUAD, sarcoma';
+        function refresh() { input.placeholder = chips().length ? 'Add a type' : emptyPlaceholder; }
 
         function add(entry) {
             if (chipOf(entry)) { return; }
@@ -398,7 +469,7 @@ const CancerTypeChips = (function () {
         }
 
         input.addEventListener('input', function () { picked = false; });
-        input.addEventListener('blur', dropTyped);
+        input.addEventListener('blur', function () { input.value = ''; picked = false; });
         form.addEventListener('submit', dropTyped);
         input.addEventListener('keydown', function (event) {
             if (event.key === 'Backspace' && !input.value && chips().length) {

@@ -46,7 +46,8 @@
       "C3058": {"code": "ADIFG", "legacy_label": "GBM", "_why": "NCIt 'Glioblastoma' is the pre-2021 diagnosis, IDH status not stated. OncoTree attaches it to GB (IDH-wildtype) and, from oncotree_2026_11_20, to GIDH (IDH-mutant glioma) as well."},
       "C45662": {"code": "PLMESO", "_why": "Pleural epithelioid mesothelioma: under NCIt C9351 (Pleural Mesothelial Neoplasm), OncoTree's PLMESO, by way of C222813. Cellosaurus gives it for DepMap's pleural mesothelioma lines."},
       "C45663": {"code": "PLMESO", "_why": "Pleural sarcomatoid mesothelioma: under NCIt C9351, as C45662."},
-      "C45665": {"code": "PLMESO", "_why": "Pleural biphasic mesothelioma: under NCIt C9351, as C45662."}
+      "C45665": {"code": "PLMESO", "_why": "Pleural biphasic mesothelioma: under NCIt C9351, as C45662."},
+      "C8715": {"code": "MRT", "_why": "Rhabdoid tumor of the kidney: OncoTree's MRT (Rhabdoid Cancer, under KIDNEY), which carries the parent NCIt code C3808. Cellosaurus gives it for DepMap's renal rhabdoid lines."}
     },
     "label": {
       "Glioblastoma": {"code": "ADIFG", "legacy_label": "GBM"},
@@ -135,7 +136,25 @@
      "subtrees": ["DCIS", "LCIS", "AIS", "LAIS", "CAIS", "CEAIS", "ISFN", "ISMCL", "MGUS", "MCBCL",
                   "IPMN", "TAC", "AR:TVA", "AR:VA", "AR:SSL", "AR:BE", "AR:ENCH", "AR:OSCH",
                   "AR:STIC", "AR:CIN", "AR:OLK", "AR:OED", "AR:PANIN", "AR:SMM"],
-     "legacy_labels": []}
+     "legacy_labels": []},
+    {"name": "SARCOMA", "label": "Sarcoma (any site)",
+     "_why": "OncoTree has no sarcoma node: bone and soft tissue share none below the root, and uterine, breast, kidney, liver, cervical, skin and nerve-sheath sarcomas sit under their organs. This is OncoTree's own sarcoma main types (Soft Tissue Sarcoma, Bone Cancer, Uterine Sarcoma, Breast Sarcoma and the one-node sarcomas) without the benign tumours filed under them (aggressive angiomyxoma, hemangioma, myxoma, myofibroma, myopericytoma, tenosynovial giant cell tumour, chondroblastoma, leiomyoma, uterine STUMP, fibroadenoma, benign, borderline and unspecified phyllodes tumour), plus GIST, angiomatoid fibrous histiocytoma, infantile fibrosarcoma, malignant glomus tumour, MPNST, dermatofibrosarcoma protuberans, cervical leiomyo- and rhabdomyosarcoma, liver angiosarcoma, and the CNS's mesenchymal chondrosarcoma and solitary fibrous tumour. Not in it: carcinosarcomas and sarcomatoid carcinomas (epithelial), gliosarcoma (a glioblastoma), and histiocytic, Langerhans cell, mast cell, myeloid and the dendritic cell sarcomas (haematolymphoid in WHO-HEM5, though OncoTree files the dendritic ones as soft tissue sarcoma). Uterine sarcoma and smooth muscle tumour with no subtype stated are left out, as their subtrees hold leiomyoma.",
+     "subtrees": ["ALT", "ANGS", "ASPS", "CCS", "DES", "DSRCT", "EHAE", "EPIS", "ESST", "FIBS", "GS",
+                  "IMT", "INTS", "LGFMS", "LIPO", "LMS", "MFH", "MFS", "PECOMA", "PMHE", "RAS", "RCSNOS",
+                  "RMS", "SARCNOS", "SFT", "STMYEC", "SYNS", "AFH",
+                  "GIST", "IFS", "MGST",
+                  "OS", "ES", "CHS", "CHDM", "ADMA", "GCTB",
+                  "ESS", "UUS", "UAS", "OUSARC", "UPECOMA", "ULMS", "UELMS", "UMLMS",
+                  "PBS", "MPT",
+                  "CCSK", "UESL", "LIAS", "CELI", "CERMS", "DFSP", "MPNST", "MCHSCNS", "SFTCNS"],
+     "legacy_labels": []},
+    {"name": "NEUROENDOCRINE", "label": "Neuroendocrine neoplasm (any site)", "_why": "Neuroendocrine tumours and carcinomas, small cell carcinoma included (WHO: a high-grade neuroendocrine carcinoma), wherever OncoTree files them: lung (carcinoid, large cell NEC, SCLC), GI tract, pancreas, cervix, ovary, uterus, prostate, kidney, thymus, head and neck, skin (Merkel cell) and unknown primary. Medullary thyroid carcinoma and pheochromocytoma/paraganglioma are left to their tissues.", "subtrees": ["LNET", "CSCLC", "GINET", "GINETES", "STSC", "PANET", "PANEC", "CENE", "SCCE", "HGONEC", "SCCO", "UNEC", "PRNE", "PRSCC", "RNET", "RSCC", "TNET", "HNNE", "MCC", "NECNOS", "NETNOS", "SCUP"], "legacy_labels": []},
+    {"name": "LEUKEMIA", "label": "Leukemia (myeloid and lymphoid)", "_why": "OncoTree splits leukemia between its Myeloid and Lymphoid tissues. Every node named a leukemia: AML, mixed and ambiguous lineage, B- and T-lymphoblastic leukemia/lymphoma, CML, CMML, JMML, atypical CML, chronic neutrophilic and eosinophilic, mast cell leukemia, CLL/SLL, hairy cell, B- and T-prolymphocytic, T-LGL, aggressive NK-cell and adult T-cell leukemia/lymphoma. MDS and the other MPNs are not leukemias and stay out.", "subtrees": ["AML", "ALAL", "BLL", "TLL", "CML", "CMML", "JMML", "ACML", "CNL", "CELNOS", "SMMCL", "CLLSLL", "HCL", "BPLL", "TPLL", "TLGL", "ANKL", "ATLL"], "legacy_labels": []},
+    {"name": "MELANOMA", "label": "Melanoma (any site)", "_why": "Cutaneous melanoma (Skin), ocular melanoma (Eye: uveal and conjunctival), and the mucosal melanomas OncoTree files under their organs: head and neck, esophagus, anorectum, urethra, vulva/vagina, and primary CNS melanoma.", "subtrees": ["MEL", "OM", "HNMUCM", "ESMM", "ARMM", "URMM", "VMM", "PCNSM"], "legacy_labels": []},
+    {"name": "SQUAMOUS", "label": "Squamous cell carcinoma (any site)", "_why": "Squamous cell carcinoma wherever OncoTree files it: head and neck (all subsites), lung, esophagus, cervix, skin, anus, bladder, urethra, penis, vulva/vagina, prostate, lacrimal gland, breast (metaplastic squamous) and unknown primary. Adenosquamous carcinomas are mixed and left to their organs.", "subtrees": ["HNSC", "LUSC", "ESCC", "CESC", "CSCC", "ANSC", "BLSC", "USCC", "PSCC", "VSC", "PRSC", "SCLG", "MSCC", "SCCNOS"], "legacy_labels": []},
+    {"name": "GLIOMA", "label": "Glioma (diffuse and circumscribed)", "_why": "OncoTree splits gliomas between Diffuse Glioma and Encapsulated Glioma, which also holds glioneuronal tumours. WHO CNS5's diffuse gliomas (adult and paediatric types) and circumscribed astrocytic gliomas: pilocytic and pilomyxoid astrocytoma, (anaplastic) pleomorphic xanthoastrocytoma, astroblastoma, chordoid glioma, and low-grade glioma not otherwise specified. Glioneuronal and neuronal tumours (ganglioglioma, DNT, desmoplastic infantile tumours) and ependymoma, a family of its own in WHO CNS5, are left out.", "subtrees": ["DIFG", "PAST", "PMA", "PXA", "APXA", "LGGNOS", "ASTB", "CHGL"], "legacy_labels": []},
+    {"name": "RHABDOID", "label": "Rhabdoid tumour (any site)", "_why": "SMARCB1/SMARCA4-deficient rhabdoid tumours: atypical teratoid/rhabdoid tumour of the CNS and malignant rhabdoid tumour of the kidney and liver. Rhabdoid meningioma and lung carcinoma with a rhabdoid phenotype are other tumours with rhabdoid cells, and stay out.", "subtrees": ["ATRT", "MRT", "MRTL"], "legacy_labels": []},
+    {"name": "GERM_CELL", "label": "Germ cell tumour (any site)", "_why": "Germ cell tumours of the testis (seminoma and non-seminomatous), ovary, brain, vulva/vagina and extragonadal sites. Gestational choriocarcinoma of the uterus is trophoblastic, not germ cell, and stays out.", "subtrees": ["SEM", "NSGCT", "OGCT", "OCNOS", "BGCT", "VGCT", "EGCT"], "legacy_labels": []}
   ],
 
   "criteria_notes": {
@@ -316,7 +335,16 @@
       "Epithelial Sarcoma": "EPIS",
       "Soft tissue sarcoma": "SOFT_TISSUE",
       "Vagina": "VULVA",
-      "Vulva and vagina cancer": "VULVA"
+      "Vulva and vagina cancer": "VULVA",
+      "Pleomorphic dermal sarcoma": {"code": "MFH", "_why": "HMF tumor_subtype: a superficial undifferentiated pleomorphic sarcoma of the dermis."},
+      "Desmoid type fibromatosis": "DES",
+      "Myoepithelial carcinoma of soft tissue or bone": {"code": "STMYEC", "_why": "HMF tumor_type: the WHO soft-tissue entity myoepithelial carcinoma, OncoTree's Soft Tissue Myoepithelial Carcinoma."},
+      "Uterine stromal sarcoma": "ESS",
+      "Epithelioid inflammatory myofibroblastic sarcoma": "IMT",
+      "Gastroesophageal": "STOMACH",
+      "Small intestine atypical carcinoid": "SBWDNET",
+      "Intraductal papillary-mucinous carcinoma, invasive": {"code": "PAAD", "_why": "HCMI: an invasive carcinoma arising in an IPMN, which OncoTree files as pancreatic adenocarcinoma; IPMN itself is the precursor lesion."},
+      "IPMN, invasive": {"code": "PAAD", "_why": "As Intraductal papillary-mucinous carcinoma, invasive."}
     },
     "tissue": {
       "_why": "\"CUP\" (HMF primary_sublocation) says the primary is unknown. Read as an OncoTree code it would make the tissue Other.",
@@ -417,7 +445,11 @@
       "Progression": "recurrent",
       "Relapse": "recurrent"
     },
-    "sex": {},
+    "sex": {
+      "_why": "The one-letter abbreviations, unambiguous in a sex column. The metadata sheet contract recommends female and male; no production sample's sex was unreadable before this (2026-12-08).",
+      "F": "female",
+      "M": "male"
+    },
     "species": {
       "Homo sapiens": 9606,
       "Human": 9606,

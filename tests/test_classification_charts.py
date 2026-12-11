@@ -87,7 +87,7 @@ def test_project_lists_label_coral_projects():
 
 def test_feature_type_labels_have_compact_explanations():
     template_root = Path(__file__).parents[1] / "caper" / "templates"
-    searchbox = (template_root / "includes" / "searchbox.html").read_text()
+    searchbox = (template_root / "includes" / "advanced_search.html").read_text()
     home = (template_root / "pages" / "index.html").read_text()
     admin = (template_root / "pages" / "admin_stats.html").read_text()
 

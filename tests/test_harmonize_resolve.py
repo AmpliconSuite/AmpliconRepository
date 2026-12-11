@@ -878,11 +878,23 @@ def test_an_identity_silent_on_a_field_leaves_it_missing():
     for field in ('disease_state', 'sex'):
         assert out[field]['absence_reason'] == 'missing', field
         assert out[field]['evidence'] == [], field
-    # A non-cancer line has no cancer type to state: missing too, not unmappable.
+    # A non-cancer line has no cancer type to state: it does not apply, rather than missing or unmappable.
     resolver = _identity_resolver(_identity('HEK293T', line_name='HEK293T', specimen_kind='cell_line',
                                             disease_state='non_malignant'))
     columns = sample_columns({'metadata': {}}, None, 'HEK293T', resolver.rules.sample_identities)
-    assert resolver.resolve(columns)['cancer_type']['absence_reason'] == 'missing'
+    assert resolver.resolve(columns)['cancer_type']['absence_reason'] == 'not_applicable'
+
+
+def test_a_non_malignant_sample_keeps_a_cancer_type_it_names(resolver):
+    # A matched normal carrying its patient's cancer keeps it; one naming nothing has none to name.
+    normal = 'TCGA-AB-1234-11A'   # a TCGA normal: the barcode states non_malignant
+    out = resolver.resolve(sample_columns({'metadata': {'cancer_type': 'Lung Adenocarcinoma'}}, name=normal))
+    assert out['disease_state']['value'] == 'non_malignant'
+    assert code_of(out['cancer_type']) == 'LUAD'
+    out = resolver.resolve(sample_columns({'metadata': {}}, name=normal))
+    assert out['cancer_type']['absence_reason'] == 'not_applicable'
+    # Unstated disease state: the cancer type is missing, as before.
+    assert resolver.resolve({'sex': 'female'})['cancer_type']['absence_reason'] == 'missing'
 
 
 def test_a_lineage_label_gives_way_to_a_stated_mesothelioma(resolver):
@@ -901,3 +913,338 @@ def test_a_cellosaurus_pleural_mesothelioma_is_pleural(resolver):
     out = cancer(resolver, cellosaurus_ncit_id='C45663', cancer_type='Mesothelioma',
                  primary_disease='Lung Cancer', lineage='lung')
     assert code_of(out) == 'PLMESO'
+
+
+# ── standard columns (docs/metadata-sheet-contract.md §2) ───────────────────
+
+@pytest.mark.parametrize('column, written, field, value', [
+    ('specimen_kind', 'tumor_tissue', 'specimen_kind', 'tumor_tissue'),
+    ('specimen_kind', 'Cell line', 'specimen_kind', 'cell_line'),
+    ('specimen_site', 'bone_marrow', 'specimen_site', 'bone_marrow'),
+    ('disease_state', 'Metastatic', 'disease_state', 'metastatic'),
+    ('assay_strategy', 'wes', 'assay_strategy', 'wes'),
+    ('assay_analyte', 'cell_free_dna', 'assay_analyte', 'cell_free_dna'),
+    ('assay_resolution', 'single_cell', 'assay_resolution', 'single_cell'),
+    ('assay_read_type', 'long_read', 'assay_read_type', 'long_read'),
+])
+def test_a_standard_column_spelled_as_a_value_is_read_as_it_stands(resolver, column, written, field, value):
+    record = resolver.resolve({column: written})[field]
+    assert record['value'] == value
+    assert (record['source'], record['confidence'], record['rule']) == ('column', 'high', f'column:{column}')
+
+
+def test_other_wording_in_a_standard_column_goes_through_the_synonyms(resolver):
+    record = resolver.resolve({'specimen_kind': 'Tumor'})['specimen_kind']
+    assert (record['value'], record['source']) == ('tumor_tissue', 'synonym')
+    # An organ in the specimen-site column is a tissue node, as in biopsy_site.
+    assert resolver.resolve({'specimen_site': 'Lung'})['specimen_site']['value'] == 'LUNG'
+
+
+def test_two_values_in_a_standard_column_are_conflicting(resolver):
+    assert resolver.resolve({'disease_state': 'primary | metastatic'})['disease_state']['absence_reason'] == 'conflicting'
+
+
+def test_a_stated_analyte_beats_the_site_value_and_an_unreadable_one_does_not_fall_back(resolver):
+    # Before the contract the column was not read, and the site value hid the statement.
+    assert resolver.resolve({'assay_analyte': 'cell_free_dna'})['assay_analyte']['value'] == 'cell_free_dna'
+    record = resolver.resolve({'assay_analyte': 'plasma'})['assay_analyte']
+    assert (record['value'], record['absence_reason']) == (None, 'unmappable')
+    # A part's own column is no evidence for another part.
+    assert resolver.resolve({'assay_analyte': 'cell_free_dna'})['assay_strategy']['source'] == 'site_default'
+
+
+def test_column_synonyms_for_sex_and_age(resolver):
+    assert resolver.resolve({'biological_sex': 'female'})['sex']['value'] == 'female'
+    assert resolver.resolve({'age_in_years': '48'})['age']['value']['years'] == 48
+    assert resolver.resolve({'age_years': '7'})['pediatric']['value'] is True
+
+
+def test_an_age_in_days_is_converted_and_a_column_in_years_wins(resolver):
+    record = resolver.resolve({'age_in_days': '6500'})['age']
+    assert record['value']['years'] == 17
+    assert record['rule'] == 'column:age_in_days/365.25'
+    # 17,520 days is 47.97 years; the sheet's own years column stands.
+    both = resolver.resolve({'age_in_years': '48', 'age_in_days': '17520'})['age']
+    assert both['value']['years'] == 48 and both['absence_reason'] is None
+
+
+def test_one_letter_sex_abbreviations(resolver):
+    assert resolver.resolve({'sex': 'F'})['sex']['value'] == 'female'
+    assert resolver.resolve({'patient_sex': 'm'})['sex']['value'] == 'male'
+
+
+# ── Labels added 2026-12-10 (#708 tail) ─────────────────────────────────────
+
+@pytest.mark.parametrize('columns, code', [
+    ({'tumor_type': 'Desmoid type fibromatosis'}, 'DES'),
+    ({'tumor_type': 'Myoepithelial carcinoma of soft tissue or bone'}, 'STMYEC'),
+    ({'tumor_type': 'Uterine stromal sarcoma'}, 'ESS'),
+    ({'tumor_type': 'Epithelioid inflammatory myofibroblastic sarcoma'}, 'IMT'),
+    ({'tumor_type': 'Undifferentiated sarcoma', 'tumor_subtype': 'Pleomorphic dermal sarcoma'}, 'MFH'),
+    ({'cancer_type': 'Gastroesophageal'}, 'STOMACH'),
+    ({'cancer_type': 'Small Intestine Atypical Carcinoid'}, 'SBWDNET'),
+    ({'cancer_type': 'IPMN, invasive'}, 'PAAD'),
+    ({'cellosaurus_ncit_id': 'C8715'}, 'MRT'),
+])
+def test_labels_that_name_their_type(resolver, columns, code):
+    assert cancer(resolver, **columns)['value']['code'] == code
+
+
+def test_an_invasive_ipmn_is_not_a_precursor(resolver):
+    """IPMN is the precursor node; a carcinoma invasive from one is pancreatic adenocarcinoma."""
+    assert cancer(resolver, cancer_type='IPMN, non-invasive')['value']['code'] == 'IPMN'
+    assert cancer(resolver, cancer_type='IPMN, invasive')['value']['code'] == 'PAAD'
+
+
+def test_the_nci60_blood_lines_in_turner_are_identified(resolver):
+    from caper.harmonize.normalize import fold
+    expected = {'CCRF-CEM': 'TLL', 'MOLT-4': 'TLL', 'K562': 'CML', 'RPMI-8226': 'PCM', 'SR': 'ALCLALKP'}
+    for name, code in expected.items():
+        row = resolver.rules.identity(fold(name))
+        assert row and row['oncotree_code'] == code and row['specimen_kind'] == 'cell_line', name
+
+
+# ── glioma markers (spec §6.11) ─────────────────────────────────────────────
+
+def markers(resolver, decisions=None, **columns):
+    out = resolver.resolve(columns, decisions)
+    return out, {field: out[field] for field in ('idh_status', 'h3_status', 'codel_1p19q')}
+
+
+@pytest.mark.parametrize('field,column,raw,value', [
+    ('idh_status', 'idh_status', 'mutant', 'mutant'),
+    ('idh_status', 'idh_status', 'Mutated', 'mutant'),
+    ('idh_status', 'idh', 'mut', 'mutant'),
+    ('idh_status', 'idh1', 'R132H', 'mutant'),
+    ('idh_status', 'idh1', 'IDH1 R132C', 'mutant'),
+    ('idh_status', 'idh_mutation', 'R132x', 'mutant'),
+    ('idh_status', 'idh', 'positive', 'mutant'),
+    ('idh_status', 'idh_status', 'IDHmut', 'mutant'),
+    ('idh_status', 'idh_status', 'IDH-mutant', 'mutant'),
+    ('idh_status', 'idh_status', 'wildtype', 'wildtype'),
+    ('idh_status', 'idh_status', 'Wild type', 'wildtype'),
+    ('idh_status', 'idh', 'WT', 'wildtype'),
+    ('idh_status', 'idh', 'negative', 'wildtype'),
+    ('idh_status', 'idh1', 'IDHwt', 'wildtype'),
+    ('idh_status', 'idh_status', 'IDH-wildtype', 'wildtype'),
+    ('codel_1p19q', 'codel_1p19q', 'codel', 'codeleted'),
+    ('codel_1p19q', '1p19q', 'Codeleted', 'codeleted'),
+    ('codel_1p19q', '1p_19q', 'co-deleted', 'codeleted'),
+    ('codel_1p19q', '1p19q_codeletion', 'yes', 'codeleted'),
+    ('codel_1p19q', '1p19q', '1p/19q codeleted', 'codeleted'),
+    ('codel_1p19q', 'codel_1p19q', 'non-codel', 'non_codeleted'),
+    ('codel_1p19q', '1p19q', 'non-codeleted', 'non_codeleted'),
+    ('codel_1p19q', 'codel_1p19q', 'non_codeleted', 'non_codeleted'),
+    ('codel_1p19q', '1p_19q', 'intact', 'non_codeleted'),
+    ('codel_1p19q', '1p19q_codeletion', 'No', 'non_codeleted'),
+    ('h3_status', 'h3', 'K27M', 'k27_altered'),
+    ('h3_status', 'h3k27m', 'H3K27M', 'k27_altered'),
+    ('h3_status', 'h3_status', 'H3 K27-altered', 'k27_altered'),
+    ('h3_status', 'h3f3a', 'K27-altered', 'k27_altered'),
+    ('h3_status', 'h3_status', 'k27_altered', 'k27_altered'),
+    ('h3_status', 'h3', 'G34R', 'g34_mutant'),
+    ('h3_status', 'h3f3a', 'G34V', 'g34_mutant'),
+    ('h3_status', 'h3', 'G34R/V', 'g34_mutant'),
+    ('h3_status', 'h3_status', 'H3 wildtype', 'wildtype'),
+    ('h3_status', 'h3', 'H3-wildtype', 'wildtype'),
+])
+def test_marker_columns_read_their_synonyms(resolver, field, column, raw, value):
+    record = resolver.resolve({column: raw})[field]
+    assert record['value'] == value, (column, raw, record)
+    assert record['evidence'] == [{'column': column, 'raw_value': raw}]
+    # The marker's own column, with the value spelled as the field spells it,
+    # is read as it stands.
+    if column == field and normalize.fold(raw).replace(' ', '_') == value:
+        assert (record['source'], record['rule']) == ('column', f'column:{field}')
+
+
+@pytest.mark.parametrize('field,column,raw', [
+    ('idh_status', 'idh_status', 'pending'),
+    ('idh_status', 'idh', 'not mutated'),
+    ('h3_status', 'h3', 'mutant'),          # K27 or G34: the cell does not say
+    ('codel_1p19q', '1p19q', 'deleted'),
+])
+def test_marker_wording_that_names_no_value_is_unmappable(resolver, field, column, raw):
+    record = resolver.resolve({column: raw, 'cancer_type': 'Diffuse Glioma'})[field]
+    assert (record['value'], record['absence_reason']) == (None, 'unmappable')
+
+
+@pytest.mark.parametrize('text,field,value', [
+    ('Astrocytoma, IDH-mutant, grade 3', 'idh_status', 'mutant'),
+    ('Glioblastoma, IDH wild type', 'idh_status', 'wildtype'),
+    ('Oligodendroglioma, IDH-mutant and 1p/19q-codeleted', 'codel_1p19q', 'codeleted'),
+    ('Astrocytoma, 1p/19q non-codeleted', 'codel_1p19q', 'non_codeleted'),
+    ('Diffuse midline glioma, H3 K27-altered', 'h3_status', 'k27_altered'),
+    ('DIPG, H3 K27M-mutant', 'h3_status', 'k27_altered'),
+    ('Diffuse hemispheric glioma, H3 G34-mutant', 'h3_status', 'g34_mutant'),
+])
+def test_a_diagnosis_states_a_marker_in_words(resolver, text, field, value):
+    record = resolver.resolve({'cancer_type': text})[field]
+    assert record['value'] == value
+    assert record['rule'].startswith(f'marker_text.{field}:')
+
+
+def test_text_that_names_no_marker_says_nothing_about_it(resolver):
+    # "H3K27me3 loss" is a histone mark, not the H3 K27M mutation; a cancer
+    # type alone is no statement of IDH status.
+    _, found = markers(resolver, cancer_type='Diffuse Glioma', cancer_subtype='H3K27me3 loss')
+    assert all(record['absence_reason'] == 'missing' for record in found.values())
+
+
+# GB and ASTR themselves are reached only with IDH status stated (the rule
+# set's ``requires``), so for them the status is the stated one; their
+# implication shows on a decided cancer type, below.
+@pytest.mark.parametrize('code,implied', [
+    ('GSARC', {'idh_status': 'wildtype'}),
+    ('SCGBM', {'idh_status': 'wildtype'}),
+    ('ASTR4', {'idh_status': 'mutant'}),
+    ('GIDH', {'idh_status': 'mutant'}),
+    ('ODG', {'idh_status': 'mutant', 'codel_1p19q': 'codeleted'}),
+    ('ODG2', {'idh_status': 'mutant', 'codel_1p19q': 'codeleted'}),
+    ('DMG', {'h3_status': 'k27_altered'}),
+    ('DHG', {'h3_status': 'g34_mutant'}),
+    ('DPHGG', {'idh_status': 'wildtype', 'h3_status': 'wildtype'}),
+])
+def test_a_cancer_type_implies_the_markers_its_name_states(resolver, code, implied):
+    out, found = markers(resolver, oncotree_code=code)
+    assert out['cancer_type']['value']['code'] == code
+    for field, record in found.items():
+        if field in implied:
+            assert record['value'] == implied[field], (code, field)
+            # At the cancer type's own source and confidence.
+            assert (record['source'], record['confidence']) == ('id_lookup', 'high')
+            assert record['rule'].startswith('cancer_type:') and record['rule'].endswith('@' + RELEASE)
+        else:
+            # A glioma whose name says nothing of a marker leaves it to be stated.
+            assert record['absence_reason'] == 'missing', (code, field)
+
+
+def test_a_decided_cancer_type_implies_its_markers_as_a_decision(resolver):
+    out, found = markers(resolver, {'cancer_type': _decision('GB')}, cancer_type='Glioblastoma')
+    assert out['cancer_type']['value']['code'] == 'GB'
+    assert (found['idh_status']['value'], found['idh_status']['source']) == ('wildtype', 'human')
+    assert found['idh_status']['rule'] == f'cancer_type:GB@{RELEASE}'
+
+
+def test_the_implications_are_what_the_release_names_state():
+    """Every implication is in an OncoTree name, and every name that states a marker implies it.
+
+    Read with the marker parser itself, over every node of the pinned release:
+    a node implies what its own name or an ancestor's states.
+    """
+    from caper.harmonize.resolve import marker_text
+    from caper.harmonize.vocab import MARKER_IMPLICATIONS, MARKERS
+    tree = oncotree()
+    for code in tree.nodes:
+        named, implied = {}, {}
+        for node in tree.path(code):
+            for field in MARKERS:
+                for value, _ in marker_text(field, tree.nodes[node]['name']):
+                    named[field] = value
+            implied.update(MARKER_IMPLICATIONS.get(node, {}))
+        assert named == implied, (code, tree.nodes[code]['name'])
+    assert set(MARKER_IMPLICATIONS) <= set(tree.nodes)
+
+
+def test_the_marker_subtrees_are_the_gliomas():
+    from caper.harmonize.vocab import MARKER_IMPLICATIONS, MARKER_ROOTS
+    tree = oncotree()
+    assert all(tree.path(root)[:-1] == ('BRAIN',) for root in MARKER_ROOTS)
+    # Glioma, NOS and High-Grade Glioma, NOS sit under Diffuse Glioma.
+    assert {'GNOS', 'HGGNOS'} <= {code for code in tree.nodes if 'DIFG' in tree.path(code)}
+    assert all(set(tree.path(code)) & set(MARKER_ROOTS) for code in MARKER_IMPLICATIONS)
+
+
+def test_a_stated_marker_that_disagrees_with_the_cancer_type_is_conflicting(resolver):
+    out, found = markers(resolver, oncotree_code='ODG', idh_status='wildtype')
+    assert out['cancer_type']['value']['code'] == 'ODG'
+    idh = found['idh_status']
+    assert (idh['value'], idh['absence_reason']) == (None, 'conflicting')
+    assert {'column': 'idh_status', 'raw_value': 'wildtype'} in idh['evidence']
+    assert {'column': 'oncotree_code', 'raw_value': 'ODG'} in idh['evidence']
+    assert idh['rule'].startswith('cancer_type:ODG@')
+    # The other marker the name states is unaffected.
+    assert found['codel_1p19q']['value'] == 'codeleted'
+    # Stated and implied agreeing is the stated value, at its own source.
+    _, found = markers(resolver, oncotree_code='ODG', idh_status='mutant')
+    assert (found['idh_status']['value'], found['idh_status']['source']) == ('mutant', 'column')
+
+
+def test_markers_outside_the_gliomas_do_not_apply(resolver):
+    for columns in ({'cancer_type': 'Lung Adenocarcinoma'}, {'cancer_type': 'Medulloblastoma'}, {}):
+        _, found = markers(resolver, **columns)
+        assert all(r['absence_reason'] == 'not_applicable' for r in found.values()), columns
+    for code in ('DIFG', 'GNOS', 'ADIFG', 'PAST'):
+        _, found = markers(resolver, oncotree_code=code)
+        assert all(r['absence_reason'] == 'missing' for r in found.values()), code
+    # A brain tumour of no stated type may be a glioma: its gap is a gap.
+    _, found = markers(resolver, cancer_type='Glioma')
+    assert all(r['absence_reason'] == 'missing' for r in found.values())
+    # Applicability decides missing against not_applicable, nothing else:
+    # wording that names no value is unmappable for any cancer.
+    _, found = markers(resolver, cancer_type='Lung Adenocarcinoma', idh_status='pending')
+    assert found['idh_status']['absence_reason'] == 'unmappable'
+
+
+def test_a_stated_marker_is_kept_outside_the_gliomas(resolver):
+    out, found = markers(resolver, cancer_type='Acute Myeloid Leukemia', idh_status='R132H')
+    assert out['cancer_type']['value']['code'] == 'AML'
+    assert found['idh_status']['value'] == 'mutant'
+    assert found['h3_status']['absence_reason'] == 'not_applicable'
+    _, found = markers(resolver, cancer_type='Intrahepatic Cholangiocarcinoma', idh1='IDH1 R132C')
+    assert found['idh_status']['value'] == 'mutant'
+
+
+def test_the_cancer_type_reads_idh_through_the_markers_parser(resolver, monkeypatch):
+    """One parser: whatever the idh_status field reads, GB, ASTR and the GBM upgrade read too."""
+    from caper.harmonize import resolve as resolve_module
+
+    # A legacy GBM whose sheet states IDH-mutant is ASTR, keeping its label.
+    out, found = markers(resolver, cancer_type='Glioblastoma', idh_status='mutant')
+    assert out['cancer_type']['value']['code'] == 'ASTR'
+    assert out['cancer_type']['value']['legacy_label'] == 'GBM'
+    assert found['idh_status']['value'] == 'mutant'
+    # The new column names move it too, and enter the cancer type's group key.
+    out, _ = markers(resolver, diagnosis_tcga_code='GBM', idh1='R132H')
+    assert out['cancer_type']['value']['code'] == 'ASTR'
+    key = extract(sample_columns({'metadata': {'cancer_type': 'GBM', 'idh1': 'R132H'}}))['cancer_type'].key
+    assert ('idh1', 'r132h') in key
+    # Every spelling: the cancer type and the field agree on what the sample states.
+    for raw in ('wildtype', 'WT', 'IDHwt', 'mutant', 'R132G', 'IDHmut', 'positive', 'pending',
+                'mutant | wildtype'):
+        out, found = markers(resolver, cancer_type='Glioblastoma', idh=raw)
+        expected = {'wildtype': 'GB', 'mutant': 'ASTR', None: 'ADIFG'}[found['idh_status']['value']]
+        assert out['cancer_type']['value']['code'] == expected, raw
+    # Stated in a column and in text, disagreeing: neither, and GBM stays on its parent.
+    out, found = markers(resolver, cancer_type='Glioblastoma, IDH-wildtype', idh_status='mutant')
+    assert found['idh_status']['absence_reason'] == 'conflicting'
+    assert out['cancer_type']['value']['code'] == 'ADIFG'
+    # The cancer type has no IDH reading of its own: extend the parser, and it follows.
+    monkeypatch.setitem(resolve_module.MARKER_SYNONYMS['idh_status'], 'pending', 'mutant')
+    out, found = markers(resolver, cancer_type='Glioblastoma', idh='pending')
+    assert (out['cancer_type']['value']['code'], found['idh_status']['value']) == ('ASTR', 'mutant')
+
+
+def test_a_decision_sets_each_marker(resolver):
+    # IDH: the cancer type reads the decided status as it reads a stated one.
+    out, found = markers(resolver, {'idh_status': _decision('mutant')}, cancer_type='Glioblastoma')
+    assert (found['idh_status']['value'], found['idh_status']['source']) == ('mutant', 'human')
+    assert out['cancer_type']['value']['code'] == 'ASTR'
+    assert out['cancer_type']['value']['legacy_label'] == 'GBM'
+    out, found = markers(resolver, {'idh_status': _decision('wildtype')},
+                         cancer_type='Glioblastoma', idh_status='mutant')
+    assert found['idh_status']['value'] == 'wildtype' and out['cancer_type']['value']['code'] == 'GB'
+    # H3 and 1p/19q.
+    _, found = markers(resolver, {'h3_status': _decision('k27_altered')}, oncotree_code='DIFG')
+    assert (found['h3_status']['value'], found['h3_status']['rule']) == ('k27_altered', 'decision:publication')
+    _, found = markers(resolver, {'codel_1p19q': _decision('non_codeleted')}, oncotree_code='ODG')
+    assert (found['codel_1p19q']['value'], found['codel_1p19q']['source']) == ('non_codeleted', 'human')
+    # A value the marker does not take does not apply, and says so.
+    _, found = markers(resolver, {'h3_status': _decision('mutant')}, oncotree_code='DIFG')
+    assert found['h3_status']['value'] is None and 'mutant' in found['h3_status']['decision_error']
+    # A whole-project decision fills only what the sample leaves without a value.
+    project = {'idh_status': _decision('wildtype', scope='project')}
+    _, found = markers(resolver, project, oncotree_code='ODG')
+    assert (found['idh_status']['value'], found['idh_status']['source']) == ('mutant', 'id_lookup')
+    _, found = markers(resolver, project, oncotree_code='DIFG')
+    assert (found['idh_status']['value'], found['idh_status']['source']) == ('wildtype', 'human')

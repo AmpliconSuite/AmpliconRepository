@@ -809,6 +809,28 @@ class SampleSuggestView(APIView):
                         headers={'Cache-Control': 'private, no-store'})
 
 
+class CohortSuggestView(APIView):
+    """The home box's Cohort scope: ``GET ?q=`` -> the best matching projects, and how many more matched.
+
+    Projects only the visitor may see, matched on what each says of itself
+    (caper/cohorts.py). Each request reads the projects afresh, so it is
+    throttled like the sample suggestions.
+    """
+    authentication_classes = [SessionAuthentication]
+    permission_classes = []
+    throttle_classes = [ApiScopedRateThrottle]
+    throttle_scope = 'cohort_suggest'
+    renderer_classes = [JSONRenderer]
+    schema = None  # Browser-session endpoint outside the v1 API.
+
+    def get(self, request):
+        from . import cohorts
+        query = request.query_params.get('q', '')[:128]
+        entries, more = cohorts.suggestions(query, request.user)
+        return Response({'query': query, 'suggestions': entries, 'more': more},
+                        headers={'Cache-Control': 'private, no-store'})
+
+
 # ── GET /api/v1/projects/ ────────────────────────────────────────────────────
 
 class ProjectListView(APIView):
@@ -1545,8 +1567,9 @@ _SHARED_FEATURE_FILTERS = [
     OpenApiParameter('oncogenes_only', bool, OpenApiParameter.QUERY, required=False,
         description='Only rows carrying at least one catalogued oncogene.'),
     OpenApiParameter('project_id', str, OpenApiParameter.QUERY, required=False,
-        description='Restrict to one project, by the id /api/v1/projects/ '
-                    'reports. A malformed id is a 400.'),
+        description='Restrict to projects by the id /api/v1/projects/ '
+                    'reports. Repeat it (or join ids with commas) for several '
+                    'projects, as OR. A malformed id is a 400.'),
     OpenApiParameter('project_name', str, OpenApiParameter.QUERY, required=False,
         description='Restrict to one project by name. Exact match with case '
                     'folded -- not a substring. /api/v1/projects/?name= is the '
@@ -1609,14 +1632,27 @@ _SHARED_FEATURE_FILTERS = [
          'NCBI Taxonomy id or scientific name: '
          + ', '.join(f'{taxon} ({name})' for taxon, name in harmonized_query.SPECIES.items())
          + '; human and mouse are accepted too.'),
-        *((name, str, f"One of: {', '.join(values)}." + {
+        *((name, str, f"One of: {', '.join(harmonized_query.accepted(name))}." + {
             'specimen_kind': ' What was sequenced.',
+            'specimen_site': (' Where in the body the specimen was taken from: a body site, '
+                              'or an organ by OncoTree tissue code (case-insensitive). For a '
+                              'metastasis, the site of the metastasis; the organ of the primary '
+                              'tumour is the cancer type\'s. not_stated matches a sample with no '
+                              'site recorded.'),
+            'disease_state': (' Which tumour the sample was taken from. not_stated matches '
+                              'a sample with none recorded.'),
             'sex': (' As the source records it: sex at birth for a patient, the '
                     'sex of the cell for a cell line. not_stated matches a sample '
                     'with no sex recorded; several values are an OR.'),
             'assay_read_type': ' From the reconstruction tool where the aggregator '
                                'recorded it (AmpliconArchitect short, CoRAL long).',
-        }.get(name, '')) for name, (_, values) in harmonized_query.ENUM_FILTERS.items()),
+            'idh_status': (' IDH1/2 mutation status, as the metadata states it or as a glioma '
+                           'cancer type names it (GB is IDH-wildtype, ASTR and ODG IDH-mutant).'),
+            'h3_status': (' Histone H3 status of a diffuse glioma, as the metadata states it or '
+                          'as the cancer type names it (DMG is K27-altered, DHG G34-mutant).'),
+            'codel_1p19q': (' 1p/19q codeletion, as the metadata states it or as the cancer type '
+                            'names it (ODG is codeleted).'),
+        }.get(name, '')) for name in harmonized_query.ENUM_FILTERS),
         ('pediatric', bool,
          'true for patients under 18, false for 18 and over; '
          'from age in years or an age-group label. A sample with neither '
@@ -1632,6 +1668,10 @@ _SHARED_FEATURE_FILTERS = [
          'low, medium, high or human: keep only samples none of whose '
          'harmonized values is below it (a value a person decided ranks '
          'above high). Samples with no harmonized value are not kept.'),
+        ('confidence', str,
+         'high, medium or low, several an OR: keep samples whose least '
+         'certain harmonized value is at that level (a value a person '
+         'decided counts as high). Samples with no harmonized value are not kept.'),
     )
 ]
 
@@ -1804,8 +1844,8 @@ class FeatureFacetsView(APIView):
             'metadata is not unified across projects, so a reasonable guess '
             'usually returns an empty result rather than an error.\n\n'
             'The harmonized facets (`oncotree`, `grouping`, `species`, '
-            '`specimen_kind`, `disease_state`, `sex`, the four assay parts, '
-            '`pediatric`, `has_os`) count the same rows by their harmonized '
+            '`specimen_kind`, `specimen_site`, `disease_state`, `sex`, the four assay parts, '
+            '`idh_status`, `h3_status`, `codel_1p19q`, `pediatric`, `has_os`) count the same rows by their harmonized '
             'values. An `oncotree` entry counts its node with everything under '
             'it, as the filter matches it, so entries overlap and do not sum '
             'to a total.'),

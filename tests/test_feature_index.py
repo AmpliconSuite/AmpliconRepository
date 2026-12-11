@@ -653,7 +653,7 @@ def test_rows_of_a_public_project_carry_their_samples_harmonized_values():
     # and keeps the pre-2021 label, so the GBM grouping still finds it.
     assert by_sample['sample_365']['cancer_type'] == 'ADIFG'
     assert by_sample['sample_365']['cancer_type_path'] == ['BRAIN', 'DIFG', 'ADIFG']
-    assert by_sample['sample_365']['groupings'] == ['GBM']
+    assert by_sample['sample_365']['groupings'] == ['GBM', 'GLIOMA']
     assert by_sample['sample_365']['specimen_kind'] == 'cell_line'
     assert by_sample['sample_365']['species'] == 9606
     # A zero-feature sample is harmonized from sample_data, as its row's

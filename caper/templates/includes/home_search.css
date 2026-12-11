@@ -1,0 +1,110 @@
+/* The home search row's filters, the Advanced search button and the Cancer
+   types figure and overlay (home_search.html, index.html). The home page's
+   tokens: rule #e3e6ea, field border #cfd6de, ink #414042, muted #6a6d73,
+   faint #8b9096, link #1f66d0 / #12489b, logo blue #5894f4. */
+.home-searchcol { flex: 1 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 9px; }
+.home-searchcol .home-search { flex: 0 0 auto; }
+.home-search button[type="submit"] { width: 136px; flex: none; white-space: nowrap; padding: 0 12px; }
+
+/* Beside the bar, its height: the bar's height is set on the row by the script.
+   It leaves the page, so it is blue: outlined, because the filled blue beside
+   it is Search, and two filled buttons would read as two equal choices. The
+   chevron is the news titles' "goes somewhere else". */
+.home-advanced {
+    flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px;
+    height: var(--home-bar-h, 46px); padding: 0 14px;
+    font-size: 13.5px; font-weight: 600; color: #1f66d0; white-space: nowrap;
+    background: #fff; border: 1px solid #1f66d0; border-radius: 8px;
+}
+.home-advanced::after { content: "\203A"; font-size: 1.25em; font-weight: 400; line-height: 1; position: relative; top: -1px; }
+.home-advanced:hover,
+.home-advanced:focus-visible { background: #1f66d0; border-color: #1f66d0; color: #fff; text-decoration: none; }
+
+.home-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 13.5px; color: #6a6d73; }
+.home-filters.is-off .home-fpill { opacity: .45; pointer-events: none; }
+.home-filters.is-cancer .home-f[data-field="cancer"] { display: none; }
+.home-f { position: relative; }
+/* The table's filter pills' border and size; ink, since a pill here names a filter. */
+.home-fpill {
+    appearance: none; border: 1px solid #e3e6ea; border-radius: 999px; padding: 4px 11px;
+    background: #fff; color: #414042; font-family: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap;
+}
+.home-fpill:hover { border-color: #8b9096; }
+.home-fpill .fa-caret-down { color: #8b9096; margin-left: 3px; }
+.home-fpill.is-set { background: #eef4fe; border-color: #b7cdf3; color: #12489b; font-weight: 600; }
+.home-fpill[aria-expanded="true"] { border-color: #5894f4; }
+.home-fmenu {
+    position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; min-width: 240px;
+    background: #fff; border: 1px solid #cfd6de; border-radius: 8px; box-shadow: 0 6px 18px rgba(20,30,50,.12);
+    padding: 6px 0; font-size: 13.5px; color: #414042;
+}
+.home-fmenu[hidden] { display: none; }
+.home-fmenu label { display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 12px; font-weight: 400; cursor: pointer; white-space: nowrap; }
+.home-fmenu label[hidden] { display: none; }
+.home-fmenu label:hover { background: #f5f7fa; }
+.home-fmenu input[type="checkbox"] { margin: 0; flex: none; }
+.home-fmenu label.home-fhinted { align-items: flex-start; }
+.home-fmenu label.home-fhinted input { margin-top: 3px; }
+.home-fname small { display: block; font-size: 11.5px; color: #8b9096; font-weight: 400; white-space: normal; max-width: 260px; }
+.home-fn { margin-left: auto; padding-left: 14px; color: #8b9096; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.home-ffind { width: calc(100% - 20px); margin: 2px 10px 6px; border: 1px solid #cfd6de; border-radius: 6px; padding: 5px 8px; font-size: 13.5px; font-family: inherit; }
+.home-fsub { padding: 4px 12px 2px; font-size: 12px; color: #8b9096; }
+.home-fscroll { max-height: 290px; overflow-y: auto; }
+.home-fsep { border-top: 1px solid #eef0f2; margin: 5px 0 4px; }
+.home-fsub-grp { border-top: 1px solid #eef0f2; margin-top: 5px; padding-top: 7px; }
+.home-fadv { display: block; padding: 6px 12px 2px; font-size: 12.5px; font-weight: 600; }
+.home-ffoot { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #eef0f2; margin-top: 4px; padding: 6px 12px 2px; font-size: 12.5px; }
+.home-ffoot button { border: 0; background: #1f66d0; color: #fff; border-radius: 5px; padding: 3px 11px; font-size: 12.5px; font-family: inherit; cursor: pointer; }
+
+@media (max-width: 900px) {
+    .home-searchrow { flex-wrap: wrap; }
+    .home-searchcol { flex-basis: 100%; }
+}
+
+/* ---- the Cancer types figure: a card with the largest tissues as bars ---- */
+.home-fig-ct .home-fig-button {
+    display: flex; align-items: center; gap: 9px;
+    border: 1px solid #cfd6de; border-radius: 8px; background: #fff;
+    padding: 5px 11px 5px 9px; margin-top: -6px; box-shadow: 0 1px 2px rgba(20,30,50,.06);
+}
+.home-fig-ct .home-fig-button:hover { border-color: #5894f4; box-shadow: 0 2px 8px rgba(31,102,208,.15); }
+.home-spark rect { fill: #5894f4; }
+.home-fig-ct .home-fig-button:hover .home-spark rect { fill: #1f66d0; }
+
+.home-ct-overlay { position: fixed; inset: 0; z-index: 1100; background: rgba(20,30,50,.35); display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px; }
+.home-ct-overlay[hidden] { display: none; }
+.home-ct-dialog { position: relative; background: #fff; border-radius: 10px; box-shadow: 0 12px 40px rgba(20,30,50,.25); width: min(760px, 100%); max-height: 88vh; overflow: auto; padding: 18px 22px 14px; color: #414042; text-align: left; }
+.home-ct-x { position: absolute; right: 10px; top: 8px; border: 0; background: none; font-size: 24px; line-height: 1; color: #6a6d73; cursor: pointer; padding: 4px 8px; }
+.home-ct-title { font-size: 18px; font-weight: 600; }
+.home-ct-sub { font-size: 13px; color: #6a6d73; margin: 2px 0 12px; }
+.home-ct-bars { display: grid; grid-template-columns: 1fr 1fr; column-gap: 26px; row-gap: 2px; }
+.home-ct-bar { display: grid; grid-template-columns: 190px 1fr 48px; align-items: center; gap: 8px; border: 0; background: none; padding: 3px 4px; border-radius: 5px; font-family: inherit; font-size: 12.5px; color: #414042; text-align: left; cursor: pointer; }
+.home-ct-bar:hover, .home-ct-bar:focus-visible { background: #f5f7fa; }
+.home-ct-bar:hover .home-ct-fill { background: #1f66d0; }
+.home-ct-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-ct-types { color: #8b9096; font-size: 11.5px; margin-left: 3px; }
+.home-ct-track { height: 10px; display: block; }
+.home-ct-fill { display: block; height: 100%; min-width: 2px; background: #5894f4; border-radius: 0 4px 4px 0; }
+.home-ct-n { text-align: right; color: #6a6d73; font-variant-numeric: tabular-nums; }
+.home-ct-foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-top: 1px solid #eef0f2; margin-top: 12px; padding-top: 10px; font-size: 12.5px; color: #6a6d73; }
+.home-ct-foot a { font-weight: 600; }
+@media (max-width: 640px) { .home-ct-bars { grid-template-columns: 1fr; } }
+
+/* ---- the four capabilities, as one strip ---- */
+.home-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 12px; background: #fff; border: 1px solid #e3e6ea; border-radius: 8px; }
+.home-strip > div { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-right: 1px solid #eef0f2; }
+.home-strip > div:last-child { border-right: 0; }
+.home-strip img { width: 86px; height: 61px; object-fit: contain; flex: none; }
+.home-strip b { display: block; font-size: 13.5px; color: #414042; font-weight: 600; }
+.home-strip span { display: block; font-size: 12.5px; color: #6a6d73; line-height: 1.35; }
+@media (max-width: 1000px) {
+    .home-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .home-strip > div:nth-child(2) { border-right: 0; }
+}
+@media (max-width: 560px) {
+    .home-strip { grid-template-columns: 1fr; }
+    .home-strip > div { border-right: 0; border-bottom: 1px solid #eef0f2; }
+}
+@media (max-width: 900px) {
+    .home-advanced { height: auto; padding: 8px 14px; }
+}

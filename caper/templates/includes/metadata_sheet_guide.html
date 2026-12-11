@@ -1,0 +1,43 @@
+{% load metadata_sheet %}{% metadata_sheet_columns as guide %}
+{% comment %}
+How a metadata sheet is read: docs/metadata-sheet-contract.md. Shared by the
+create and edit pages; ``editing`` is set on the edit page, where a sheet
+updates what is already there. The accepted values come from the vocabulary.
+{% endcomment %}
+<div class="metadata-sheet-guide">
+    <p>Upload a <strong>.csv</strong>, <strong>.tsv</strong> or <strong>.xlsx</strong> file (its first worksheet), one row per sample.</p>
+    <ul>
+        <li><strong>sample_name</strong> is the only required column: each sample's name on the site. Column order does not matter.</li>
+        {% if editing %}
+        <li>A sheet updates only what it lists. Each column in it replaces that column for the samples it names, and a blank cell clears the value. Columns and samples it leaves out keep what they have, so to fix a few values, upload just those columns for those samples.</li>
+        {% endif %}
+        <li>Every column is kept exactly as written and shown with its sample. The <strong>standard columns</strong> below are also read into the site's standardized metadata, which search, the project summary and the downloads use. Where a column lists accepted values, write one of them; other wording is read where the site recognises it and otherwise left for review.</li>
+        <li>Columns starting <code>std_</code> that the site's own metadata download adds are ignored on upload: they are the site's reading, not yours. To state a value, use the standard column (<code>specimen_kind</code>, not <code>std_specimen_kind</code>).</li>
+        <li><strong>Maximum size:</strong> this depends on the project, because its samples and metadata share one 16 MB record. As a guide, a CSV or TSV of up to about 3 MB fits a project of up to about 2,000 features, and about 1 MB fits one of up to about 7,000. Wide sheets take more room, since each sample repeats the column names. A sheet that won't fit is refused with a message, and nothing is changed.</li>
+        <li>If a column named <strong>sample_name_alias</strong> is included, you will have the option of renaming samples to the alias names.</li>
+    </ul>
+    <p>
+        <a href="{% url 'metadata_sheet_template' %}">Download a template</a> with the standard columns as headers.
+        {% if editing and has_existing_metadata %}
+        Or <a href="{% url 'project_sheet_download' project_linkid %}">download this project's current sheet</a>, edit it, and upload it back: only the cells you change are changed.
+        {% endif %}
+    </p>
+    <details class="metadata-sheet-columns">
+        <summary><strong>Standard columns and their accepted values</strong></summary>
+        <table class="table table-sm table-bordered" style="margin-top: 8px;">
+            <thead class="thead-light">
+                <tr><th>Column</th><th>What to write</th><th>Accepted values</th></tr>
+            </thead>
+            <tbody>
+                {% for row in guide.columns %}
+                <tr>
+                    <td><code>{{ row.column }}</code></td>
+                    <td>{{ row.what }}</td>
+                    <td>{% if row.values %}<small>{{ row.values|join:", " }}</small>{% elif row.column == 'oncotree_code' %}<small>Any code of the <a href="https://oncotree.mskcc.org/" target="_blank" rel="noopener">OncoTree</a> release {{ guide.release }}.</small>{% else %}<small class="text-muted">free text or a number</small>{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </details>
+    {{ guide.read_columns|json_script:"metadata-read-columns" }}
+</div>

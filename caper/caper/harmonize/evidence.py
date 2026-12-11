@@ -35,6 +35,15 @@ TCGA_BARCODE_COLUMNS = ('tcga_sample_name', 'original_sample_name', 'provider_sa
 # study's sample barcode). Each such sample is a group of its own.
 SAMPLE_IDENTITY_COLUMN = 'sample_identity'
 
+# Sheet columns that state a glioma marker, the marker's standard column first
+# (docs/metadata-sheet-contract.md). The IDH columns are also cancer-type
+# evidence: the cancer type reads the IDH status the sample states.
+MARKER_COLUMNS = {
+    'idh_status': ('idh_status', 'idh', 'idh1', 'idh_mutation'),
+    'h3_status': ('h3_status', 'h3', 'h3k27m', 'h3f3a'),
+    'codel_1p19q': ('codel_1p19q', '1p19q', '1p_19q', '1p19q_codeletion'),
+}
+
 Column = namedtuple('Column', 'name kind')
 
 # Kinds:
@@ -43,7 +52,10 @@ Column = namedtuple('Column', 'name kind')
 #   tcga_study     a TCGA study code (GBM, LIHC); read through the crosswalk only
 #   doid           a Disease Ontology ID (DOID:769)
 #   text           free text, matched by name, synonym or crosswalk label
-#   idh            a stated IDH status
+#   idh            a stated IDH status, in a cancer-type group key: the IDH a sample
+#                  states moves its cancer type (GB needs IDH-wildtype)
+#   marker         a glioma marker stated in a column other than the marker's
+#                  own standard column (``enum``): ``idh1``, ``h3k27m``, ``1p19q``
 #   context        part of the group key, read by reviewers and the curator only
 #   model_id       an identity of an established line (RRID, DepMap, Sanger)
 #   model_present  the same columns where only their presence is evidence: the
@@ -65,6 +77,12 @@ Column = namedtuple('Column', 'name kind')
 #                  from the sample name or a barcode column, not a sheet column
 #   identity       the sample's name, read through the rule set's reviewed
 #                  sample identity table; not a sheet column
+#   enum           the field's own standard column (docs/metadata-sheet-contract.md):
+#                  a value spelled as one of the field's values is read as it
+#                  stands (source ``column``); other wording goes through the
+#                  synonyms like text, and wording that names nothing is
+#                  unmappable, never a site value
+#   number_days    a number of days, converted to years
 FIELD_COLUMNS = {
     'cancer_type': (
         Column(SAMPLE_IDENTITY_COLUMN, 'identity'),
@@ -91,8 +109,7 @@ FIELD_COLUMNS = {
         # SAVANA and Valle-Inclan 2025): it names a node that a chondrosarcoma
         # beside it contradicts, so it is read as context, never as a type.
         Column('cancer_type_group', 'context'),
-        Column('idh_status', 'idh'),
-        Column('idh', 'idh'),
+        *(Column(name, 'idh') for name in MARKER_COLUMNS['idh_status']),
         Column('primary_tumor_site', 'context'),
         Column('primary_site', 'context'),
         Column('tumor_site', 'context'),
@@ -111,6 +128,7 @@ FIELD_COLUMNS = {
         Column('primary_sublocation', 'text'),
     ),
     'specimen_site': (
+        Column('specimen_site', 'enum'),
         Column('biopsy_site', 'text'),
         Column('site_of_resection_or_biopsy', 'text'),
         Column('sample_collection_site', 'text'),
@@ -118,6 +136,7 @@ FIELD_COLUMNS = {
     ),
     'specimen_kind': (
         Column(SAMPLE_IDENTITY_COLUMN, 'identity'),
+        Column('specimen_kind', 'enum'),
         Column('rrid', 'model_present'),
         Column('depmap_id', 'model_present'),
         Column('sanger_model_id', 'model_present'),
@@ -136,6 +155,7 @@ FIELD_COLUMNS = {
     'disease_state': (
         Column(SAMPLE_IDENTITY_COLUMN, 'identity'),
         Column(TCGA_SAMPLE_TYPE_COLUMN, 'tcga_sample_type'),
+        Column('disease_state', 'enum'),
         Column('primary_or_metastasis', 'text'),
         Column('tumor_status', 'text'),
         Column('tm_sample_type_original', 'text'),
@@ -151,11 +171,15 @@ FIELD_COLUMNS = {
         Column('sex', 'text'),
         Column('patient_sex', 'text'),
         Column('gender', 'text'),
+        Column('biological_sex', 'text'),
     ),
     'age': (
         Column('age', 'number'),
+        Column('age_years', 'number'),
+        Column('age_in_years', 'number'),
         Column('age_at_diagnosis', 'number'),
         Column('age_at_biopsy', 'number'),
+        Column('age_in_days', 'number_days'),
         Column('age_group', 'group_label'),
     ),
     'overall_survival': (
@@ -187,10 +211,22 @@ _ASSAY_TEXT = (
     Column('instrument_model', 'text'),
     Column('sample_type', 'hint'),
 )
-FIELD_COLUMNS['assay_strategy'] = _ASSAY_TEXT
-FIELD_COLUMNS['assay_analyte'] = _ASSAY_TEXT
-FIELD_COLUMNS['assay_resolution'] = _ASSAY_TEXT
-FIELD_COLUMNS['assay_read_type'] = (Column('reconstruction_tool', 'tool'),) + _ASSAY_TEXT
+# Each part's own standard column comes first, and only that part reads it.
+FIELD_COLUMNS['assay_strategy'] = (Column('assay_strategy', 'enum'),) + _ASSAY_TEXT
+FIELD_COLUMNS['assay_analyte'] = (Column('assay_analyte', 'enum'),) + _ASSAY_TEXT
+FIELD_COLUMNS['assay_resolution'] = (Column('assay_resolution', 'enum'),) + _ASSAY_TEXT
+FIELD_COLUMNS['assay_read_type'] = ((Column('assay_read_type', 'enum'), Column('reconstruction_tool', 'tool'))
+                                    + _ASSAY_TEXT)
+
+# A glioma marker reads its own columns, then the cancer-type text, where a
+# diagnosis can state it ("Astrocytoma, IDH-mutant"): the same text columns the
+# cancer type reads, so the two read one statement alike.
+_CANCER_TEXT = tuple(column for column in FIELD_COLUMNS['cancer_type'] if column.kind == 'text')
+FIELD_COLUMNS.update({
+    marker: ((Column(names[0], 'enum'),) + tuple(Column(name, 'marker') for name in names[1:])
+             + _CANCER_TEXT)
+    for marker, names in MARKER_COLUMNS.items()
+})
 
 FIELDS = tuple(FIELD_COLUMNS)
 

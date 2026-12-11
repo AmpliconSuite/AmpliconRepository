@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 
-{% block meta_title %}Project search{% endblock %}
+{% block meta_title %}Cohort search{% endblock %}
 
 {% block extra_css %}
 {% include 'includes/loading_spinner_css.html' %}
@@ -88,24 +88,26 @@
 
 {% block main %}
 {% comment %}
+The home page's Cohort scope lands here: the projects whose name, description
+or acronym match (caper/cohorts.py), best match first.
+
 The search box is the page's only text input, and it re-runs the search: it
 holds the query that produced this list, so changing it and pressing Enter
-does what a visitor expects of a box at the top of a results page. There is
-deliberately no DataTables filter box as well. Next to a search box it reads
-as a second way to search, and a name search rarely returns enough projects
-to need narrowing.
+does what a visitor expects of a box at the top of a results page. It offers
+the same candidates as the home box. There is deliberately no DataTables
+filter box as well. Next to a search box it reads as a second way to search,
+and a cohort search rarely returns enough projects to need narrowing.
 {% endcomment %}
-<form class="ps-search" method="POST" action="{% url 'search_results' %}" role="search">
-    {% csrf_token %}
+<form class="ps-search" method="get" action="{% url 'search_results' %}" role="search">
     <input type="hidden" name="scope" value="project_name">
-    <label for="ps-query">Search projects by name</label>
+    <label for="ps-query">Search cohorts</label>
     <div class="ps-search-row">
         <input type="search" class="form-control" id="ps-query" name="project_name"
-               value="{{ project_query }}" placeholder="Find a project by name" autocomplete="off">
+               value="{{ project_query }}" placeholder="Project name or description, e.g. PCAWG" autocomplete="off">
         <button type="submit" class="btn btn-primary">Search</button>
     </div>
     <p class="ps-hint">
-        Matches any part of the name. Looking for a gene, sample or cancer type? <a href="{% url 'index' %}">Search from the home page</a>.
+        Any part of a name, or a word of a description; several words narrow the list. Looking for a gene, sample or cancer type? <a href="{% url 'index' %}">Search from the home page</a>.
     </p>
 </form>
 
@@ -118,15 +120,16 @@ to need narrowing.
         {% endif %}
     </p>
     {% comment %}
-    The feature-level answer is still one click away: the same name posted
-    without a scope is the search this page replaced, every feature row of
-    every matching project.  That page can take a while on a broad match,
-    so the button says it is working rather than looking ignored.
+    The feature-level answer is still one click away: the Advanced search on
+    exactly the projects listed, by id, since a description match is not a
+    name the sample search could repeat. With no query that is every project:
+    the empty name. That page can take a while on a broad match, so the
+    button says it is working rather than looking ignored.
     {% endcomment %}
     {% if projects %}
-    <form method="POST" action="{% url 'search_results' %}" id="ps-sample-search">
-        {% csrf_token %}
-        <input type="hidden" name="project_name" value="{{ project_query }}">
+    <form method="{% if project_query %}get{% else %}POST{% endif %}" action="{% url 'search_results' %}" id="ps-sample-search">
+        {% if project_query %}{% for project in projects %}<input type="hidden" name="project_id" value="{{ project.linkid }}">{% endfor %}
+        {% else %}{% csrf_token %}<input type="hidden" name="project_name" value="">{% endif %}
         <button type="submit" class="btn btn-sm btn-outline-secondary">Search the samples in {% if projects|length == 1 %}this project{% else %}these {{ projects|length }} projects{% endif %}</button>
     </form>
     {% endif %}
@@ -177,7 +180,7 @@ to need narrowing.
 </div>
 {% else %}
 <p style="margin: 30px 0; color: #666;">
-    Nothing found. Try a shorter part of the name, or clear the box to list every project.
+    Nothing found. Try fewer words or a shorter part of a name, or clear the box to list every project.
 </p>
 {% endif %}
 {% endblock %}
@@ -185,6 +188,9 @@ to need narrowing.
 {% block extra_js %}
 <script>
     $(document).ready(function () {
+        {% include 'includes/cohort_suggest.js' %}
+        CohortSuggest.attach(document.getElementById('ps-query'));
+
         // A pageshow from the back/forward cache restores the button as it
         // was left -- disabled and spinning -- so put it back each time.
         var sampleSearch = $('#ps-sample-search');
@@ -221,12 +227,15 @@ to need narrowing.
                 + '-' + (day.length < 2 ? '0' + day : day));
         });
 
+        // A query's projects come best match first; the full list, by name.
+        var ranked = {% if project_query %}true{% else %}false{% endif %};
+
         // Table, info and pager only: the search box above is the way to narrow
         // the list. Paging appears only when there is more than a page.
         var pageLength = 25;
         var paged = table.find('tbody tr').length > pageLength;
         table.DataTable({
-            order: [[0, 'asc']],
+            order: ranked ? [] : [[0, 'asc']],
             dom: paged ? 'rtip' : 'rt',
             paging: paged,
             pageLength: pageLength,

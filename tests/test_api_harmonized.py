@@ -22,7 +22,7 @@ pytestmark = pytest.mark.integration
 
 
 def _project(name, samples, private='public'):
-    """*samples*: ``{name: (cancer type, sex, age)}``, as a sheet states them."""
+    """*samples*: ``{name: (cancer type, sex, age[, other columns])}``, as a sheet states them."""
     return {
         '_id': ObjectId(),
         'project_name': name,
@@ -42,8 +42,8 @@ def _project(name, samples, private='public'):
                 'Reference_version': 'GRCh38',
                 'Reconstruction_tool': 'AmpliconArchitect',
                 'Cancer_type': cancer,
-                'extra_metadata_from_csv': {'sex': sex, 'age': age},
-            }] for sample, (cancer, sex, age) in samples.items()
+                'extra_metadata_from_csv': {'sex': sex, 'age': age, **(more[0] if more else {})},
+            }] for sample, (cancer, sex, age, *more) in samples.items()
         },
     }
 
@@ -54,8 +54,10 @@ def harmonized(monkeypatch):
     from caper.utils import collection_handle_primary
 
     public = _project('pytest harmonized api', {
-        'pytest_ha_luad': ('Lung Adenocarcinoma', 'Female', '45'),
-        'pytest_ha_lusc': ('Lung Squamous Cell Carcinoma', 'Male', '70'),
+        'pytest_ha_luad': ('Lung Adenocarcinoma', 'Female', '45',
+                           {'disease_state': 'Metastatic', 'specimen_site': 'Liver'}),
+        'pytest_ha_lusc': ('Lung Squamous Cell Carcinoma', 'Male', '70',
+                           {'disease_state': 'Primary', 'specimen_site': 'Lymph node'}),
         'pytest_ha_gbm': ('Glioblastoma', 'Male', '12'),
         'pytest_ha_paad': ('Pancreatic Adenocarcinoma', 'Female', ''),
         'pytest_ha_nosex': ('Colorectal Adenocarcinoma', '', ''),
@@ -137,16 +139,50 @@ def test_enumerations_ages_and_flags_filter(harmonized):
     assert _names(public, 'assay_read_type=short_read') == _names(public, 'species=9606')
 
 
+def test_specimen_site_and_not_stated(harmonized):
+    """Where the sample was taken: an organ by its OncoTree code, or a body site."""
+    public = harmonized['public']
+    assert _names(public, 'specimen_site=LIVER') == ['pytest_ha_luad']
+    assert _names(public, 'specimen_site=liver') == ['pytest_ha_luad']
+    assert _names(public, 'specimen_site=lymph_node') == ['pytest_ha_lusc']
+    assert _names(public, 'specimen_site=LIVER,lymph_node') == ['pytest_ha_luad', 'pytest_ha_lusc']
+    unstated = ['pytest_ha_gbm', 'pytest_ha_nosex', 'pytest_ha_paad']
+    assert _names(public, 'specimen_site=not_stated') == unstated
+    assert _names(public, 'specimen_site=LIVER&specimen_site=not_stated') == sorted(['pytest_ha_luad'] + unstated)
+    # Tumour sampled takes not_stated as sex does.
+    assert _names(public, 'disease_state=metastatic') == ['pytest_ha_luad']
+    assert _names(public, 'disease_state=not_stated') == unstated
+    assert _names(public, 'disease_state=primary,not_stated') == sorted(['pytest_ha_lusc'] + unstated)
+
+
+def test_confidence_is_any_set_of_levels(harmonized):
+    """A level is the sample's least certain value; a curator's value counts as high."""
+    public = harmonized['public']
+    at_least = {level: set(_names(public, f'min_confidence={level}')) for level in ('low', 'medium', 'high')}
+    assert at_least['high'], 'the fixture should have a sample at high'
+    assert set(_names(public, 'confidence=high')) == at_least['high']
+    assert set(_names(public, 'confidence=medium')) == at_least['medium'] - at_least['high']
+    assert set(_names(public, 'confidence=low')) == at_least['low'] - at_least['medium']
+    assert set(_names(public, 'confidence=high,medium,low')) == at_least['low']
+    assert set(_names(public, 'confidence=HIGH&confidence=low')) == (
+        at_least['high'] | (at_least['low'] - at_least['medium']))
+
+
 @pytest.mark.parametrize('qs,named', [
     ('oncotree=NOTACODE', 'oncotree'),
     ('oncotree=TISSUE', 'oncotree'),
-    ('grouping=GLIOMA', 'grouping'),
+    ('grouping=NOTAGROUP', 'grouping'),
     ('sex=unknown', 'sex'),
     ('species=rat', 'species'),
     ('age_min=old', 'age_min'),
     ('age_min=60&age_max=40', 'age_min'),
     ('pediatric=maybe', 'pediatric'),
     ('min_confidence=certain', 'min_confidence'),
+    ('confidence=certain', 'confidence'),
+    ('confidence=human', 'confidence'),
+    ('specimen_site=MARS', 'specimen_site'),
+    ('specimen_site=TISSUE', 'specimen_site'),
+    ('specimen_kind=not_stated', 'specimen_kind'),
     ('age_min=40&age_min=50', 'age_min'),
 ])
 def test_a_value_outside_the_vocabulary_is_a_400(harmonized, qs, named):
@@ -197,6 +233,9 @@ def test_picker_counts_are_public_samples_only(harmonized):
         {'$match': {'$and': [index_access_filter(None), {'harmonized.cancer_type_path': 'LUAD'}]}},
         {'$group': {'_id': '$sample_key'}}]))
     assert counts['oncotree']['LUAD'] == public_luad
+    # Types are counted per tissue too: every public type lies under one tissue.
+    assert counts['types_by_tissue'].get('LUNG', 0) >= 1
+    assert sum(counts['types_by_tissue'].values()) == counts['types']
 
 
 def test_sample_results_carry_records_without_the_decider(harmonized):
@@ -238,6 +277,32 @@ def test_the_one_sample_endpoint_carries_records(harmonized):
     assert resp.data[0]['Cancer_type'] == 'Lung Squamous Cell Carcinoma'
 
 
+def test_rows_carry_the_values_their_filters_match(harmonized):
+    resp = _features(f"?project_id={harmonized['public']['_id']}")
+    assert resp.status_code == 200, resp.data
+    rows = {r['sample_name']: r for r in resp.data['results']}
+    luad = rows['pytest_ha_luad']
+    assert luad['cancer_type'] == 'Lung Adenocarcinoma'
+    values = luad['harmonized_values']
+    assert (values['cancer_type'], values['cancer_type_name']) == ('LUAD', 'Lung Adenocarcinoma')
+    assert (values['tissue'], values['tissue_name']) == ('LUNG', 'Lung')
+    assert (values['sex'], values['age_years'], values['pediatric']) == ('female', 45, False)
+    assert (values['specimen_site'], values['disease_state']) == ('LIVER', 'metastatic')
+    assert values['species'] == 9606 and values['confidence'] in ('high', 'medium', 'low')
+    assert rows['pytest_ha_gbm']['harmonized_values']['groupings'] == ['GBM', 'GLIOMA']
+    assert rows['pytest_ha_nosex']['harmonized_values']['sex'] is None
+    # Each value is one the filter on it returns the row for.
+    for sample, row in rows.items():
+        v = row['harmonized_values']
+        if v['sex']:
+            assert sample in _names(harmonized['public'], f"sex={v['sex']}")
+        if v['cancer_type']:
+            assert sample in _names(harmonized['public'], f"oncotree={v['cancer_type']}")
+    # Selectable by name like any field.
+    resp = _features(f"?project_id={harmonized['public']['_id']}&fields=sample_name,harmonized_values")
+    assert set(resp.data['results'][0]) == {'sample_name', 'harmonized_values'}
+
+
 def test_row_search_reports_the_vocabulary(harmonized):
     resp = _features(f"?project_id={harmonized['public']['_id']}&oncotree=LUNG&count_only=true")
     assert resp.status_code == 200, resp.data
@@ -261,12 +326,56 @@ def test_harmonized_facets_count_what_their_filters_return(harmonized):
     assert lung['count'] >= luad['count'] + 1
     assert lung['label']
     wrong = []
-    for name in ('oncotree', 'grouping', 'species', 'specimen_kind', 'disease_state', 'sex',
+    liver = next(e for e in data['specimen_site'] if e['value'] == 'LIVER')
+    assert liver['label'] == 'Liver'
+    assert next(e for e in data['specimen_site'] if e['value'] == 'lymph_node')['label'] == 'Lymph node'
+    for name in ('oncotree', 'grouping', 'species', 'specimen_kind', 'specimen_site', 'disease_state', 'sex',
                  'assay_strategy', 'assay_analyte', 'assay_resolution', 'assay_read_type',
-                 'pediatric', 'has_os'):
+                 'idh_status', 'h3_status', 'codel_1p19q', 'pediatric', 'has_os'):
         assert name in data, name
         for entry in data[name]:
             resp = _features('?%s=%s&count_only=true' % (name, quote(str(entry['value']))))
             if resp.status_code != 200 or resp.data['count'] != entry['count']:
                 wrong.append((name, entry, resp.status_code, resp.data.get('count')))
     assert not wrong, wrong
+
+
+def test_glioma_markers_filter_from_the_sheet_and_from_the_cancer_type(monkeypatch):
+    """A marker the sheet states and one the cancer type's name states are filtered alike.
+
+    A sample outside the gliomas that states nothing has no value, and the
+    filter takes no ``not_stated``: it would match every other cancer.
+    """
+    from caper.utils import collection_handle_primary
+
+    project = _project('pytest harmonized glioma markers', {
+        'pytest_hg_gb': ('Glioblastoma', 'Male', '60', {'idh_status': 'IDH-wildtype'}),
+        'pytest_hg_odg': ('', 'Female', '40', {'oncotree_code': 'ODG'}),
+        'pytest_hg_dmg': ('Diffuse Glioma', 'Female', '8', {'h3k27m': 'K27M'}),
+        'pytest_hg_luad': ('Lung Adenocarcinoma', 'Female', '70'),
+    })
+    collection_handle_primary.insert_one(project)
+    index_project(project)
+    monkeypatch.setattr(api_features, 'index_is_usable', lambda: True)
+    try:
+        assert _names(project, 'idh_status=wildtype') == ['pytest_hg_gb']
+        assert _names(project, 'idh_status=MUTANT') == ['pytest_hg_odg']
+        assert _names(project, 'idh_status=mutant,wildtype') == ['pytest_hg_gb', 'pytest_hg_odg']
+        assert _names(project, 'codel_1p19q=codeleted') == ['pytest_hg_odg']
+        assert _names(project, 'h3_status=k27_altered') == ['pytest_hg_dmg']
+        assert _names(project, 'h3_status=k27_altered&oncotree=DIFG') == ['pytest_hg_dmg']
+        resp = _samples(f"?project_id={project['_id']}&idh_status=not_stated")
+        assert resp.status_code == 400 and 'idh_status' in resp.data['error']
+        rows = {r['sample_name']: r['harmonized_values']
+                for r in _features(f"?project_id={project['_id']}").data['results']}
+        assert (rows['pytest_hg_odg']['idh_status'], rows['pytest_hg_odg']['codel_1p19q']) == ('mutant', 'codeleted')
+        assert rows['pytest_hg_luad']['idh_status'] is None
+        records = {r['sample_name']: r['harmonized']
+                   for r in _samples(f"?project_id={project['_id']}").data['results']}
+        assert records['pytest_hg_luad']['idh_status']['absence_reason'] == 'not_applicable'
+        assert records['pytest_hg_dmg']['idh_status']['absence_reason'] == 'missing'
+        assert records['pytest_hg_odg']['idh_status']['rule'].startswith('cancer_type:ODG@')
+    finally:
+        collection_handle_primary.delete_one({'_id': project['_id']})
+        unindex_project(project['_id'])
+        seen_handle.delete_many({'version_chain_id': project['version_chain_id']})

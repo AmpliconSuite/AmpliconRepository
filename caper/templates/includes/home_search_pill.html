@@ -1,0 +1,11 @@
+{% comment %}One filter pill of the home search row (home_search.html): *group* is one of harmonize.query._options.{% endcomment %}
+<span class="home-f" data-field="{{ field }}">
+    <button type="button" class="home-fpill" data-label="{{ label }}" aria-expanded="false">{{ label }} <i class="fas fa-caret-down" aria-hidden="true"></i></button>
+    <div class="home-fmenu" hidden>
+        {% for o in group.options %}
+        {% if o.value == 'not_stated' %}<div class="home-fsep"></div>{% endif %}
+        <label{% if o.hint %} class="home-fhinted"{% endif %}><input type="checkbox" name="{{ group.name }}" value="{{ o.value }}"><span class="home-fname">{{ o.label }}{% if o.hint %}<small>{{ o.hint }}</small>{% endif %}</span></label>
+        {% endfor %}
+        <div class="home-ffoot"><a href="#" class="home-fclear">Clear</a><button type="button" class="home-fdone">Done</button></div>
+    </div>
+</span>

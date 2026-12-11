@@ -248,7 +248,7 @@ def _metadata_query(field_paths, pattern):
 # Assembling a query
 # ---------------------------------------------------------------------------
 
-def build_index_query(genequery=None, project_name=None, classquery=None,
+def build_index_query(genequery=None, project_name=None, classquery=None, project_ids=None,
                       metadata_sample_name=None, metadata_sample_type=None,
                       metadata_cancer_type=None, metadata_tissue_origin=None,
                       access=None, harmonized=None):
@@ -273,6 +273,9 @@ def build_index_query(genequery=None, project_name=None, classquery=None,
             if not names:
                 return None
             clauses.append({'project_name': {'$in': names}})
+
+    if project_ids:
+        clauses.append({'project_id': {'$in': list(project_ids)}})
 
     if metadata_sample_name:
         names = _resolve_names('sample', metadata_sample_name)
@@ -323,7 +326,7 @@ def build_index_query(genequery=None, project_name=None, classquery=None,
 # empty cell rather than as an error, so an omission here is invisible until
 # somebody notices a blank column.
 RESULT_ROW_KEYS = (
-    'Sample_name', 'Feature_ID', 'Classification', 'All_genes', 'Oncogenes',
+    'Sample_name', 'Feature_ID', 'Classification', 'All_genes', 'Oncogenes', 'Reference_version',
     'Sample_type', 'Cancer_type', 'Tissue_of_origin',
     'Sample_type_std', 'Cancer_type_std', 'Tissue_std',
     'project_name', 'project_linkid', 'project_url',
@@ -359,6 +362,8 @@ def _result_row(row, project_url, cells=None):
         # against: 1,083 symbols in the corpus are not upper-case.
         'All_genes': row.get('genes_display') or [],
         'Oncogenes': row.get('oncogenes_display') or [],
+        # Folded to hg19/hg38 at indexing; the table folds the scan path's the same way.
+        'Reference_version': row.get('reference_build') or '',
         'Sample_type': metadata.get('Sample_type', ''),
         'Cancer_type': metadata.get('Cancer_type', ''),
         'Tissue_of_origin': metadata.get('Tissue_of_origin', ''),
@@ -422,7 +427,7 @@ def _projects_for(rows, user_is_member_view):
     return projects
 
 
-def search_from_index(genequery=None, project_name=None, classquery=None,
+def search_from_index(genequery=None, project_name=None, classquery=None, project_ids=None,
                       metadata_sample_name=None, metadata_sample_type=None,
                       metadata_cancer_type=None, metadata_tissue_origin=None,
                       extra_metadata=None, include_no_amp=True, no_filter=False,
@@ -450,7 +455,7 @@ def search_from_index(genequery=None, project_name=None, classquery=None,
 
     def query_for(genes):
         query = build_index_query(
-            genequery=genes, project_name=project_name, classquery=classquery,
+            genequery=genes, project_name=project_name, project_ids=project_ids, classquery=classquery,
             metadata_sample_name=metadata_sample_name,
             metadata_sample_type=metadata_sample_type,
             metadata_cancer_type=metadata_cancer_type,

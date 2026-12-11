@@ -16,8 +16,11 @@ The file is tab-separated with a header: ``sample_name``, ``value``, ``basis``
 other) and, optionally, ``confidence`` (high, medium or low; blank for a plain
 human value). ``--field`` names the field decided: ``cancer_type`` (the
 default; the value is an OncoTree code), ``specimen_kind`` (one of the specimen
-kinds), ``disease_state`` (one of the disease states) or ``assay_analyte`` (one
-of the analytes). A row whose sample_name is ``*`` is a decision about every
+kinds), ``disease_state`` (one of the disease states), ``assay_analyte`` (one
+of the analytes), or a glioma marker: ``idh_status`` (mutant, wildtype),
+``h3_status`` (k27_altered, g34_mutant, wildtype) or ``codel_1p19q``
+(codeleted, non_codeleted). The cancer type reads a decided IDH status as it
+reads a stated one, so a decision can move a legacy GBM to GB or ASTR. A row whose sample_name is ``*`` is a decision about every
 sample of the project: it fills the field wherever a sample's own metadata gives
 no value, and a sample's own decision outranks it. Without ``--apply`` nothing is written: every
 row is checked and each sample's value now and after the decision is printed.
@@ -178,8 +181,13 @@ class Command(BaseCommand):
         for name in shown:
             before = before_of[name]
             after = resolver.resolve(columns_of[name], sample_decisions(after_standing, name))
-            tissue = (f", tissue {_code_of(before['tissue'])} -> {_code_of(after['tissue'])}"
-                      if field == 'cancer_type' else '')
+            if field == 'cancer_type':
+                tissue = f", tissue {_code_of(before['tissue'])} -> {_code_of(after['tissue'])}"
+            elif field == 'idh_status':
+                tissue = (f", cancer_type {_code_of(before['cancer_type'])} -> "
+                          f"{_code_of(after['cancer_type'])}")
+            else:
+                tissue = ''
             line = (f"{field} {_code_of(before[field])} -> {_code_of(after[field])}{tissue}"
                     + (f"  [{after[field]['decision_error']}]" if after[field].get('decision_error') else ''))
             moves.setdefault(line, []).append(name)

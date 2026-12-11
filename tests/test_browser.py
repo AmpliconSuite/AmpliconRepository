@@ -19,8 +19,9 @@ Individual markers still apply, so to also run slow tests:
     pytest -m "browser or slow" --base-url http://localhost:8000 -v
 """
 
+import json
 import os
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
@@ -289,7 +290,7 @@ def test_choosing_a_gene_suggestion_searches_for_it(page):
     with page.expect_navigation(timeout=120_000):
         first.dispatch_event('mousedown')
     assert '/search_results/' in page.url
-    assert page.locator('.search-box input[name="gene"]').input_value() == 'MIEN1'
+    assert page.locator('#searchForm input[name="gene"]').input_value() == 'MIEN1'
 
 
 @pytest.mark.browser
@@ -302,11 +303,11 @@ def test_selecting_a_sample_suggestion_opens_its_project_sample(page, advanced):
         json={'suggestions': [{'sample_name': name, 'project_name': 'CCLE',
                                'url': destination, 'visibility': 'public'}]}))
     page.route('**' + destination, lambda route: route.fulfill(body='Sample page'))
-    page.goto('/')
     if advanced:
-        page.click('#home-advanced')
-        query = page.locator('#searchModal input[name="metadata_sample_name"]')
+        page.goto('/search_results/')
+        query = page.locator('#searchForm input[name="metadata_sample_name"]')
     else:
+        page.goto('/')
         page.locator('label[for="home-scope-metadata_sample_name"]').click()
         query = page.locator('#home-query')
     broad = {'sample_name': name, 'project_name': 'CCLE', 'url': destination, 'visibility': 'public'}
@@ -328,11 +329,26 @@ def test_selecting_a_sample_suggestion_opens_its_project_sample(page, advanced):
     page.wait_for_timeout(300)
     assert not requests
     if advanced:
+        # The Advanced search's sample box is a filter: a pick is that name, exactly.
         option.click()
-    else:
-        query.press('ArrowDown')
-        query.press('Enter')
+        assert query.input_value() == f'"{name}"'
+        assert '/search_results/' in page.url
+        return
+    query.press('ArrowDown')
+    query.press('Enter')
     page.wait_for_url('**' + destination)
+
+
+@pytest.mark.browser
+def test_gene_suggestions_list_every_match_or_say_how_many_more(page):
+    page.goto('/search_results/')
+    box = page.locator('#searchForm .gene-chip-input, #searchForm input[name="genequery"]').first
+    box.type('CASC', delay=20)
+    page.locator('ul.gene-ac-list:visible .gene-ac-more', has_text='13 more genes match').wait_for()
+    lst = page.locator('ul.gene-ac-list:visible')
+    assert lst.evaluate('e => e.scrollHeight <= e.clientHeight')   # ten, unscrolled
+    box.type('1', delay=20)
+    page.locator('ul.gene-ac-list:visible .gene-ac-item', has_text='CASC19').wait_for()
 
 
 @pytest.mark.browser
@@ -473,11 +489,13 @@ def test_sample_suggestions_tag_visibility_and_count_the_rest(page):
 
 
 @pytest.mark.browser
-def test_the_advanced_search_modal_suggests_genes(page):
-    """The header's search modal carries the same autocomplete, drawn above it."""
+def test_the_advanced_search_suggests_genes(page):
+    """The Advanced search, which the home page's link opens, carries the same autocomplete, drawn on top."""
     page.goto('/')
-    page.click('#home-advanced')
-    page.locator('#searchModal input[name="genequery"]').type('PDK', delay=20)
+    with page.expect_navigation():
+        page.click('#home-advanced')
+    assert '/search_results/' in page.url
+    page.locator('#searchForm input[name="genequery"]').type('PDK', delay=20)
     first = page.locator('.gene-ac-list:not([hidden]) .gene-ac-item').first
     first.wait_for(timeout=10_000)
     assert first.inner_text().startswith('PDK1')
@@ -485,7 +503,7 @@ def test_the_advanced_search_modal_suggests_genes(page):
         const r = document.querySelector('.gene-ac-list:not([hidden]) .gene-ac-item').getBoundingClientRect();
         return Boolean(document.elementFromPoint(r.left + 5, r.top + 5).closest('.gene-ac-item'));
     }""")
-    assert on_top, 'the suggestion list is hidden behind the modal'
+    assert on_top, 'the suggestion list is hidden behind the form'
 
 
 @pytest.mark.browser
@@ -495,9 +513,8 @@ def test_the_advanced_search_takes_genes_as_chips(page):
     any/all controls appear, and "all" offers same amplicon or same sample.
     The results page carries the same choices back.
     """
-    page.goto('/')
-    page.click('#home-advanced')
-    modal = page.locator('#searchModal')
+    page.goto('/search_results/')
+    modal = page.locator('#searchForm')
     box = modal.locator('.gene-chip-input')
     for name in ('MYC', 'CDK4'):
         box.type(name, delay=20)
@@ -507,13 +524,16 @@ def test_the_advanced_search_takes_genes_as_chips(page):
     assert [c.get_attribute('data-term') for c in modal.locator('.gene-chip').all()] == ['MYC', 'CDK4']
     assert modal.locator('.gene-match').is_visible()
     assert not modal.locator('.gene-scope').is_visible()
-    modal.locator('input[name="gene_match"][value="all"]').check()
-    modal.locator('input[name="gene_scope"][value="sample"]').check()
+    modal.locator('label[for="adv-gm-all"]').click()
+    modal.locator('label[for="adv-gs-sample"]').click()
     # Text left in the box joins the chips on submit.
     box.type('mdm2')
     with page.expect_navigation(timeout=120_000):
-        modal.locator('button[type="submit"]').click()
-    panel = page.locator('.search-box')
+        modal.locator('.adv-r1 button[type="submit"]').click()
+    # The search is a link: what was set is in the address, and only that.
+    assert 'gene=MYC&gene=CDK4' in page.url and 'gene_scope=sample' in page.url
+    assert 'metadata_sample_name' not in page.url
+    panel = page.locator('#searchForm')
     assert [i.input_value() for i in panel.locator('input[name="gene"]').all()] == ['MYC', 'CDK4', 'mdm2']
     assert panel.locator('input[name="gene_match"][value="all"]').is_checked()
     assert panel.locator('input[name="gene_scope"][value="sample"]').is_checked()
@@ -524,6 +544,125 @@ def test_the_advanced_search_takes_genes_as_chips(page):
 
 
 @pytest.mark.browser
+def test_the_advanced_search_browses_a_tissues_types_and_clears_them_at_once(page):
+    """
+    A tissue's "N types" opens its types in place of the tissue list; one
+    ticked there becomes a chip, a type under a chosen one shows as included,
+    and Clear all drops every chip. Which tissues have types depends on the
+    local index: the first one offered is used.
+    """
+    page.goto('/search_results/')
+    form = page.locator('#searchForm')
+    form.locator('[data-f="cancer"] .adv-pill').click()
+    drill = form.locator('.adv-drill').first
+    drill.wait_for(state='visible', timeout=5_000)
+    tissue = drill.get_attribute('data-drill')
+    drill.click()
+    rows = form.locator('.adv-ttlist input[data-tissue]')
+    rows.first.wait_for(state='visible', timeout=10_000)
+    assert rows.count() == int(drill.inner_text().split()[0])
+    assert not form.locator('[data-ct-browse]').is_visible()
+    rows.first.check()
+    assert [c.get_attribute('data-value') for c in form.locator('.cancer-chip').all()] == [
+        rows.first.get_attribute('data-tissue')]
+    form.locator('.adv-tt-all input').check()   # all of the tissue: every other type in it is included
+    assert all(r.is_checked() and r.is_disabled() for r in rows.all()[1:])
+    assert rows.first.is_checked() and not rows.first.is_disabled()   # its own chip can still go
+    assert form.locator('[data-ct-count]').inner_text() == '2 picked'
+    form.locator('.adv-back').click()
+    assert form.locator(f'.adv-tislist [data-tissue="{tissue}"]').is_checked()
+    # The groups start folded away: a summary opens them.
+    assert not form.locator('.adv-grplist').is_visible()
+    form.locator('.adv-grpbox > summary').click()
+    form.locator('.adv-grplist input').first.check()
+    form.locator('.adv-ctclear').click()
+    assert form.locator('.cancer-chip').count() == 0
+    assert not form.locator('[data-ct-bar]').is_visible()
+    assert not form.locator(f'.adv-tislist [data-tissue="{tissue}"]').is_checked()
+
+
+@pytest.mark.browser
+def test_the_specimen_site_list_closes_and_its_chips_clear(page):
+    """A pick closes the site list, so it never covers the chip it added or
+    the pop's Clear; a click elsewhere in the pop closes it too."""
+    page.goto('/search_results/')
+    form = page.locator('#searchForm')
+    form.locator('[data-f="specimen"] .adv-pill').click()
+    box, sites = form.locator('.adv-site-in'), form.locator('.adv-ssug')
+    box.click()
+    assert sites.is_visible()
+    sites.locator('.adv-sug').first.click()
+    assert not sites.is_visible()
+    assert form.locator('[data-site-chips] .adv-chip').count() == 1
+    box.click()
+    assert sites.is_visible()
+    form.locator('[data-body="specimen"] .adv-ck').first.click()   # above the box, not under the list
+    assert not sites.is_visible()
+    form.locator('[data-f="specimen"] .adv-pclear').click()
+    assert form.locator('[data-site-chips] .adv-chip').count() == 0
+    assert form.locator('[data-f="specimen"] .adv-pill').inner_text().strip() == 'Specimen'
+
+
+@pytest.mark.browser
+def test_text_left_in_the_cancer_type_box_is_not_searched(page):
+    """Typing finds types; leaving the box without picking one drops the text."""
+    page.goto('/search_results/')
+    form = page.locator('#searchForm')
+    form.locator('[data-f="cancer"] .adv-pill').click()
+    box = form.locator('.cancer-chip-input')
+    box.type('neur', delay=20)
+    form.locator('[data-f="cancer"] .adv-note').click()
+    assert box.input_value() == ''
+    assert form.locator('.cancer-chip').count() == 0
+
+
+@pytest.mark.browser
+def test_results_show_the_class_in_its_plot_colour_where_feature_id_was(page):
+    """Classification follows Sample Name; the feature id is its tooltip."""
+    page.goto('/search_results/')
+    page.locator('#searchForm button[type=submit]').first.click()
+    page.wait_for_load_state('networkidle')
+    heads = [t.strip() for t in page.locator('#public-samples-table thead th').all_text_contents()]
+    assert heads[1:4] == ['Project Name', 'Sample Name', 'Classification']
+    assert 'Feature ID' not in heads
+    page.locator('#public-samples-table_filter input').fill('ecDNA')
+    cls = page.locator('#public-samples-table tbody .gs-cls', has_text='ecDNA').first
+    assert cls.evaluate('e => getComputedStyle(e).color') == 'rgb(179, 58, 58)'  # fa_cmap ecDNA
+    assert cls.get_attribute('title')
+    assert heads[-1] == 'Reference'
+
+
+@pytest.mark.browser
+def test_a_rows_oncogenes_are_bold_and_come_before_its_other_genes(page):
+    page.goto('/search_results/?gene=MYC')
+    page.wait_for_load_state('networkidle')
+    cells = page.locator('#public-samples-table tbody tr td:nth-child(5)')
+    assert cells.count() > 0
+    bold = cells.first.locator('.gene-content.collapsed b, b').all_text_contents()
+    assert 'MYC' in bold   # an oncogene, and the gene searched: marked and bold
+    assert page.locator('#public-samples-table tbody tr td:last-child').first.text_content().strip() in ('hg19', 'hg38', 'mm10')
+
+
+@pytest.mark.browser
+def test_the_glioma_markers_are_offered_once_a_cns_type_is_chosen(page):
+    """IDH, H3 and 1p/19q only describe CNS tumours: the pill and its All
+    filters section appear with a CNS/Brain type and go with it."""
+    page.goto('/search_results/')
+    form = page.locator('#searchForm')
+    pill = form.locator('.adv-f[data-f="glioma"]')
+    assert not pill.is_visible()
+    assert form.locator('.adv-samphint').inner_text() == 'None set: every sample is searched'
+    form.locator('[data-f="cancer"] .adv-pill').click()
+    form.locator('.adv-tislist [data-tissue="BRAIN"]').check()
+    assert pill.is_visible()
+    form.locator('.adv-allbtn').click()
+    assert form.locator('.adv-ov h3[data-for="glioma"]').is_visible()
+    form.locator('.adv-ov [data-tissue="BRAIN"]').first.uncheck()
+    assert not form.locator('.adv-ov h3[data-for="glioma"]').is_visible()
+    assert not form.locator('.adv-ov [data-body="glioma"]').is_visible()
+
+
+@pytest.mark.browser
 def test_the_advanced_search_picks_cancer_types_as_chips(page):
     """
     A cancer type picked from the Standardized Metadata list becomes a chip
@@ -531,10 +670,9 @@ def test_the_advanced_search_picks_cancer_types_as_chips(page):
     carries the chip and the other choices back. Whether any sample matches
     depends on the local index, so only the round trip is checked.
     """
-    page.goto('/')
-    page.click('#home-advanced')
-    modal = page.locator('#searchModal')
-    modal.locator('button[data-target="#modal-harmonizedCollapse"]').click()
+    page.goto('/search_results/')
+    modal = page.locator('#searchForm')
+    modal.locator('[data-f="cancer"] .adv-pill').click()
     box = modal.locator('.cancer-chip-input')
     box.wait_for(state='visible', timeout=5_000)
     box.type('lung adeno', delay=20)
@@ -547,21 +685,86 @@ def test_the_advanced_search_picks_cancer_types_as_chips(page):
     # the box drops the text the pick was found with.
     assert page.locator('.gene-ac-list:not([hidden])').count() == 1
     assert '\u2713' in entry.inner_text()
-    modal.locator('select[name="sex"]').focus()
+    modal.locator('#metadata_sample_name').focus()
     assert box.input_value() == ''
-    modal.locator('select[name="sex"]').select_option('female')
+    # The tissue list says the same as the chips.
+    assert modal.locator('[data-tissue="LUNG"]').is_checked() is False
+    modal.locator('[data-f="patient"] .adv-pill').click()
+    modal.locator('input[name="sex"][value="female"]').check()
+    assert 'Female' in modal.locator('[data-f="patient"] .adv-pill').inner_text()
     with page.expect_navigation(timeout=120_000):
-        modal.locator('button[type="submit"]').click()
-    panel = page.locator('.search-box')
+        modal.locator('.adv-r1 button[type="submit"]').click()
+    panel = page.locator('#searchForm')
     assert [i.input_value() for i in panel.locator('input[name="oncotree"]').all()] == ['LUAD']
-    assert panel.locator('select[name="sex"]').input_value() == 'female'
+    assert panel.locator('input[name="sex"][value="female"]').is_checked()
     # The filters in words, or, where this server's index cannot serve them,
     # the refusal: never results the filters were left out of.
     notes = page.locator('#harmonized-notes').inner_text()
-    assert ('Lung Adenocarcinoma (LUAD), with every type under it' in notes
+    assert ('Lung Adenocarcinoma (LUAD)' in notes
             or 'not available right now' in notes), notes
+    # With results shown, a change waits for Update search: closing the filter,
+    # or clicking outside it, does not search.
+    assert panel.locator('.adv-r1 .adv-go').inner_text() == 'Search'
+    panel.locator('[data-f="cancer"] .adv-pill').click()
     panel.locator('.cancer-chip-remove').click()
     assert panel.locator('input[name="oncotree"]').count() == 0
+    panel.locator('[data-f="cancer"] .adv-pdone').click()
+    page.locator('body').click(position={'x': 5, 'y': 5})
+    page.wait_for_timeout(1_000)
+    assert 'oncotree=LUAD' in page.url
+    assert not panel.locator('.adv-stale').is_hidden()
+    assert panel.locator('.adv-r1 .adv-go').inner_text() == 'Update search'
+    with page.expect_navigation(timeout=120_000):
+        panel.locator('.adv-r1 .adv-go').click()
+    sent = parse_qs(urlparse(page.url).query)
+    assert 'oncotree' not in sent and sent['sex'] == ['female']
+
+
+@pytest.mark.browser
+def test_the_advanced_search_picks_projects_and_sites_and_links_the_search(page):
+    """
+    Projects are picked from a list of every project, each a chip sent as its
+    id; a site from every specimen site. All filters shows every filter at once,
+    inside the form, so what is set there is submitted. The link holds only
+    what was set.
+    """
+    page.goto('/search_results/')
+    form = page.locator('#searchForm')
+    form.locator('.adv-proj-in').fill('a')
+    first = form.locator('.adv-psug .adv-sug[data-id]').first
+    first.wait_for(timeout=5_000)
+    picked = first.get_attribute('data-id')
+    first.click()
+    assert form.locator('input[name="project_id"]').input_value() == picked
+    form.locator('.adv-allbtn').click()
+    assert page.locator('.adv-ov').is_visible()
+    site_box = page.locator('.adv-ov .adv-site-in')
+    site_box.fill('liver')
+    site = page.locator('.adv-ov .adv-ssug .adv-sug').first
+    site.wait_for(timeout=5_000)
+    site.click()
+    page.locator('.adv-ov input[name="confidence"][value="high"]').check()
+    with page.expect_navigation(timeout=120_000):
+        page.locator('.adv-ov button[type="submit"]').click()
+    sent = parse_qs(urlparse(page.url).query)
+    assert sent['project_id'] == [picked]
+    assert sent['specimen_site'] == ['LIVER']
+    assert sent['confidence'] == ['high']
+    assert set(sent) == {'project_id', 'specimen_site', 'confidence', 'classquery'}
+    # The page comes back with the same choices, and no "changed" notice.
+    assert form.locator('input[name="specimen_site"]').input_value() == 'LIVER'
+    assert form.locator('.adv-stale').is_hidden()
+    # Classification types are toggled several at a time: nothing is searched
+    # until Update search.
+    form.locator('label:has(#class-bfb)').click()
+    form.locator('label:has(#class-fan)').click()
+    page.wait_for_timeout(1_000)
+    assert 'BFB' in parse_qs(urlparse(page.url).query)['classquery']
+    with page.expect_navigation(timeout=120_000):
+        form.locator('.adv-r1 .adv-go').click()
+    sent = parse_qs(urlparse(page.url).query)
+    assert 'FAN' not in sent['classquery']
+    assert 'BFB' not in sent['classquery'] and sent['specimen_site'] == ['LIVER']
 
 
 @pytest.mark.browser
@@ -571,10 +774,9 @@ def test_the_cancer_type_picker_lists_every_match_and_takes_them_all(page):
     scrolls; its first entry adds them all and, once they are all in, takes
     them all out again; ticking one twice removes it.
     """
-    page.goto('/')
-    page.click('#home-advanced')
-    modal = page.locator('#searchModal')
-    modal.locator('button[data-target="#modal-harmonizedCollapse"]').click()
+    page.goto('/search_results/')
+    modal = page.locator('#searchForm')
+    modal.locator('[data-f="cancer"] .adv-pill').click()
     box = modal.locator('.cancer-chip-input')
     box.wait_for(state='visible', timeout=5_000)
     box.type('sarcoma', delay=20)
@@ -612,17 +814,254 @@ def test_the_home_cancer_type_box_searches_standardized_types(page):
         page.locator('#home-search-form button[type="submit"]').click()
     notes = page.locator('#harmonized-notes').inner_text()
     assert 'Osteosarcoma' in notes and '(OS)' in notes, notes
-    assert [i.input_value() for i in page.locator('.search-box input[name="oncotree"]').all()] == ['OS']
+    assert [i.input_value() for i in page.locator('#searchForm input[name="oncotree"]').all()] == ['OS']
 
     page.goto('/')
     page.click('label[for="home-scope-cancer_type_text"]')
-    page.locator('#home-query').fill('sarcoma')
+    page.locator('#home-query').fill('adenocarcinoma')
     with page.expect_navigation(timeout=120_000):
         page.locator('#home-search-form button[type="submit"]').click()
     notes = page.locator('#harmonized-notes')
     assert 'could mean' in notes.inner_text()
-    assert notes.locator('.cancer-pick').count() > 50
-    assert notes.locator('.cancer-pick-all').count() == 1
+    listed = notes.locator('.cancer-pick').count()
+    assert listed > 5
+    # "Search all" searches every type listed, in place of the text.
+    with page.expect_navigation(timeout=120_000):
+        notes.locator('.cancer-pick-all').click()
+    sent = parse_qs(urlparse(page.url).query)
+    assert 'cancer_type_text' not in sent
+    assert len(sent.get('oncotree', []) + sent.get('grouping', [])) == listed
+
+
+def _home_link(page, submit):
+    """The query of the link the home box goes to when *submit* runs; the search itself is not run."""
+    page.route('**/search_results/?*', lambda route: route.fulfill(status=200, body='stub', content_type='text/html'))
+    with page.expect_navigation():
+        submit()
+    page.unroute('**/search_results/?*')
+    url = urlparse(page.url)
+    assert url.path == '/search_results/', page.url
+    return parse_qs(url.query)
+
+
+@pytest.mark.browser
+def test_the_home_cancer_type_list_offers_every_match_at_once(page):
+    """
+    The home box's cancer-type list, like the Advanced picker's, is headed by
+    an entry for all the matches: picking it lists the samples of every type,
+    and typing again drops it. A single pick still sends just that type.
+    """
+    page.goto('/')
+    page.click('label[for="home-scope-cancer_type_text"]')
+    box = page.locator('#home-query')
+    box.type('sarcoma', delay=20)
+    listed = page.locator('.gene-ac-list:not([hidden]) .gene-ac-item:not(.gene-ac-all)')
+    listed.first.wait_for(timeout=10_000)
+    count = listed.count()
+    assert count > 50
+    every = page.locator('.gene-ac-list:not([hidden]) .gene-ac-all')
+    assert every.inner_text().startswith(f'All {count} matching types')
+    every.dispatch_event('mousedown')
+    assert box.input_value() == f'sarcoma (all {count} types)'
+    sent = _home_link(page, lambda: page.click('#home-go'))
+    assert 'cancer_type_text' not in sent
+    assert len(sent.get('oncotree', []) + sent.get('grouping', [])) == count
+
+    page.goto('/')
+    page.click('label[for="home-scope-cancer_type_text"]')
+    box = page.locator('#home-query')
+    box.type('osteosarcoma', delay=20)
+    one = page.locator('.gene-ac-list:not([hidden]) .gene-ac-item:not(.gene-ac-all)').first
+    one.wait_for(timeout=10_000)
+    one.dispatch_event('mousedown')
+    sent = _home_link(page, lambda: page.click('#home-go'))
+    assert len(sent.get('oncotree', []) + sent.get('grouping', [])) == 1, sent
+
+
+@pytest.mark.browser
+def test_the_home_box_searches_by_link_with_only_what_is_set(page):
+    """
+    The home box goes to a link, like the Advanced page: the box's text under
+    its scope's name, and the ticked filters. No scope, no CSRF token, no empty
+    names. A Cohort search lists projects, which filters cannot narrow, so
+    they are greyed out there and left out of its link.
+    """
+    page.goto('/')
+    page.click('.home-f[data-field="specimen"] .home-fpill')
+    page.check('.home-f[data-field="specimen"] input[value="cell_line"]')
+    page.click('.home-f[data-field="specimen"] .home-fdone')
+    assert page.inner_text('.home-f[data-field="specimen"] .home-fpill') == 'Specimen: Cell line'
+    assert page.inner_text('#home-go') == 'List samples'
+    page.fill('#home-query', 'MYC')
+    assert page.inner_text('#home-go') == 'Search'
+    query = _home_link(page, lambda: page.press('#home-query', 'Enter'))
+    assert query == {'genequery': ['MYC'], 'specimen_kind': ['cell_line']}, query
+
+    page.goto('/')
+    page.click('.home-f[data-field="specimen"] .home-fpill')
+    page.check('.home-f[data-field="specimen"] input[value="cell_line"]')
+    page.click('label[for="home-scope-project_name"]')
+    assert 'is-off' in page.get_attribute('#home-filters', 'class')
+    page.fill('#home-query', 'CCLE')
+    query = _home_link(page, lambda: page.click('#home-go'))
+    assert query == {'project_name': ['CCLE'], 'scope': ['project_name']}, query
+
+    # Filters alone list samples.
+    page.goto('/')
+    page.click('.home-f[data-field="read"] .home-fpill')
+    page.check('.home-f[data-field="read"] input[value="long_read"]')
+    query = _home_link(page, lambda: page.click('#home-go'))
+    assert query == {'assay_read_type': ['long_read']}, query
+
+    # Nothing set goes nowhere.
+    page.goto('/')
+    page.click('#home-go')
+    assert urlparse(page.url).path == '/'
+
+
+@pytest.mark.browser
+def test_a_cohort_picked_on_home_opens_its_projects_on_the_advanced_page(page):
+    """
+    The Cohort scope lists matching projects as the text is typed, headed by
+    an entry for all of them. A pick, by keyboard or by mouse, opens the
+    Advanced search on the projects it names; Enter with no pick lists every
+    match.
+    """
+    reply = {'query': 'tcga', 'more': 0, 'suggestions': [
+        {'all': True, 'count': 2, 'query': 'tcga', 'project_ids': ['aaa', 'bbb']},
+        {'id': 'aaa', 'name': 'TCGA', 'description': 'Tumours of The Cancer Genome Atlas',
+         'restricted': False, 'matched': ['name'], 'project_ids': ['aaa']},
+        {'id': 'bbb', 'name': 'Lab samples', 'description': 'Compared with TCGA',
+         'restricted': True, 'matched': ['description'], 'project_ids': ['bbb']}]}
+    page.route('**/api/cohort-suggest/**', lambda route: route.fulfill(
+        status=200, body=json.dumps(reply), content_type='application/json'))
+
+    page.goto('/')
+    page.click('label[for="home-scope-project_name"]')
+    page.type('#home-query', 'tcga', delay=30)
+    page.wait_for_selector('.gene-ac-list:not([hidden]) li')
+    entries = page.locator('.gene-ac-list:not([hidden]) li')
+    assert entries.count() == 3
+    assert 'All 2 projects matching' in entries.nth(0).inner_text()
+    assert 'Tumours of The Cancer Genome Atlas' in entries.nth(1).inner_text()
+    third = entries.nth(2).inner_text()
+    assert 'private' in third and 'Matched in its description' in third
+
+    def pressed():
+        page.press('#home-query', 'ArrowDown')
+        page.press('#home-query', 'Enter')
+    assert _home_link(page, pressed) == {'project_id': ['aaa', 'bbb']}
+
+    page.goto('/')
+    page.click('label[for="home-scope-project_name"]')
+    page.type('#home-query', 'tcga', delay=30)
+    page.wait_for_selector('.gene-ac-list:not([hidden]) li')
+    assert _home_link(page, lambda: entries.nth(2).click()) == {'project_id': ['bbb']}
+
+    page.goto('/')
+    page.click('label[for="home-scope-project_name"]')
+    page.fill('#home-query', 'tcga')
+    assert _home_link(page, lambda: page.press('#home-query', 'Enter')) == {'project_name': ['tcga'], 'scope': ['project_name']}
+
+
+@pytest.mark.browser
+def test_a_cohort_search_matching_nothing_says_so(page):
+    """
+    With no match the Cohort list opens on one line saying so, which no arrow
+    key selects; Enter still submits the search.
+    """
+    page.route('**/api/cohort-suggest/**', lambda route: route.fulfill(
+        status=200, body=json.dumps({'query': 'pcaw', 'more': 0, 'suggestions': []}),
+        content_type='application/json'))
+    page.goto('/')
+    page.click('label[for="home-scope-project_name"]')
+    page.type('#home-query', 'pcaw', delay=30)
+    page.wait_for_selector('.gene-ac-list:not([hidden]) li.gene-ac-empty')
+    assert page.inner_text('.gene-ac-list:not([hidden]) li.gene-ac-empty') == 'No cohort matches \u201cpcaw\u201d'
+    page.press('#home-query', 'ArrowDown')
+    assert page.get_attribute('#home-query', 'aria-activedescendant') is None
+    assert _home_link(page, lambda: page.press('#home-query', 'Enter')) == {'project_name': ['pcaw'], 'scope': ['project_name']}
+
+
+@pytest.mark.browser
+def test_typed_text_is_suggested_for_again_after_a_scope_change_or_refocus(page):
+    """
+    Text typed under the wrong scope is suggested for under the right one as
+    soon as it is picked, and text left in the box gets its list back when
+    the box is clicked again, without typing more. Each list on the box has
+    an id of its own, and the box names the open one.
+    """
+    reply = {'query': 'tcga', 'more': 0, 'suggestions': [
+        {'id': 'aaa', 'name': 'TCGA', 'description': 'Tumours', 'restricted': False,
+         'matched': ['name'], 'project_ids': ['aaa']}]}
+    page.route('**/api/cohort-suggest/**', lambda route: route.fulfill(
+        status=200, body=json.dumps(reply), content_type='application/json'))
+    page.goto('/')
+    ids = page.eval_on_selector_all('.gene-ac-list', 'lists => lists.map(l => l.id)')
+    assert len(ids) == len(set(ids)) >= 3, ids
+    page.click('label[for="home-scope-metadata_sample_name"]')
+    page.type('#home-query', 'tcga', delay=30)
+    page.click('label[for="home-scope-project_name"]')
+    page.wait_for_selector('.gene-ac-list:not([hidden]) .cohort-ac-name', timeout=5_000)
+    open_list = page.locator('.gene-ac-list:not([hidden])')
+    assert open_list.count() == 1 and 'TCGA' in open_list.inner_text()
+    assert page.get_attribute('#home-query', 'aria-controls') == open_list.get_attribute('id')
+
+    page.eval_on_selector('#home-query', 'box => box.blur()')   # clicked away
+    page.wait_for_function("!document.querySelector('.gene-ac-list:not([hidden])')")
+    page.click('#home-query')
+    page.wait_for_selector('.gene-ac-list:not([hidden]) .cohort-ac-name', timeout=5_000)
+    assert page.input_value('#home-query') == 'tcga'
+
+
+@pytest.mark.browser
+def test_a_cancer_type_picked_on_home_is_searched_by_its_code(page):
+    """
+    The Cancer type scope lists OncoTree types as the text is typed; a type
+    picked from the list is searched by its code, with the other filters, and
+    the Cancer type pill (the same filter) steps aside. Typing more drops the pick.
+    """
+    page.goto('/')
+    page.click('label[for="home-scope-cancer_type_text"]')
+    assert page.inner_text('#home-go') == 'List samples'
+    assert not page.is_visible('.home-f[data-field="cancer"]')
+    page.locator('#home-query').type('osteosarcoma', delay=20)
+    entry = page.locator('.gene-ac-list:not([hidden]) .gene-ac-item', has_text='(OS)').first
+    if not entry.count():
+        entry = page.locator('.gene-ac-list:not([hidden]) .gene-ac-item', has_text='Osteosarcoma').first
+    entry.wait_for(timeout=10_000)
+    entry.dispatch_event('mousedown')
+    assert page.input_value('#home-query') == 'Osteosarcoma'
+    page.click('.home-f[data-field="disease"] .home-fpill')
+    page.check('.home-f[data-field="disease"] input[value="primary"]')
+    query = _home_link(page, lambda: page.click('#home-go'))
+    assert query == {'oncotree': ['OS'], 'disease_state': ['primary']}, query
+
+    page.goto('/')
+    page.click('label[for="home-scope-cancer_type_text"]')
+    page.locator('#home-query').type('osteosarcoma', delay=20)
+    page.locator('.gene-ac-list:not([hidden]) .gene-ac-item').first.wait_for(timeout=10_000)
+    page.locator('.gene-ac-list:not([hidden]) .gene-ac-item').first.dispatch_event('mousedown')
+    page.locator('#home-query').type(' x')
+    query = _home_link(page, lambda: page.click('#home-go'))
+    assert list(query) == ['cancer_type_text'], query
+
+
+@pytest.mark.browser
+def test_the_cancer_types_figure_puts_a_tissue_in_the_box(page):
+    """The header's Cancer types figure opens every tissue with public samples; a bar fills the box, and the link searches it."""
+    page.goto('/')
+    if not page.locator('.home-ct-open').count():
+        pytest.skip('No public samples with a cancer type in this database')
+    page.click('.home-ct-open')
+    bar = page.locator('#home-ct-overlay .home-ct-bar').first
+    code, name = bar.get_attribute('data-value'), bar.get_attribute('data-name')
+    bar.click()
+    assert page.locator('#home-ct-overlay').is_hidden()
+    assert page.is_checked('#home-scope-cancer_type_text')
+    assert page.input_value('#home-query') == name
+    query = _home_link(page, lambda: page.click('#home-go'))
+    assert query == {'oncotree': [code]}, query
 
 
 @pytest.mark.browser
@@ -679,6 +1118,29 @@ def test_public_project_page_renders(page, public_project_id):
 
 
 @pytest.mark.browser
+def test_the_sample_page_shows_its_metadata_in_one_overlay(page, public_project_id):
+    """
+    The sample header is the project page's, at a sample's scale: the name
+    under a "Sample" label, then the build and the project. Both metadata
+    views, standardized and as uploaded, are in one overlay.
+    """
+    page.goto(f'/project/{public_project_id}')
+    page.wait_for_selector('#myTable1 tbody a[href*="/sample/"]', timeout=20_000)
+    page.goto(page.locator('#myTable1 tbody a[href*="/sample/"]').first.get_attribute('href'))
+    assert page.locator('.sh-eyebrow').inner_text().strip().lower() == 'sample'
+    assert page.locator('.sh-meta .sh-ref').is_visible()
+    assert page.locator('.sh-meta a[href^="/project/"]').count() == 1
+    overlay = page.locator('#sampleMetadataModal')
+    assert not overlay.is_visible()
+    page.get_by_role('button', name='View Metadata').click()
+    overlay.locator('.sm-h').first.wait_for(state='visible', timeout=5_000)
+    headings = ' '.join(overlay.locator('.sm-h').all_inner_texts())
+    assert 'Standardized' in headings or 'As uploaded' in headings, headings
+    overlay.locator('button.close').click()
+    overlay.wait_for(state='hidden', timeout=5_000)
+
+
+@pytest.mark.browser
 def test_private_project_redirects_to_login(page, private_project_id):
     """
     Visiting a private project page without an authenticated session must
@@ -698,19 +1160,18 @@ def test_private_project_redirects_to_login(page, private_project_id):
 @pytest.mark.browser
 def test_create_project_page_requires_login(page):
     """
-    /create-project/ is decorated with @login_required.
-    An unauthenticated visitor must be redirected to the login page,
-    not see a 500 error.
+    An unauthenticated visitor to /create-project/ is sent to the sign-in
+    page, and back after; not shown a 500 error.  (This passed before by
+    finding any submit button, which the header's search pop-up supplied on
+    every page.)
     """
     page.goto('/create-project/')
     page.wait_for_load_state('domcontentloaded')
 
     final_url = page.url
-    is_login_redirect = 'login' in final_url.lower()
-    has_login_form = page.locator('#id_login, button[type="submit"]').count() > 0
-
-    assert is_login_redirect or has_login_form, \
+    assert 'login' in final_url.lower() and 'next=/create-project/' in final_url.replace('%2F', '/'), \
         f"Expected login redirect for /create-project/, ended at {final_url!r}"
+    assert page.locator('#id_login').count() == 1, "No sign-in form on the page it was sent to"
     assert '500' not in page.title(), \
         "create-project caused a 500 error"
 

@@ -90,7 +90,7 @@ ROW_FIELDS = (
     'classification', 'genes', 'gene_ids', 'oncogenes', 'locations', 'reference_build',
     'feature_max_copy_number', 'feature_median_copy_number',
     'complexity_score', 'captured_interval_length',
-    'sample_type', 'cancer_type', 'tissue_of_origin', 'project_url',
+    'sample_type', 'cancer_type', 'tissue_of_origin', 'harmonized_values', 'project_url',
     'sample_url', 'sample_page_url',
 )
 DEFAULT_FIELDS = ROW_FIELDS
@@ -134,8 +134,14 @@ PARAM_ALIASES = {'tissue': 'tissue_of_origin', 'page_size': 'limit'}
 # client reasonably repeats the rest too: measured on prod 2026-10-21,
 # ?gene_any=MYC&gene_any=EGFR counted 429 samples, EGFR's alone, where
 # ?gene_any=MYC,EGFR counts 816.
+#
+# ``project_id`` joined them on 2026-12-10, so that a search on the Advanced
+# search page that names several projects (a Cohort pick names every project
+# of a paper) can be written as one API call.  An id cannot contain a comma, so
+# comma-joined ids are read as several too.
 REPEATABLE_PARAMS = frozenset({'classification', 'sample_type', 'cancer_type',
-                               'tissue_of_origin', *harmonized_query.REPEATABLE})
+                               'tissue_of_origin', 'project_id',
+                               *harmonized_query.REPEATABLE})
 
 # How to ask for several values of a parameter that takes one.
 _ONE_VALUE_HINTS = {
@@ -613,6 +619,27 @@ def sample_names_containing(text, access):
     return matches
 
 
+def parse_project_ids(value):
+    """``project_id`` as ObjectIds: one id, several (repeated or comma-joined), or none."""
+    values = value if isinstance(value, (list, tuple)) else [value]
+    values = [v for raw in values for v in (raw if isinstance(raw, (list, tuple)) else [raw])]
+    ids = []
+    for raw in values:
+        for part in str(raw or '').split(','):
+            part = part.strip()
+            if not part:
+                continue
+            try:
+                oid = ObjectId(part)
+            except (InvalidId, TypeError):
+                raise FeatureQueryError(
+                    f"'project_id' is not a valid project id: {part!r}.",
+                    'invalid_parameter')
+            if oid not in ids:
+                ids.append(oid)
+    return ids
+
+
 def non_gene_clauses(*, user, classifications=(), project_id=None,
                      sample_name=None, sample_name_contains=None,
                      project_name=None, sample_type=None,
@@ -635,13 +662,10 @@ def non_gene_clauses(*, user, classifications=(), project_id=None,
     if classification_clause:
         clauses.append(classification_clause)
 
-    if project_id:
-        try:
-            clauses.append({'project_id': ObjectId(project_id)})
-        except (InvalidId, TypeError):
-            raise FeatureQueryError(
-                f"'project_id' is not a valid project id: {project_id!r}.",
-                'invalid_parameter')
+    project_ids = parse_project_ids(project_id)
+    if project_ids:
+        clauses.append({'project_id': project_ids[0]} if len(project_ids) == 1
+                       else {'project_id': {'$in': project_ids}})
 
     if sample_name:
         clauses.append({'sample_name_lower': str(sample_name).strip().lower()})
@@ -750,6 +774,10 @@ def row_to_dict(row, fields, request=None):
         'sample_type': metadata.get('Sample_type'),
         'cancer_type': metadata.get('Cancer_type'),
         'tissue_of_origin': metadata.get('Tissue_of_origin'),
+        # The same sample in the controlled vocabularies: what the harmonized
+        # filters match and the search page shows. The three above are the
+        # submitter's text, kept as written for callers that filter on it.
+        'harmonized_values': harmonized_query.row_values(row.get('harmonized')),
         # Every row carries the URLs to fetch its data, so a search result is
         # directly actionable: find the samples, then pull exactly those.  The
         # search itself never returns payload -- a result set has no natural
@@ -881,7 +909,7 @@ def filters_from_params(params, user):
         classifications=parse_classifications(params.getlist('classification')
                                               if hasattr(params, 'getlist')
                                               else params.get('classification') or []),
-        project_id=params.get('project_id'),
+        project_id=_values(params, 'project_id'),
         sample_name=params.get('sample_name'),
         sample_name_contains=params.get('sample_name_contains'),
         project_name=params.get('project_name'),

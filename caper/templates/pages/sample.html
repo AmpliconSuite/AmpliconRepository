@@ -151,22 +151,111 @@
     </nav>
 </div>
 
-<div class='row' style="margin:auto; padding-top: 20px; padding-bottom: 50px">
-    <div class="col-md-9">
-        <h2>Sample: <span style="font-weight: 200">{{ sample_name }}</span></h2>
-        <h4>Project:  <a href="{% url 'project_page' project_name=project.linkid %}" style="font-weight: 200">{{ project.project_name }}</a></h4>
-        <h4>Reference build: <span style="font-weight: 200">{{ reference_genome }}</span></h4>
-        {% if standardized %}
+<style>
+    /* Sample header: the project page's header (pages/project.html, .ph-*) at a
+       sample's scale. The two metadata views share one overlay. */
+    .sh-head { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 36px; align-items: start; margin-bottom: 24px; }
+    .sh-main { min-width: 0; }
+    .sh-eyebrow { font-size: 0.82rem; color: #6c757d; letter-spacing: 0.06em; text-transform: uppercase; }
+    .sh-name { font-size: 2rem; font-weight: 500; margin: 0 0 10px; line-height: 1.15; overflow-wrap: anywhere; }
+    .sh-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 0; color: #6c757d; font-size: 0.95rem; }
+    .sh-meta .sh-dot { margin: 0 8px; opacity: 0.6; }
+    .sh-meta a { overflow-wrap: anywhere; }
+    .sh-meta .sh-fact { color: #343a40; }
+    .sh-ref { display: inline-flex; align-items: center; font-size: 0.9rem; font-weight: 600; letter-spacing: 0.02em;
+        padding: 2px 11px; border-radius: 999px; background: #007bff; color: #fff; white-space: nowrap; line-height: 1.4; margin-right: 10px; }
+    .sh-acts { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+    .sh-acts .btn { font-size: 0.875rem; white-space: nowrap; text-align: left; }
+    .sh-acts .btn > i { width: 1.25em; text-align: center; margin-right: 4px; }
+    .sh-acts .btn-primary { color: #fff; }
+    .sh-hint { font-size: 0.8em; line-height: 1.55; color: #6c757d; text-align: right; }
+    @media (max-width: 767px) {
+        .sh-head { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+        .sh-acts { flex-direction: row; flex-wrap: wrap; }
+        .sh-hint { text-align: left; flex-basis: 100%; }
+    }
+    #sampleMetadataModal .modal-dialog { width: 100%; max-width: min(880px, calc(100vw - 24px)); }
+    #sampleMetadataModal .modal-content { max-width: none; }
+    #sampleMetadataModal td, #sampleMetadataModal th { font-size: 0.92rem; background: none; }
+    #sampleMetadataModal td.std-source { font-size: 0.88rem; }
+    .sm-section + .sm-section { margin-top: 22px; }
+    .sm-h { font-size: 1rem; font-weight: 600; margin: 0 0 6px; }
+    .sm-h small { color: #5a6268; font-weight: 400; font-size: 0.88rem; margin-left: 4px; }
+    .sm-intro { color: #5a6268; font-size: 0.86rem; margin: -2px 0 8px; }
+    .sm-raw { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    .sm-raw th, .sm-raw td { padding: 3px 10px 3px 0; vertical-align: top; border-bottom: 1px solid #ececea; text-align: left; overflow-wrap: anywhere; }
+    .sm-raw th { font-weight: 600; white-space: nowrap; width: 1%; padding-right: 18px; }
+    .std-meta-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    .std-meta-table th, .std-meta-table td { padding: 3px 10px 3px 0; vertical-align: top; border-bottom: 1px solid #ececea; text-align: left; }
+    .std-meta-table th { font-weight: 600; white-space: nowrap; width: 1%; padding-right: 18px; }
+    .std-meta-hint { color: #6c757d; cursor: help; font-weight: normal; }
+    .std-source { color: #3b3e42; font-size: 0.88rem; }
+    .std-absent-text { color: #5a6268; font-style: italic; }
+    .std-badge { display: inline-block; font-size: 0.72rem; line-height: 1.3; padding: 0 6px;
+        border-radius: 8px; margin-left: 6px; vertical-align: 1px; white-space: nowrap; }
+    .std-badge-decided { background: #e3eefb; color: #1a4f8f; }
+    .std-badge-medium { background: #f0f0ee; color: #52514e; }
+    .std-badge-low { background: #fdf0d5; color: #7a5200; }
+    .std-tentative td:first-of-type { color: #7a5200; }
+    .std-changed { margin-top: 2px; font-size: 0.82rem; color: #8a3b12; }
+    .std-not-stated { color: #5a6268; font-size: 0.85rem; margin-top: 6px; }
+</style>
+
+<div class="sh-head" style="margin-left: auto; margin-right: auto; padding: 20px 15px 0;">
+    <div class="sh-main">
+        <div class="sh-eyebrow">Sample</div>
+        <h2 class="sh-name">{{ sample_name }}</h2>
+        <div class="sh-meta">
+            <span class="sh-ref" title="Reference genome build">{{ reference_genome }}</span>
+            <span>Project&nbsp;<a href="{% url 'project_page' project_name=project.linkid %}">{{ project.project_name }}</a></span>
+            {% for row in standardized %}{% if row.field == 'cancer_type' or row.field == 'specimen_kind' %}{% if row.value is not None and not row.tentative %}
+            <span class="sh-dot" aria-hidden="true">&middot;</span><span class="sh-fact" title="{{ row.label }} (standardized)">{{ row.value }}</span>
+            {% endif %}{% endif %}{% endfor %}
+        </div>
+    </div>
+    <aside class="sh-acts">
+        {% comment %}
+        These stay enabled for everyone.  Anonymous visitors are sent to a
+        one-off human check by @download_gate rather than being turned away, so
+        a disabled button here would misstate what is available.  The hint below
+        sets the expectation before the click.
+        {% endcomment %}
+        <a href="/project/{{ project.linkid }}/sample/{{ sample_name }}/download" class="btn btn-primary btn-sm"><i class="fas fa-download" aria-hidden="true"></i>Download Sample Data</a>
+        {% if sample_metadata %}
+        <a class="btn btn-primary btn-sm" href="/project/{{ project.linkid }}/sample/{{ sample_name }}/download_metadata"><i class="fas fa-download" aria-hidden="true"></i>Download Metadata</a>
+        {% endif %}
+        {% if standardized or standardized_not_stated or sample_metadata %}
+        <button type="button" class="btn btn-outline-primary btn-sm" data-toggle="modal" data-target="#sampleMetadataModal"><i class="fas fa-list-ul" aria-hidden="true"></i>View Metadata</button>
+        {% endif %}
+        {% if ec3d_available %}
+        <a class="btn btn-primary btn-sm" href="{% url 'ec3d_visualization' sample_name=sample_name %}" target="_blank"><i class="fas fa-cube" aria-hidden="true"></i>ec3D Visualization</a>
+        {% endif %}
+        {% if not user.is_authenticated %}
+        <div class="sh-hint"><i class="fas fa-info-circle"></i> One-time check before download.<br>
+            <a href="/accounts/login/">Log in</a> to skip it.</div>
+        {% endif %}
+    </aside>
+</div>
+
+{% if standardized or standardized_not_stated or sample_metadata %}
+<div class="modal fade" id="sampleMetadataModal" tabindex="-1" role="dialog" aria-labelledby="sampleMetadataModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="sampleMetadataModalLabel">Metadata &middot; {{ sample_name }}</h5>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+      </div>
+      <div class="modal-body">
+        {% if standardized or standardized_not_stated %}
         {% comment %}
         The sample's standardized values, each with where it came from. The
-        uploaded metadata below is unchanged and stays one click away: these
-        are read from it (or decided by a reviewer), never written over it.
+        uploaded metadata below is unchanged: these are read from it (or
+        decided by a reviewer), never written over it.
         {% endcomment %}
-        <details class="std-meta">
-            <summary class="std-meta-title">Standardized metadata
-                <span class="std-meta-count">({{ standardized|length }} field{{ standardized|length|pluralize }})</span>
-                <span class="std-meta-hint" title="Values mapped to shared vocabularies (OncoTree for cancer types) so samples from different projects can be searched together. The metadata as uploaded is under View Metadata.">&#9432;</span>
-            </summary>
+        <section class="sm-section">
+            <h6 class="sm-h">Standardized<small>{{ standardized|length }} field{{ standardized|length|pluralize }}</small></h6>
+            <p class="sm-intro">Mapped to shared vocabularies (OncoTree for cancer types), so samples from different projects can be searched together.</p>
+            {% if standardized %}
             <table class="std-meta-table">
                 <tbody>
                 {% for row in standardized %}
@@ -190,87 +279,29 @@
                 {% endfor %}
                 </tbody>
             </table>
+            {% endif %}
             {% if standardized_not_stated %}
             <div class="std-not-stated">Not stated: {{ standardized_not_stated|join:", " }}</div>
             {% endif %}
-        </details>
-        <style>
-            .std-meta { margin: 10px 0 12px; max-width: 980px; }
-            .std-meta-title { font-weight: 600; font-size: 1.05rem; margin-bottom: 4px; cursor: pointer; }
-            .std-meta-count { color: #6c757d; font-weight: normal; font-size: 0.9rem; }
-            .std-meta-hint { color: #6c757d; cursor: help; font-weight: normal; }
-            .std-meta-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
-            .std-meta-table th, .std-meta-table td { padding: 3px 10px 3px 0; vertical-align: top;
-                border-bottom: 1px solid #ececea; text-align: left; }
-            .std-meta-table th { font-weight: 600; white-space: nowrap; width: 1%; padding-right: 18px; }
-            .std-source { color: #5f5e5a; font-size: 0.85rem; }
-            .std-absent-text { color: #8a8a85; font-style: italic; }
-            .std-badge { display: inline-block; font-size: 0.72rem; line-height: 1.3; padding: 0 6px;
-                border-radius: 8px; margin-left: 6px; vertical-align: 1px; white-space: nowrap; }
-            .std-badge-decided { background: #e3eefb; color: #1a4f8f; }
-            .std-badge-medium { background: #f0f0ee; color: #52514e; }
-            .std-badge-low { background: #fdf0d5; color: #7a5200; }
-            .std-tentative td:first-of-type { color: #7a5200; }
-            .std-changed { margin-top: 2px; font-size: 0.82rem; color: #8a3b12; }
-            .std-not-stated { color: #6c757d; font-size: 0.85rem; margin-top: 4px; }
-        </style>
+        </section>
         {% endif %}
-        <button class="btn btn-primary" type="button" data-toggle="collapse" data-target="#collapseExample" aria-expanded="false" aria-controls="collapseExample"><a style="color: white">View Metadata</a></button>
-        <div class="collapse" id="collapseExample" style="padding-top:10px">
-            <div class="card card-body">
-                <div style="overflow-y: auto; max-height: 400px;">
-                    <table class="table table-bordered table-striped">
-                        <thead class="thead-dark">
-                            <tr>
-                                <th>Field  </th>
-                                <th>Value</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for key, item in sample_metadata.items %}
-                            <tr>
-                                <td>{{ key }}</td>
-                                <td>{{ item }}</td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-3" style='text-align:right'>
-        {% comment %}
-        These stay enabled for everyone.  Anonymous visitors are sent to a
-        one-off human check by @download_gate rather than being turned away, so
-        a disabled button here would misstate what is available.  The hint below
-        sets the expectation before the click.
-        {% endcomment %}
-        <a href="/project/{{ project.linkid }}/sample/{{ sample_name }}/download" style="color: white; margin-bottom: 8px;" class="btn btn-primary">Download Sample Data</a>
         {% if sample_metadata %}
-        <a class="btn btn-primary" href="/project/{{ project.linkid }}/sample/{{ sample_name }}/download_metadata" style="color: white; margin-bottom: 8px;">Download Metadata</a>
+        <section class="sm-section">
+            <h6 class="sm-h">As uploaded<small>{{ sample_metadata|length }} field{{ sample_metadata|length|pluralize }}</small></h6>
+            <table class="sm-raw">
+                <tbody>
+                {% for key, item in sample_metadata.items %}
+                <tr><th scope="row">{{ key }}</th><td>{{ item }}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </section>
         {% endif %}
-        {% if not user.is_authenticated %}
-        {% comment %}
-        The parent column is text-align:right, so an unconstrained paragraph
-        wraps mid-phrase and strands words like "Log in" on their own line.
-        Fixed width plus explicit line breaks keep the two lines balanced.
-        {% endcomment %}
-        <div class="text-muted"
-             style="font-size: 0.8em; line-height: 1.55; max-width: 16rem;
-                    margin-left: auto; margin-bottom: 8px;">
-            <i class="fas fa-info-circle"></i> One-time check before download.<br>
-            <a href="/accounts/login/">Log in</a> to skip it.
-        </div>
-        {% endif %}
-
-        {% if ec3d_available %}
-        <a class="btn btn-primary" href="{% url 'ec3d_visualization' sample_name=sample_name %}" target="_blank" style="color: white;">ec3D Visualization</a>
-        {% endif %}
+      </div>
     </div>
-
-
+  </div>
 </div>
+{% endif %}
 
 {% if graph %}
     <div class="row " style="margin: auto;">

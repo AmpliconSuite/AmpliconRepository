@@ -96,8 +96,9 @@ Page with `limit`, then send the value of the response's `next_cursor` back as
 different words; `?next_cursor=` is a `400`.
 
 The filters not shown above are `project_id` and `project_name`, which scope a
-query to one project (`project_name` is an exact match with case folded — not
-the substring match `/api/v1/projects/?name=` does), `oncogenes_only=true`,
+query by project (`project_id` repeats for several projects, as OR;
+`project_name` is one exact name with case folded — not the substring match
+`/api/v1/projects/?name=` does), `oncogenes_only=true`,
 which drops rows carrying no catalogued oncogene, and `reference_build` (the
 builds the facets endpoint lists; `GRCh37` and `GRCh38` fold to `hg19` and `hg38`). `fields=` returns only the row fields you name, which
 is worth doing on any query wide enough to need paging.
@@ -241,18 +242,36 @@ meaning; the harmonized ones are separate parameters:
 - `grouping`: a named set of codes searched as one. `?grouping=GBM` is
   glioblastoma of any IDH status, including samples labelled before the 2021
   WHO reclassification.
-- `species` (taxon id or name), `specimen_kind`, `disease_state`, `sex`,
-  `assay_strategy`, `assay_analyte`, `assay_resolution`, `assay_read_type`:
-  closed lists; the facets endpoint shows each one's values, and the OpenAPI
-  document lists them all.
+- `species` (taxon id or name), `specimen_kind`, `specimen_site`,
+  `disease_state`, `sex`, `assay_strategy`, `assay_analyte`,
+  `assay_resolution`, `assay_read_type`: closed lists; the facets endpoint
+  shows each one's values, and the OpenAPI document lists them all.
+  `specimen_site` is where the sample was taken (`?specimen_site=LIVER`,
+  `lymph_node`): for a metastasis, the metastasis; the primary tumour's organ
+  is the cancer type's. `sex`, `disease_state` and `specimen_site` take
+  `not_stated` for a sample with no value.
+- `idh_status` (`mutant`, `wildtype`), `h3_status` (`k27_altered`,
+  `g34_mutant`, `wildtype`), `codel_1p19q` (`codeleted`, `non_codeleted`):
+  glioma markers, as the metadata states them or as the cancer type names
+  them (GB is IDH-wildtype, ODG IDH-mutant and 1p/19q-codeleted).
+  `?idh_status=mutant&oncotree=DIFG` is the IDH-mutant diffuse gliomas.
 - `pediatric=true` (under 18), `has_os=true` (overall survival data),
   `age_min` and `age_max` (years, inclusive; samples with an age in years
   only).
 - `min_confidence` (`low`, `medium`, `high`, `human`): keep only samples none
   of whose harmonized values is below it.
+- `confidence` (`high`, `medium`, `low`, several an OR): keep samples whose
+  least certain harmonized value is at that level; a value a person decided
+  counts as high.
 
 Several values of one of these are an OR, repeated or comma-joined. A value
 outside the vocabulary is a `400` naming the valid ones, never an empty result.
+
+Each row from `/api/v1/features/` carries `harmonized_values`: the sample's
+values as the filters match them (`cancer_type` as an OncoTree code with
+`cancer_type_name`, `tissue`, `specimen_site`, `sex`, `age_years`, ...) and
+`confidence`, the level of its least certain value. Prefer these to the
+free-text fields when you report what a sample is.
 
 Each sample from `/api/v1/features/samples/` and from the one-sample endpoint
 carries `harmonized`: per field, the value or the reason there is none

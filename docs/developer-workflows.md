@@ -137,3 +137,24 @@ docker exec -w /srv/caper amplicon-dev /opt/venv/bin/python -m caper.shutdown_mo
 On prod the container is `amplicon-prod` and the database `caper`; `on` and
 `off` there are prod writes. Its docstring explains why "no running tasks" means
 no task younger than about an hour.
+
+## Running manage.py on a server
+
+Every `manage.py` start, a read-only `shell` or `--check` included, runs the
+startup temp sweep: it deletes directories older than five minutes under
+`CAPER_TMP_ROOT` (default `./tmp`, which is `/srv/caper/tmp` in the
+containers). To keep an operator's command away from the uploads' temp dirs,
+point it at a fresh empty directory created *inside* the container, and check
+it before starting:
+```bash
+docker exec amplicon-prod bash -c 'set -euo pipefail; set -a; source /srv/caper/config.sh; set +a
+  export S3_STATIC_FILES=FALSE CAPER_TMP_ROOT=$(mktemp -d /tmp/ops.XXXXXX)
+  [ -d "$CAPER_TMP_ROOT" ] && [ -z "$(ls -A "$CAPER_TMP_ROOT")" ] || exit 8
+  cd /srv/caper && /opt/venv/bin/python -W ignore manage.py rebuild_feature_index --check'
+```
+Put anything longer in a file and run it with `ssh ... 'bash -s' < file`, not
+as nested quotes. On 2026-12-11 a quoting slip delivered `CAPER_TMP_ROOT=`
+(empty); the sweep took that as the working directory, `/srv/caper`, and
+deleted the application code. The sweep now refuses an empty root and any root
+that is or contains the application directory, but the check above is still
+the operator's job.

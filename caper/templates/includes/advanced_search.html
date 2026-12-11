@@ -1,0 +1,196 @@
+{% load harmonized_search %}
+{% comment %}
+The Advanced search form, above the results on /search_results/.
+
+It submits by GET, so the address bar holds a link to the search; the view
+reads the same names from a link as from the home box's POST. The names are
+the API's (/api/v1/features/), parsed by the same code, and the options come
+from the vocabulary through the harmonized_search_form tag.
+
+Genes, cancer types and the sample box are wired by gene_autocomplete.html
+(header.html includes it on every page): it finds this form by its id and
+the data-gene-chips / data-cancer-chips boxes. Projects and specimen sites are
+picked here, from lists the view and the tag supply, every match listed.
+
+Each filter's controls are written once. A pill opens them in a small
+overlay; All filters moves every one of them into one large overlay and back.
+The overlay is inside the form, so whatever is set there is submitted.
+{% endcomment %}
+{% harmonized_search_form user_query as hs %}
+<style>
+{% include "includes/advanced_search.css" %}
+</style>
+
+<form id="searchForm" class="adv-search" action="{% url 'search_results' %}" method="get"{% if not landing %} data-searched{% endif %}>
+  <div class="adv-r1">
+    <div class="adv-gwrap">
+      <div class="gene-chips adv-chips" data-gene-chips>
+        <span class="adv-tag" data-gene-label>Genes</span>
+        {% for chip in user_query.gene_chips %}<span class="gene-chip" data-term="{{ chip.term }}"{% if chip.title %} title="{{ chip.title }}"{% endif %}><input type="hidden" name="gene" value="{{ chip.term }}">{{ chip.term }}<button type="button" class="gene-chip-remove" aria-label="Remove {{ chip.term }}">&times;</button></span>{% endfor %}
+        <input type="text" class="gene-chip-input" name="genequery" id="genequery" aria-label="Add a gene"
+               placeholder="{% if user_query.gene_terms %}Add a gene{% else %}e.g. MYC{% endif %}">
+      </div>
+      <div class="gene-match adv-gm"{% if user_query.gene_terms|length < 2 %} hidden{% endif %}>
+        <span>Samples with</span>
+        <span class="adv-seg" role="radiogroup" aria-label="Any or all of the genes">
+          <input type="radio" name="gene_match" value="any" id="adv-gm-any"{% if user_query.gene_match != 'all' %} checked{% endif %}><label for="adv-gm-any">any</label><input type="radio" name="gene_match" value="all" id="adv-gm-all"{% if user_query.gene_match == 'all' %} checked{% endif %}><label for="adv-gm-all">all</label>
+        </span>
+        <span>of these genes</span>
+        <span class="gene-scope adv-seg" role="radiogroup" aria-label="Where all of them must be"{% if user_query.gene_match != 'all' %} hidden{% endif %}>
+          <input type="radio" name="gene_scope" value="amplicon" id="adv-gs-amp"{% if user_query.gene_scope != 'sample' %} checked{% endif %}><label for="adv-gs-amp">on the same amplicon</label><input type="radio" name="gene_scope" value="sample" id="adv-gs-sample"{% if user_query.gene_scope == 'sample' %} checked{% endif %}><label for="adv-gs-sample">anywhere in the sample</label>
+        </span>
+      </div>
+    </div>
+    <div class="adv-pwrap">
+      <div class="adv-chips adv-chips-p" data-project-chips>
+        <span class="adv-tag">Projects</span>
+        {% for chip in project_chips %}<span class="adv-chip adv-chip-p" data-value="{{ chip.id }}" data-text="{{ chip.name }}"><input type="hidden" name="project_id" value="{{ chip.id }}">{{ chip.name }}<button type="button" aria-label="Remove {{ chip.name }}">&times;</button></span>{% endfor %}
+        {% if project_contains %}<span class="adv-chip adv-chip-p" data-value="~" data-text="name contains {{ project_contains }}"><input type="hidden" name="project_name" value="{{ project_contains }}">name contains &ldquo;{{ project_contains }}&rdquo;<button type="button" aria-label="Remove the project name text">&times;</button></span>{% endif %}
+        <input type="text" class="adv-chip-in adv-proj-in" placeholder="e.g. PCAWG" aria-label="Add a project" autocomplete="off">
+      </div>
+      <div class="adv-suggest adv-psug" hidden></div>
+    </div>
+    <div class="adv-chips adv-chips-s">
+      <span class="adv-tag">Sample</span>
+      <input type="text" class="adv-chip-in" name="metadata_sample_name" id="metadata_sample_name" data-fill-on-choose
+             value="{{ user_query.metadata_sample_name|default:'' }}" placeholder="e.g. NCIH2170" aria-label="Sample name"
+             title='Part of a name matches. * anchors (NCIH*), "quotes" match exactly, | is OR, &amp; is AND.'>
+    </div>
+    <button type="submit" class="adv-go">Search</button>
+  </div>
+
+  <div class="adv-r2"><span class="adv-rl">Amplification</span>
+    <label class="adv-tg" title="Extrachromosomal DNA"><input type="checkbox" name="classquery" value="ecDNA" data-label="ecDNA" id="class-ecDNA"{% if user_query.search_submitted %}{% if "ECDNA" in user_query.classquery|upper %} checked{% endif %}{% else %} checked{% endif %}><span>ecDNA</span></label>
+    <label class="adv-tg" title="Focal amplification in neochromosome"><input type="checkbox" name="classquery" value="FAN" data-label="FAN" id="class-fan"{% if user_query.search_submitted %}{% if "FAN" in user_query.classquery|upper %} checked{% endif %}{% else %} checked{% endif %}><span>FAN</span></label><a class="adv-help" href="https://github.com/AmpliconSuite/AmpliconClassifier/blob/main/docs/fan_primer.md" target="_blank" rel="noopener noreferrer" title="Focal amplification in neochromosome - click to read more" aria-label="Focal amplification in neochromosome - click to read more"><i class="far fa-question-circle"></i></a>
+    <label class="adv-tg" title="Breakage-fusion-bridge"><input type="checkbox" name="classquery" value="BFB" data-label="BFB" id="class-bfb"{% if user_query.search_submitted %}{% if "BFB" in user_query.classquery|upper %} checked{% endif %}{% else %} checked{% endif %}><span>BFB</span></label>
+    <label class="adv-tg"><input type="checkbox" name="classquery" value="complex non-cyclic" data-label="Complex non-cyclic" id="class-complex"{% if user_query.search_submitted %}{% if "COMPLEX NON-CYCLIC" in user_query.classquery|upper %} checked{% endif %}{% else %} checked{% endif %}><span>Complex non-cyclic</span></label>
+    <label class="adv-tg" title="Linear amplification"><input type="checkbox" name="classquery" value="linear amplification" data-label="Linear" id="class-linear"{% if user_query.search_submitted %}{% if "LINEAR AMPLIFICATION" in user_query.classquery|upper %} checked{% endif %}{% else %} checked{% endif %}><span>Linear</span></label>
+    <label class="adv-tg" title="Samples where no focal amplification was found"><input type="checkbox" name="classquery" value="no-amp" data-label="No-Amp (sample)" id="class-noamp"{% if user_query.search_submitted %}{% if user_query.include_no_amp %} checked{% endif %}{% else %} checked{% endif %}><span>No-Amp (sample)</span></label>
+    <span class="adv-amphint"></span>
+  </div>
+
+  <div class="adv-r2 adv-r3"><span class="adv-rl">Samples</span>
+    <button type="button" class="adv-allbtn" aria-haspopup="dialog" title="Open every sample filter in one panel"><i class="fas fa-sliders-h" aria-hidden="true"></i> All filters&hellip;</button>
+    <span class="adv-f" data-f="cancer"><button type="button" class="adv-pill" data-title="Cancer type" aria-haspopup="true">Cancer type <i class="fas fa-caret-down"></i></button>
+      <div class="adv-pop adv-pop-wide" hidden>
+        <div class="adv-body" data-body="cancer">
+          <div class="form-control cancer-chips" data-cancer-chips>
+            {% for chip in hs.chips %}<span class="cancer-chip" data-param="{{ chip.param }}" data-value="{{ chip.value }}"><input type="hidden" name="{{ chip.param }}" value="{{ chip.value }}">{{ chip.text }}<button type="button" class="cancer-chip-remove" aria-label="Remove {{ chip.text }}">&times;</button></span>{% endfor %}
+            <input type="text" class="cancer-chip-input" name="cancer_type_text" id="cancer_type_text" aria-label="Cancer type"
+                   data-empty-placeholder="Search {% if hs.types %}{{ hs.types }} {% endif %}cancer types, e.g. lung, LUAD, sarcoma"
+                   placeholder="{% if hs.chips %}Add a type{% else %}Search {% if hs.types %}{{ hs.types }} {% endif %}cancer types, e.g. lung, LUAD, sarcoma{% endif %}">
+          </div>
+          <div class="adv-ct-bar" data-ct-bar{% if not hs.chips %} hidden{% endif %}><span data-ct-count>{{ hs.chips|length }} picked</span><a href="#" class="adv-ctclear">Clear all</a></div>
+          <div data-ct-browse>
+            {% if hs.groups %}<details class="adv-grpbox"{% if hs.groups_open %} open{% endif %}><summary class="adv-grpsum"><b>Cancer type groups</b> <span class="adv-grpnames">{% for g in hs.groups %}{% if not forloop.first %} &middot; {% endif %}{{ g.short }}{% endfor %}</span></summary>
+            <div class="adv-grplist">
+              {% for g in hs.groups %}<label class="adv-ck adv-grp"><input type="checkbox" data-group="{{ g.value }}" data-name="{{ g.name }}"{% if g.checked %} checked{% endif %}><span><b>{{ g.name }}</b>{% if g.hint %}<span class="adv-hint">{{ g.hint }}</span>{% endif %}</span><span class="adv-n">{{ g.count }}</span></label>
+              {% endfor %}
+            </div></details>{% endif %}
+            <div class="adv-sub">By tissue <span>&middot; its cancer types &middot; public samples</span></div>
+            <div class="adv-tislist">
+              {% for t in hs.tissues %}<label class="adv-ck adv-tis"><input type="checkbox" data-tissue="{{ t.value }}" data-name="{{ t.name }}"{% if t.checked %} checked{% endif %}><span><b>{{ t.name }}</b>{% if t.types %} <button type="button" class="adv-drill" data-drill="{{ t.value }}" data-name="{{ t.name }}" data-n="{{ t.count }}" aria-label="Show the {{ t.types }} cancer type{{ t.types|pluralize }} in {{ t.name }}">{{ t.types }} type{{ t.types|pluralize }}&nbsp;&rsaquo;</button>{% endif %}</span><span class="adv-n">{{ t.count }}</span></label>
+              {% endfor %}
+            </div>
+          </div>
+          <div class="adv-drillpane" data-ct-pane hidden></div>
+          <p class="adv-note">Selecting a tissue includes every <a href="https://oncotree.mskcc.org/" target="_blank" rel="noopener">OncoTree</a> cancer type under it.</p>
+        </div>
+        <div class="adv-pop-foot"><a href="#" class="adv-pclear">Clear</a><button type="button" class="adv-pdone">Done</button></div>
+      </div>
+    </span>
+    <span class="adv-f" data-f="specimen"><button type="button" class="adv-pill" data-title="Specimen" aria-haspopup="true">Specimen <i class="fas fa-caret-down"></i></button>
+      <div class="adv-pop" hidden>
+        <div class="adv-body" data-body="specimen">
+          {% for o in hs.specimen_kind.options %}{% include "includes/adv_check.html" with name="specimen_kind" %}{% endfor %}
+          <div class="adv-lab adv-sitelab">Specimen site</div>
+          <div class="adv-pickwrap"><input type="text" class="adv-in adv-site-in" placeholder="Pick or type a site, e.g. liver" aria-label="Specimen site" autocomplete="off"><div class="adv-suggest adv-ssug" hidden></div></div>
+          <div class="adv-cur" data-site-chips>{% for c in hs.site_chips %}<span class="adv-chip" data-value="{{ c.value }}" data-text="{{ c.text }}"><input type="hidden" name="specimen_site" value="{{ c.value }}">{{ c.text }}<button type="button" aria-label="Remove {{ c.text }}">&times;</button></span>{% endfor %}</div>
+          <p class="adv-note">Where the sample was taken: for a metastasis, the metastasis. The original tumour's organ is its cancer type.</p>
+        </div>
+        <div class="adv-pop-foot"><a href="#" class="adv-pclear">Clear</a><button type="button" class="adv-pdone">Done</button></div>
+      </div>
+    </span>
+    <span class="adv-f" data-f="disease"><button type="button" class="adv-pill" data-title="Tumour sampled" aria-haspopup="true">Tumour sampled <i class="fas fa-caret-down"></i></button>
+      <div class="adv-pop" hidden>
+        <div class="adv-body" data-body="disease">
+          {% for o in hs.disease_state.options %}{% include "includes/adv_check.html" with name="disease_state" %}{% endfor %}
+          <p class="adv-note">The lesion, not the patient: a biopsy of a primary tumour that has spread is still a primary tumour sample.</p>
+        </div>
+        <div class="adv-pop-foot"><a href="#" class="adv-pclear">Clear</a><button type="button" class="adv-pdone">Done</button></div>
+      </div>
+    </span>
+    <span class="adv-f" data-f="glioma"><button type="button" class="adv-pill" data-title="Glioma markers" aria-haspopup="true">Glioma markers <i class="fas fa-caret-down"></i></button>
+      <div class="adv-pop" hidden>
+        <div class="adv-body" data-body="glioma">
+          <div class="adv-lab">IDH</div>
+          <div class="adv-inline">{% for o in hs.idh_status.options %}{% include "includes/adv_check.html" with name="idh_status" %}{% endfor %}</div>
+          <div class="adv-lab">H3</div>
+          <div class="adv-inline">{% for o in hs.h3_status.options %}{% include "includes/adv_check.html" with name="h3_status" %}{% endfor %}</div>
+          <div class="adv-lab">1p/19q</div>
+          <div class="adv-inline">{% for o in hs.codel_1p19q.options %}{% include "includes/adv_check.html" with name="codel_1p19q" %}{% endfor %}</div>
+          <p class="adv-note">As the metadata states it, or as a glioma's cancer type names it: Glioblastoma, IDH-wildtype is IDH-wildtype.</p>
+        </div>
+        <div class="adv-pop-foot"><a href="#" class="adv-pclear">Clear</a><button type="button" class="adv-pdone">Done</button></div>
+      </div>
+    </span>
+    <span class="adv-f" data-f="patient"><button type="button" class="adv-pill" data-title="Patient" aria-haspopup="true">Patient <i class="fas fa-caret-down"></i></button>
+      <div class="adv-pop" hidden>
+        <div class="adv-body" data-body="patient">
+          <div class="adv-lab">Sex</div>
+          <div class="adv-inline">{% for o in hs.sex.options %}{% include "includes/adv_check.html" with name="sex" %}{% endfor %}</div>
+          <div class="adv-lab">Age (years)</div>
+          <div class="adv-age"><input type="number" min="0" step="any" class="adv-in" name="age_min" value="{{ hs.age_min }}" placeholder="from" aria-label="Age at least"><span>to</span><input type="number" min="0" step="any" class="adv-in" name="age_max" value="{{ hs.age_max }}" placeholder="to" aria-label="Age at most"></div>
+          <div class="adv-inline adv-mt"><label class="adv-ck"><input type="checkbox" name="has_os" value="true" data-label="has survival data"{% if hs.has_os %} checked{% endif %}><span><b>Has overall survival data</b></span></label></div>
+          <div class="adv-lab">Species</div>
+          <div class="adv-seg" role="radiogroup" aria-label="Species">{% for o in hs.species %}<input type="radio" name="species" id="adv-species-{{ o.value|default:'any' }}" value="{{ o.value }}" data-label="{{ o.label }}"{% if o.checked %} checked{% endif %}><label for="adv-species-{{ o.value|default:'any' }}">{{ o.label }}</label>{% endfor %}</div>
+        </div>
+        <div class="adv-pop-foot"><a href="#" class="adv-pclear">Clear</a><button type="button" class="adv-pdone">Done</button></div>
+      </div>
+    </span>
+    <span class="adv-f" data-f="seq"><button type="button" class="adv-pill" data-title="Sequencing" aria-haspopup="true">Sequencing <i class="fas fa-caret-down"></i></button>
+      <div class="adv-pop" hidden>
+        <div class="adv-body" data-body="seq">
+          <div class="adv-lab">Read type</div>
+          <div class="adv-pair">{% for o in hs.read_type.options %}{% include "includes/adv_check.html" with name="assay_read_type" %}{% endfor %}</div>
+          <div class="adv-lab">Analyte</div>
+          <div class="adv-pair">{% for o in hs.analyte.options %}{% include "includes/adv_check.html" with name="assay_analyte" %}{% endfor %}</div>
+          <div class="adv-lab">Reference genome</div>
+          <div class="adv-seg" role="radiogroup" aria-label="Reference genome">{% for o in hs.reference %}<input type="radio" name="reference_build" id="adv-ref-{{ o.value|default:'any' }}" value="{{ o.value }}" data-label="{{ o.label }}"{% if o.checked %} checked{% endif %}><label for="adv-ref-{{ o.value|default:'any' }}">{{ o.label }}</label>{% endfor %}</div>
+        </div>
+        <div class="adv-pop-foot"><a href="#" class="adv-pclear">Clear</a><button type="button" class="adv-pdone">Done</button></div>
+      </div>
+    </span>
+    <span class="adv-f" data-f="conf"><button type="button" class="adv-pill" data-title="Metadata confidence" aria-haspopup="true">Metadata confidence <i class="fas fa-caret-down"></i></button>
+      <div class="adv-pop" hidden>
+        <div class="adv-body" data-body="conf">
+          {% for o in hs.confidence.options %}{% include "includes/adv_check.html" with name="confidence" %}{% endfor %}
+          <p class="adv-note">Judged by the sample's least certain standardized value, over its whole record.</p>
+        </div>
+        <div class="adv-pop-foot"><a href="#" class="adv-pclear">Clear</a><button type="button" class="adv-pdone">Done</button></div>
+      </div>
+    </span>
+    {% for x in hs.extra %}<span class="adv-chip adv-chip-x" title="Set by the link this search came from"><input type="hidden" name="{{ x.name }}" value="{{ x.value }}">{{ x.text }}<button type="button" aria-label="Remove {{ x.text }}">&times;</button></span>{% endfor %}
+    <span class="adv-samphint"></span>
+    <a href="#" class="adv-clear" hidden>Clear all</a>
+    <span class="adv-stale" hidden aria-live="polite">Changed: click Update search to see the new results</span>
+  </div>
+
+  <div class="adv-ov" hidden>
+    <div class="adv-dlg" role="dialog" aria-modal="true" aria-label="All filters">
+      <button type="button" class="adv-x" aria-label="Close">&times;</button>
+      <div class="adv-dlg-b">
+        <div class="adv-col" data-slots="cancer glioma"></div>
+        <div class="adv-col" data-slots="specimen disease"></div>
+        <div class="adv-col" data-slots="patient seq conf"></div>
+      </div>
+      <div class="adv-dlg-f"><a href="#" class="adv-clear2">Clear all</a><span class="adv-dlg-sum"></span><button type="submit" class="adv-go adv-go2">Search</button></div>
+    </div>
+  </div>
+</form>
+{{ project_choices|json_script:"adv-projects" }}
+{{ hs.sites|json_script:"adv-sites" }}
+{{ hs.glioma_codes|json_script:"adv-glioma-codes" }}
+<script>
+{% include "includes/advanced_search.js" %}
+</script>

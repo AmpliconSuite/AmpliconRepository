@@ -245,64 +245,7 @@
 
         <div id="addMetadataContent" class="collapse" aria-labelledby="addMetadataHeader" data-parent="#accordion">
             <div class="card-body">
-                <p>
-                    Please upload a file in one of the following formats:
-                    <ul>
-                        <li><strong>CSV:</strong> Comma-separated values file.</li>
-                        <li><strong>TSV:</strong> Tab-separated values file.</li>
-                        <li><strong>XLSX:</strong> Excel spreadsheet file.</li>
-                    </ul>
-                </p>
-                <p>
-                    Ensure that:
-                    <ul>
-                        <li><strong>The first column</strong> is <b>"sample_name"</b> (e.g., "Sample_001").</li>
-                        <li><strong>The second column</strong> is <b>"cancer_type"</b> (e.g., "Lung Cancer").</li>
-                        <li><strong>All other columns</strong> are metadata fields associated with the sample.</li>
-                        <li><strong>Maximum size:</strong> this depends on the project, because its samples and metadata share one 16 MB record. As a guide, a CSV or TSV of up to about 3 MB fits a project of up to about 2,000 features, and about 1 MB fits one of up to about 7,000. Wide sheets take more room, since each sample repeats the column names. A sheet that won't fit is refused with a message, and nothing is changed.</li>
-                        <li>If a column named <strong>sample_name_alias</strong> is included, you will have the option of renaming samples names to the alias names after the project is created.</li>
-                        
-                    </ul>
-                </p>
-
-                <table class="table table-bordered table-striped">
-                    <thead class="thead-dark">
-                        <tr>
-                            <th>sample_name</th>
-                            <th>cancer_type</th>
-                            <th>sample_type</th>
-                            <th>tissue_source_site</th>
-                            <th>race</th>
-                            <th>ethnicity</th>
-                            <th>tumor_stage</th>
-                            <th>... (additional columns)</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr>
-                            <td>Sample_001</td>
-                            <td>Lung Cancer</td>
-                            <td>Tumor</td>
-                            <td>Lung</td>
-                            <td>Asian</td>
-                            <td>Hispanic</td>
-                            <td>Stage II</td>
-                            <td>...</td>
-                        </tr>
-                        <tr>
-                            <td>Sample_002</td>
-                            <td>Breast Cancer</td>
-                            <td>Normal</td>
-                            <td>Breast</td>
-                            <td>White</td>
-                            <td>Non-Hispanic</td>
-                            <td>Stage I</td>
-                            <td>...</td>
-                        </tr>
-                    </tbody>
-                </table>
-
-                <h4>Note: Supported file types are <b>.csv</b>, <b>.tsv</b>, and <b>.xlsx</b>. Ensure your file is properly formatted!</h4>
+                {% include "includes/metadata_sheet_guide.html" %}
                 <hr>
                 <div style="margin-bottom: 5px;">
                     <label for="metadataFileInput">Upload Metadata File:</label>
