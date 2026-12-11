@@ -80,13 +80,13 @@ The overlay is inside the form, so whatever is set there is submitted.
                    placeholder="{% if hs.chips %}Add a type{% else %}Search {% if hs.types %}{{ hs.types }} {% endif %}cancer types, e.g. lung, LUAD, sarcoma{% endif %}">
           </div>
           <div class="adv-ct-bar" data-ct-bar{% if not hs.chips %} hidden{% endif %}><span data-ct-count>{{ hs.chips|length }} picked</span><a href="#" class="adv-ctclear">Clear all</a></div>
-          <p class="adv-note adv-ct-how">Type to search every cancer type and subtype{% if hs.types %} ({{ hs.types }} in public data){% endif %}, or browse them below: tick a group or a whole tissue, or open a tissue's types to pick some.</p>
+          <p class="adv-note adv-ct-how">Type to search every cancer type and subtype{% if hs.types %} ({{ hs.types }} in public data){% endif %}, or browse them below: tick a whole tissue, or open its types to pick some.</p>
           <div data-ct-browse>
-            {% if hs.groups %}<div class="adv-sub">Across tissues <span>&middot; types from several tissues &middot; public samples</span></div>
+            {% if hs.groups %}<details class="adv-grpbox"{% if hs.groups_open %} open{% endif %}><summary class="adv-sub">Cancer type groups <span>&middot; {{ hs.groups|length }} groups of types from several tissues</span></summary>
             <div class="adv-grplist">
               {% for g in hs.groups %}<label class="adv-ck adv-grp"><input type="checkbox" data-group="{{ g.value }}" data-name="{{ g.name }}"{% if g.checked %} checked{% endif %}><span><b>{{ g.name }}</b>{% if g.hint %}<span class="adv-hint">{{ g.hint }}</span>{% endif %}</span><span class="adv-n">{{ g.count }}</span></label>
               {% endfor %}
-            </div>{% endif %}
+            </div></details>{% endif %}
             <div class="adv-sub">By tissue <span>&middot; its cancer types &middot; public samples</span></div>
             <div class="adv-tislist">
               {% for t in hs.tissues %}<label class="adv-ck adv-tis"><input type="checkbox" data-tissue="{{ t.value }}" data-name="{{ t.name }}"{% if t.checked %} checked{% endif %}><span><b>{{ t.name }}</b>{% if t.types %} <button type="button" class="adv-drill" data-drill="{{ t.value }}" data-name="{{ t.name }}" data-n="{{ t.count }}" aria-label="Show the {{ t.types }} cancer type{{ t.types|pluralize }} in {{ t.name }}">{{ t.types }} type{{ t.types|pluralize }}&nbsp;&rsaquo;</button>{% endif %}</span><span class="adv-n">{{ t.count }}</span></label>
@@ -170,6 +170,7 @@ The overlay is inside the form, so whatever is set there is submitted.
     </span>
     <button type="button" class="adv-allbtn"><i class="fas fa-sliders-h" aria-hidden="true"></i> All filters</button>
     {% for x in hs.extra %}<span class="adv-chip adv-chip-x" title="Set by the link this search came from"><input type="hidden" name="{{ x.name }}" value="{{ x.value }}">{{ x.text }}<button type="button" aria-label="Remove {{ x.text }}">&times;</button></span>{% endfor %}
+    <span class="adv-samphint"></span>
     <a href="#" class="adv-clear" hidden>Clear all</a>
     <span class="adv-stale" hidden aria-live="polite">Changed: click Update search to see the new results</span>
   </div>
@@ -188,6 +189,7 @@ The overlay is inside the form, so whatever is set there is submitted.
 </form>
 {{ project_choices|json_script:"adv-projects" }}
 {{ hs.sites|json_script:"adv-sites" }}
+{{ hs.glioma_codes|json_script:"adv-glioma-codes" }}
 <script>
 {% include "includes/advanced_search.js" %}
 </script>

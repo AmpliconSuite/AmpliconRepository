@@ -96,6 +96,12 @@
 .adv-tis > span:first-of-type{flex-direction:row;align-items:baseline;gap:5px}
 .adv-tis-types{white-space:nowrap;flex:none}
 .adv-ct-how{margin:6px 0 0}
+.adv-grpbox{margin-top:2px}
+.adv-grpbox > summary{cursor:pointer;list-style:none}
+.adv-grpbox > summary::-webkit-details-marker{display:none}
+.adv-grpbox > summary::before{content:'\25B8';display:inline-block;width:12px;color:#8b9096;transition:transform .1s}
+.adv-grpbox[open] > summary::before{transform:rotate(90deg)}
+.adv-grpbox > summary:hover{color:#1f66d0}
 .adv-grplist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
 /* a tissue's "55 types >" opens its types in place of the list */
 .adv-drill{border:0;background:none;padding:0 2px;font:inherit;font-size:11.5px;color:#1f66d0;white-space:nowrap;flex:none;cursor:pointer}
@@ -123,7 +129,7 @@
 .adv-ov[hidden]{display:none}
 .adv-dlg{width:min(1060px,100%);max-height:88vh;display:flex;flex-direction:column;background:#fff;border-radius:10px;box-shadow:0 18px 50px rgba(20,30,50,.3)}
 .adv-x{border:0;background:transparent;font-size:24px;line-height:1;color:#6a6d73;cursor:pointer}
-.adv-dlg-b{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:0;overflow:auto}
+.adv-dlg-b{display:grid;grid-template-columns:1.6fr 1fr 1fr;gap:0;overflow:auto}
 .adv-col{padding:6px 16px 14px;border-left:1px solid #eef0f2;min-width:0}
 .adv-col:first-child{border-left:0}
 .adv-col h3{font-size:13.5px;font-weight:600;color:#414042;margin:10px 0 6px}
@@ -170,7 +176,7 @@
 .adv-tg:hover input:checked + span::before{content:"\00d7"}
 .adv-tg:hover span{border-color:#8b9096}
 .adv-tg input:checked + span{border-color:#9dbcf0}
-.adv-amphint{font-size:11.5px;color:#8b9096;margin-left:6px}
+.adv-amphint,.adv-samphint{font-size:11.5px;color:#8b9096;margin-left:6px}
 /* All filters: no title bar; the tissue list shows every tissue */
 .adv-dlg{position:relative}
 .adv-x{position:absolute;top:6px;right:10px;z-index:2;width:30px;height:30px;border-radius:6px}
@@ -218,3 +224,4 @@
 .adv-tabbar .selected-count{margin-left:8px;font-weight:600;font-size:13px;color:#495057}
 /* A search the page made by itself is under way: the old results stay, dimmed. */
 .adv-updating .results-container{opacity:.45;pointer-events:none;transition:opacity .15s}
+.adv-f[hidden],.adv-col h3[hidden],.adv-body[hidden]{display:none!important}
