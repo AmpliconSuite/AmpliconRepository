@@ -85,7 +85,7 @@ class Command(BaseCommand):
                 f"{p['samples']:>7} {p['unreviewed']:>6} {_when(p['reviewed_at']):>10} {shares}")
 
         out('\nAbsences per project (missing/unmappable/conflicting), fields with any; '
-            '[not used] marks a field with a better metadata not used:')
+            '[not used] marks a field whose better metadata we have chosen not to use:')
         for p in projects:
             known = {field for k in p['unused_sources'] for field in k['fields']}
             parts = []
