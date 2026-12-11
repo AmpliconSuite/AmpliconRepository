@@ -64,13 +64,14 @@
             {% endif %}
         </div>
 
-        <h3 id="known-sources">Known sources not fetched ({{ known_sources|length }})</h3>
-        <p class="text-muted small" style="max-width:80ch">Where better metadata for a field is,
-            when we have chosen not to get it for now, so the gap reads as known.</p>
+        <h3 id="unused-sources">Better metadata we are not using ({{ unused_sources|length }})</h3>
+        <p class="text-muted small" style="max-width:80ch">Fields whose better metadata exists
+            somewhere we have chosen not to use for now (restricted dbGaP tables, say), so the gap
+            reads as a choice, not an oversight.</p>
         <table class="table table-sm harmonization" style="width:auto">
             <thead><tr><th>Fields</th><th style="text-align:left">Source</th><th style="text-align:left">Note</th><th style="text-align:left">Added by</th><th></th></tr></thead>
             <tbody>
-            {% for k in known_sources %}
+            {% for k in unused_sources %}
                 <tr><td>{% for f in k.fields %}<code>{{ f }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}</td>
                     <td class="evidence">{{ k.source }}</td>
                     <td class="evidence">{{ k.note|default:"" }}</td>
@@ -78,7 +79,7 @@
                     <td><form method="post" action="/admin-harmonization/" style="margin:0">
                         {% csrf_token %}
                         <input type="hidden" name="project" value="{{ project_id }}">
-                        <input type="hidden" name="kind" value="known_source_cleared">
+                        <input type="hidden" name="kind" value="unused_source_cleared">
                         <input type="hidden" name="mark" value="{{ k.mark_id }}">
                         <button type="submit" class="btn btn-sm btn-outline-secondary">Clear</button>
                     </form></td></tr>
@@ -90,14 +91,14 @@
         <form method="post" action="/admin-harmonization/" class="review-form" style="align-items:flex-start">
             {% csrf_token %}
             <input type="hidden" name="project" value="{{ project_id }}">
-            <input type="hidden" name="kind" value="known_source">
+            <input type="hidden" name="kind" value="unused_source">
             <select name="fields" multiple required size="6" class="form-control form-control-sm" title="Fields (ctrl-click for several)">
                 {% for f in all_fields %}<option value="{{ f }}">{{ f }}</option>{% endfor %}
             </select>
             <input type="text" name="source" required maxlength="1000" size="40"
                    placeholder="Source (required), e.g. a dbGaP study's tables" class="form-control form-control-sm">
             <input type="text" name="note" maxlength="500" size="30" placeholder="Note" class="form-control form-control-sm">
-            <button type="submit" class="btn btn-sm btn-outline-secondary">Add known source</button>
+            <button type="submit" class="btn btn-sm btn-outline-secondary">Record it</button>
         </form>
 
         {% if status == 'ok' %}

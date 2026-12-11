@@ -379,7 +379,7 @@ def _post(request_factory, user, form):
     return views.admin_harmonization(request)
 
 
-def test_a_known_source_is_added_listed_and_cleared_through_the_page(request_factory, admin_user, live):
+def test_a_unused_source_is_added_listed_and_cleared_through_the_page(request_factory, admin_user, live):
     from io import StringIO
 
     from django.core.management import call_command
@@ -388,33 +388,33 @@ def test_a_known_source_is_added_listed_and_cleared_through_the_page(request_fac
     pid = str(project['_id'])
     chain = {'version_chain_id': project['version_chain_id']}
     source = 'pytest dbGaP phs000000 controlled tables Sample_Attributes.TISSUE, Subject.SEX'
-    _post(request_factory, admin_user, {'project': pid, 'kind': 'known_source',
+    _post(request_factory, admin_user, {'project': pid, 'kind': 'unused_source',
                                         'fields': ['specimen_site', 'sex'], 'source': source,
                                         'note': 'pytest: not requested'})
-    _post(request_factory, admin_user, {'project': pid, 'kind': 'known_source',
+    _post(request_factory, admin_user, {'project': pid, 'kind': 'unused_source',
                                         'fields': ['age'], 'source': 'pytest supplement'})
 
-    known = _row(project)['known_sources']
+    known = _row(project)['unused_sources']
     assert [k['fields'] for k in known] == [['specimen_site', 'sex'], ['age']]
     assert known[0]['source'] == source and known[0]['by'] == admin_user.username
-    assert coverage.project_report(project['_id'])['known_sources'] == known
+    assert coverage.project_report(project['_id'])['unused_sources'] == known
     body = _get(request_factory, admin_user).content.decode()
-    assert f'?project={pid}#known-sources" class="known-source"' in body
+    assert f'?project={pid}#unused-sources" class="unused-source"' in body
     body = _get(request_factory, admin_user, f'/admin-harmonization/?project={pid}').content.decode()
     assert source in body and f'value="{known[0]["mark_id"]}"' in body
     text = StringIO()
     call_command('harmonization_audit', stdout=text)
-    assert source in text.getvalue() and 'specimen_site 1/0/0 [known]' in text.getvalue()
+    assert source in text.getvalue() and 'specimen_site 1/0/0 [not used]' in text.getvalue()
 
-    _post(request_factory, admin_user, {'project': pid, 'kind': 'known_source_cleared',
+    _post(request_factory, admin_user, {'project': pid, 'kind': 'unused_source_cleared',
                                         'mark': known[0]['mark_id']})
-    assert [k['fields'] for k in _row(project)['known_sources']] == [['age']]
+    assert [k['fields'] for k in _row(project)['unused_sources']] == [['age']]
     # Clearing is a new mark; the cleared one stays readable.
-    assert marks_handle.count_documents(dict(chain, kind='known_source')) == 2
-    assert marks_handle.count_documents(dict(chain, kind='known_source_cleared')) == 1
+    assert marks_handle.count_documents(dict(chain, kind='unused_source')) == 2
+    assert marks_handle.count_documents(dict(chain, kind='unused_source_cleared')) == 1
 
 
-def test_bad_known_sources_write_nothing(request_factory, admin_user, live, staff_and_member):
+def test_bad_unused_sources_write_nothing(request_factory, admin_user, live, staff_and_member):
     from django.core.management import CommandError, call_command
 
     staff, _ = staff_and_member
@@ -422,36 +422,36 @@ def test_bad_known_sources_write_nothing(request_factory, admin_user, live, staf
     other = live(_project('pytest review other known source', {'pytest_rv_q2': 'Lung'}))
     pid = str(project['_id'])
     chain = {'version_chain_id': project['version_chain_id']}
-    foreign = record_mark(other['version_chain_id'], other['_id'], 'known_source', 'pytest',
+    foreign = record_mark(other['version_chain_id'], other['_id'], 'unused_source', 'pytest',
                           fields=['sex'], source='pytest elsewhere')
-    for form in ({'project': pid, 'kind': 'known_source', 'fields': ['cancer type'], 'source': 'x'},
-                 {'project': pid, 'kind': 'known_source', 'fields': ['sex', 'not_a_field'], 'source': 'x'},
-                 {'project': pid, 'kind': 'known_source', 'source': 'x'},
-                 {'project': pid, 'kind': 'known_source', 'fields': ['sex'], 'source': '  '},
-                 {'project': pid, 'kind': 'known_source_cleared', 'mark': 'nope'},
-                 {'project': pid, 'kind': 'known_source_cleared'},
-                 {'project': pid, 'kind': 'known_source_cleared', 'mark': str(ObjectId())},
-                 {'project': pid, 'kind': 'known_source_cleared', 'mark': str(foreign['_id'])}):
+    for form in ({'project': pid, 'kind': 'unused_source', 'fields': ['cancer type'], 'source': 'x'},
+                 {'project': pid, 'kind': 'unused_source', 'fields': ['sex', 'not_a_field'], 'source': 'x'},
+                 {'project': pid, 'kind': 'unused_source', 'source': 'x'},
+                 {'project': pid, 'kind': 'unused_source', 'fields': ['sex'], 'source': '  '},
+                 {'project': pid, 'kind': 'unused_source_cleared', 'mark': 'nope'},
+                 {'project': pid, 'kind': 'unused_source_cleared'},
+                 {'project': pid, 'kind': 'unused_source_cleared', 'mark': str(ObjectId())},
+                 {'project': pid, 'kind': 'unused_source_cleared', 'mark': str(foreign['_id'])}):
         assert _post(request_factory, admin_user, form).status_code in (301, 302), form
     assert marks_handle.count_documents(chain) == 0
 
     db = collection_handle_primary.database.name
-    for bad in ({'kind': 'known_source', 'fields': 'sex,tumour_site', 'source': 'x'},
-                {'kind': 'known_source', 'fields': 'sex'},
-                {'kind': 'known_source_cleared', 'mark': str(foreign['_id'])}):
+    for bad in ({'kind': 'unused_source', 'fields': 'sex,tumour_site', 'source': 'x'},
+                {'kind': 'unused_source', 'fields': 'sex'},
+                {'kind': 'unused_source_cleared', 'mark': str(foreign['_id'])}):
         with pytest.raises(CommandError):
             call_command('harmonization_mark', project=[pid], by=staff.username, expect_db=db,
                          apply=True, no_lock='pytest', **bad)
     assert marks_handle.count_documents(chain) == 0
 
-    call_command('harmonization_mark', project=[pid], kind='known_source', fields='specimen_site,sex',
+    call_command('harmonization_mark', project=[pid], kind='unused_source', fields='specimen_site,sex',
                  source='pytest dbGaP', by=staff.username, expect_db=db, apply=True, no_lock='pytest')
-    mark = marks_handle.find_one(dict(chain, kind='known_source'))
+    mark = marks_handle.find_one(dict(chain, kind='unused_source'))
     assert mark['fields'] == ['specimen_site', 'sex'] and mark['source'] == 'pytest dbGaP'
-    call_command('harmonization_mark', project=[pid], kind='known_source_cleared', mark=str(mark['_id']),
+    call_command('harmonization_mark', project=[pid], kind='unused_source_cleared', mark=str(mark['_id']),
                  by=staff.username, expect_db=db, apply=True, no_lock='pytest')
-    assert _row(project)['known_sources'] == []
+    assert _row(project)['unused_sources'] == []
     with pytest.raises(CommandError):
-        call_command('harmonization_mark', project=[pid], kind='known_source_cleared', mark=str(mark['_id']),
+        call_command('harmonization_mark', project=[pid], kind='unused_source_cleared', mark=str(mark['_id']),
                      by=staff.username, expect_db=db, apply=True, no_lock='pytest')
     assert marks_handle.count_documents(chain) == 2

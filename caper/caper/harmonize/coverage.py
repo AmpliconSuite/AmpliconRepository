@@ -9,7 +9,7 @@ Review state comes from the review marks and the seen set (``store``): a
 project's unreviewed samples are its current samples first seen after its
 lineage's last ``reviewed`` mark, and a project marked ``not_maintained`` is
 listed apart, outside the table and the totals. Each project also carries its
-open ``known_source`` marks: fields whose better metadata is at a known source
+open ``unused_source`` marks: fields whose better metadata is at a known source
 we are not fetching now. The lineage and visibility of each project are read
 from its document, which the manifest does not carry.
 """
@@ -143,7 +143,7 @@ def corpus_report():
                                    'note': mark['maintained_note'],
                                    'by': mark['maintained_by'],
                                    'at': mark['maintained_at'],
-                                   'known_sources': mark['known_sources']})
+                                   'unused_sources': mark['unused_sources']})
             continue
         # Private projects are harmonized, but this report is the public
         # corpus's, and it names projects. Before private projects were
@@ -174,7 +174,7 @@ def corpus_report():
             'coverage': {field: dict(coverage.get(field) or {}) for field in FIELDS},
             'reviewed_at': mark['reviewed_at'],
             'reviewed_by': mark['reviewed_by'],
-            'known_sources': mark['known_sources'],
+            'unused_sources': mark['unused_sources'],
         })
 
     # Only lineages with a reviewed mark need the seen set: without one every
@@ -274,7 +274,7 @@ def project_report(project_id, limit=200):
         'maintained_note': mark['maintained_note'],
         'maintained_by': mark['maintained_by'],
         'maintained_at': mark['maintained_at'],
-        'known_sources': mark['known_sources'],
+        'unused_sources': mark['unused_sources'],
         'all_fields': FIELDS,
         'unreviewed': [{'name': name, 'first_seen_at': seen_at} for name, seen_at in unreviewed[:limit]],
         'unreviewed_total': len(unreviewed),

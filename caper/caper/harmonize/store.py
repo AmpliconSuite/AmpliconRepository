@@ -31,11 +31,11 @@ is unreviewed, so a rebuild, which adds nothing to the seen set, unreviews
 nothing, while an added or renamed sample is unreviewed until the next mark.
 ``not_maintained`` records a decision not to keep the project's metadata up to
 date, with a note saying why, and ``maintained`` ends it; the latest of the two
-stands, and a lineage with neither is maintained. ``known_source`` records
+stands, and a lineage with neither is maintained. ``unused_source`` records
 that better metadata for some fields is at a known place we have chosen not to
 fetch for now (restricted dbGaP tables, say), so that a gap with a known,
 deferred source reads apart from a gap nobody has looked into; a project may
-have several, and ``known_source_cleared`` ends one by its id. Nothing here deletes a mark,
+have several, and ``unused_source_cleared`` ends one by its id. Nothing here deletes a mark,
 so the history stays readable, and it is not a derived collection, so nothing
 that wipes derived data wipes it. Marks are not an input to indexing: no digest
 reads them, so recording one leaves the project current.
@@ -64,7 +64,7 @@ marks_handle = get_collection_handle(db_handle_primary, MARKS_COLLECTION)
 # What an admin can say about a whole project: its metadata has been reviewed
 # as it stands; it is not (or again is) kept up to date; better metadata for
 # some fields exists at a known source we are not fetching now, or no longer.
-MARK_KINDS = ('reviewed', 'not_maintained', 'maintained', 'known_source', 'known_source_cleared')
+MARK_KINDS = ('reviewed', 'not_maintained', 'maintained', 'unused_source', 'unused_source_cleared')
 
 # A decision corrects a value or reverts the sample's earlier decision. The
 # basis says what the person relied on (spec: Human decisions, Correct).
@@ -172,18 +172,18 @@ def decisions_digest(current):
 def mark_fields(chain_id, kind, note='', fields=None, source=None, cleared=None):
     """The kind-specific fields of a mark, checked and cleaned. Raises ValueError and writes nothing.
 
-    A ``not_maintained`` mark needs a note. A ``known_source`` mark needs
+    A ``not_maintained`` mark needs a note. A ``unused_source`` mark needs
     *fields* (standardized field names, as the coverage report names them)
     and *source*, the text saying where the better metadata is. A
-    ``known_source_cleared`` mark needs *cleared*, the id of a standing
-    ``known_source`` mark of the same lineage.
+    ``unused_source_cleared`` mark needs *cleared*, the id of a standing
+    ``unused_source`` mark of the same lineage.
     """
     if kind not in MARK_KINDS:
         raise ValueError(f"{kind!r} is not one of {', '.join(MARK_KINDS)}")
     extra = {'note': (note or '').strip()}
     if kind == 'not_maintained' and not extra['note']:
         raise ValueError('a not_maintained mark needs a note')
-    if kind == 'known_source':
+    if kind == 'unused_source':
         from .coverage import FIELDS
 
         names = []
@@ -192,23 +192,23 @@ def mark_fields(chain_id, kind, note='', fields=None, source=None, cleared=None)
             if name and name not in names:
                 names.append(name)
         if not names:
-            raise ValueError('a known_source mark needs at least one field')
+            raise ValueError('a unused_source mark needs at least one field')
         unknown = [name for name in names if name not in FIELDS]
         if unknown:
             raise ValueError(f"not a standardized field: {', '.join(unknown)}")
         extra['fields'] = names
         extra['source'] = (source or '').strip()
         if not extra['source']:
-            raise ValueError('a known_source mark needs the source')
-    elif kind == 'known_source_cleared':
+            raise ValueError('a unused_source mark needs the source')
+    elif kind == 'unused_source_cleared':
         try:
             # ObjectId(None) would mint a new id rather than refuse.
             cleared = ObjectId(cleared or '')
         except (InvalidId, TypeError):
             raise ValueError(f'not a mark id: {cleared!r}')
-        open_ids = {entry['mark_id'] for entry in current_marks([chain_id])[str(chain_id)]['known_sources']}
+        open_ids = {entry['mark_id'] for entry in current_marks([chain_id])[str(chain_id)]['unused_sources']}
         if str(cleared) not in open_ids:
-            raise ValueError(f'{cleared} is not a standing known_source mark of this project')
+            raise ValueError(f'{cleared} is not a standing unused_source mark of this project')
         extra['cleared'] = cleared
     return extra
 
@@ -237,13 +237,13 @@ def current_marks(chain_ids):
     latest of its ``not_maintained`` and ``maintained`` marks is
     ``not_maintained``, and ``maintained_note``, ``maintained_by`` and
     ``maintained_at`` are that mark's (None without one). Latest by ``at``,
-    then by insertion order. ``known_sources`` lists the lineage's
-    ``known_source`` marks that no ``known_source_cleared`` mark has ended,
+    then by insertion order. ``unused_sources`` lists the lineage's
+    ``unused_source`` marks that no ``unused_source_cleared`` mark has ended,
     oldest first, each as ``{mark_id, fields, source, note, by, at}``.
     """
     states = {str(chain): {'reviewed_at': None, 'reviewed_by': None, 'maintained': True,
                            'maintained_note': None, 'maintained_by': None, 'maintained_at': None,
-                           'known_sources': []}
+                           'unused_sources': []}
               for chain in chain_ids}
     if not states:
         return states
@@ -255,14 +255,14 @@ def current_marks(chain_ids):
         elif doc['kind'] in ('not_maintained', 'maintained'):
             state.update(maintained=doc['kind'] == 'maintained', maintained_note=doc.get('note') or None,
                          maintained_by=doc.get('by'), maintained_at=doc['at'])
-        elif doc['kind'] == 'known_source':
-            state['known_sources'].append({'mark_id': str(doc['_id']), 'fields': doc.get('fields') or [],
+        elif doc['kind'] == 'unused_source':
+            state['unused_sources'].append({'mark_id': str(doc['_id']), 'fields': doc.get('fields') or [],
                                            'source': doc.get('source'), 'note': doc.get('note') or None,
                                            'by': doc.get('by'), 'at': doc['at']})
-        elif doc['kind'] == 'known_source_cleared':
+        elif doc['kind'] == 'unused_source_cleared':
             cleared.add(str(doc.get('cleared')))
     for state in states.values():
-        state['known_sources'] = [k for k in state['known_sources'] if k['mark_id'] not in cleared]
+        state['unused_sources'] = [k for k in state['unused_sources'] if k['mark_id'] not in cleared]
     return states
 
 

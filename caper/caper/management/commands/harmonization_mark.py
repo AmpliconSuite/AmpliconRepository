@@ -7,18 +7,18 @@ the project's unreviewed samples on the admin harmonization page.
 ``not_maintained`` records that we have chosen not to keep the project's
 metadata up to date, and why (``--note`` is required); the page and
 ``harmonization_audit`` list it apart. ``maintained`` ends that.
-``known_source`` records that better metadata for some fields (``--fields``,
+``unused_source`` records that better metadata for some fields (``--fields``,
 standardized names) is at a known place (``--source``) we are not fetching for
-now; ``known_source_cleared --mark <id>`` ends one, by the id the dry run and
+now; ``unused_source_cleared --mark <id>`` ends one, by the id the dry run and
 the audit print.
 
     manage.py harmonization_mark --project <id> --kind reviewed --by <username> --expect-db caper
     manage.py harmonization_mark --all-reviewable --kind reviewed --by <username> --expect-db caper --apply
     manage.py harmonization_mark --project <id> --kind not_maintained --note "..." --by <username> \\
         --expect-db caper --apply
-    manage.py harmonization_mark --project <id> --kind known_source --fields specimen_site,sex \\
+    manage.py harmonization_mark --project <id> --kind unused_source --fields specimen_site,sex \\
         --source "dbGaP phs... controlled tables" --by <username> --expect-db caper --apply
-    manage.py harmonization_mark --project <id> --kind known_source_cleared --mark <mark id> \\
+    manage.py harmonization_mark --project <id> --kind unused_source_cleared --mark <mark id> \\
         --by <username> --expect-db caper --apply
 
 ``--all-reviewable`` marks every project the coverage report's table counts:
@@ -45,8 +45,8 @@ from caper.utils import collection_handle_primary
 
 
 class Command(BaseCommand):
-    help = ('Record a review mark (reviewed, not_maintained, maintained, known_source, '
-            'known_source_cleared) on projects.')
+    help = ('Record a review mark (reviewed, not_maintained, maintained, unused_source, '
+            'unused_source_cleared) on projects.')
 
     def add_arguments(self, parser):
         which = parser.add_mutually_exclusive_group(required=True)
@@ -60,11 +60,11 @@ class Command(BaseCommand):
         parser.add_argument('--note', default='',
                             help='Why; required for not_maintained.')
         parser.add_argument('--fields', default='',
-                            help='known_source: comma-separated standardized field names.')
+                            help='unused_source: comma-separated standardized field names.')
         parser.add_argument('--source', default='',
-                            help='known_source: where the better metadata is.')
+                            help='unused_source: where the better metadata is.')
         parser.add_argument('--mark', default=None, metavar='ID',
-                            help='known_source_cleared: the id of the known_source mark it ends.')
+                            help='unused_source_cleared: the id of the unused_source mark it ends.')
         parser.add_argument('--expect-db', required=True,
                             help='The database name this must run against (caper, caper-dev).')
         parser.add_argument('--apply', action='store_true',
@@ -99,8 +99,8 @@ class Command(BaseCommand):
                         if mark['reviewed_at'] else 'never reviewed')
             maintained = 'maintained' if mark['maintained'] else f"not maintained ({mark['maintained_note']})"
             self.stdout.write(f"  {name} ({project_id}), lineage {chain}: {reviewed}; {maintained}")
-            for known in mark['known_sources']:
-                self.stdout.write(f"    known source {known['mark_id']}: {', '.join(known['fields'])} "
+            for known in mark['unused_sources']:
+                self.stdout.write(f"    unused source {known['mark_id']}: {', '.join(known['fields'])} "
                                   f"at {known['source']}")
 
         if not options['apply']:

@@ -383,7 +383,7 @@ raising.
 | Prepare shutdown | the Mongo flag that closes the site | yes |
 | Send email | mail to members | yes |
 | Clear cache | drop the GridFS read cache | yes |
-| Metadata harmonization | per-field coverage, unreviewed samples, projects not maintained, known sources not fetched | review marks only (`harmonization_marks`, append-only) |
+| Metadata harmonization | per-field coverage, unreviewed samples, projects not maintained, better metadata not used | review marks only (`harmonization_marks`, append-only) |
 
 **File ownership & orphans has no delete control, and that is the design.** Both
 production incidents behind this work were a count exactly like the one on that

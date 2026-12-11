@@ -727,8 +727,8 @@ def admin_harmonization(request):
     groups and review state.
 
     A POST records one review mark (``kind``: reviewed, not_maintained with a
-    ``note``, maintained, known_source with ``fields`` and ``source``, or
-    known_source_cleared with ``mark``) on the live project ``project``, as the
+    ``note``, maintained, unused_source with ``fields`` and ``source``, or
+    unused_source_cleared with ``mark``) on the live project ``project``, as the
     signed-in admin, then redirects back to the project's page. Anything
     ``store.mark_fields`` refuses redirects without writing.
     """

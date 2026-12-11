@@ -85,20 +85,20 @@ class Command(BaseCommand):
                 f"{p['samples']:>7} {p['unreviewed']:>6} {_when(p['reviewed_at']):>10} {shares}")
 
         out('\nAbsences per project (missing/unmappable/conflicting), fields with any; '
-            '[known] marks a field with a known source not fetched:')
+            '[not used] marks a field with a better metadata not used:')
         for p in projects:
-            known = {field for k in p['known_sources'] for field in k['fields']}
+            known = {field for k in p['unused_sources'] for field in k['fields']}
             parts = []
             for field in fields:
                 counts = p['coverage'].get(field) or {}
                 if any(counts.get(a) for a in ABSENCES):
                     parts.append(f"{field} {'/'.join(str(counts.get(a, 0)) for a in ABSENCES)}"
-                                 + (' [known]' if field in known else ''))
+                                 + (' [not used]' if field in known else ''))
             out(f"  {p['project_name']} ({p['project_id']}): {', '.join(parts) or 'none'}")
 
-        listed = [(p, k) for p in projects + report['not_maintained'] for k in p['known_sources']]
+        listed = [(p, k) for p in projects + report['not_maintained'] for k in p['unused_sources']]
         if listed:
-            out('\nKnown sources not fetched:')
+            out('\nBetter metadata we are not using:')
             for p, k in listed:
                 out(f"  {p['project_name']} ({p['project_id']}): {', '.join(k['fields'])} at {k['source']}"
                     + (f"; {k['note']}" if k['note'] else '') + f" ({k['by']}, {_when(k['at'])}, mark {k['mark_id']})")

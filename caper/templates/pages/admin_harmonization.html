@@ -24,7 +24,7 @@
     .harmonization td:first-child, .harmonization th:first-child { text-align: left; }
     .harmonization .absence { border-left: 2px solid #dee2e6; }
     .harmonization .none { color: #adb5bd; }
-    .known-source { font-size: 0.75rem; color: #6c757d; border: 1px solid #ced4da;
+    .unused-source { font-size: 0.75rem; color: #6c757d; border: 1px solid #ced4da;
         border-radius: 3px; padding: 0 4px; margin-left: 4px; white-space: nowrap; }
     /* By-project table: field headings wrap at spaces; the exact field name is the tooltip. */
     #harmonizationProjectsTable thead th { white-space: normal; vertical-align: bottom; }
@@ -101,8 +101,8 @@
         <p class="text-muted small">Percent of each project's samples with a value. OS and PFS are
             overall and progression-free survival; hover a heading for the field's name.
             Unreviewed: samples added or renamed since the project was last marked reviewed
-            (all of them if it never was). <span class="known-source">known source</span>: better
-            metadata for some fields is at a known source we are not fetching now.</p>
+            (all of them if it never was). <span class="unused-source">better data not used</span>: better
+            metadata for some fields exists elsewhere, and we have chosen not to use it for now.</p>
         <table id="harmonizationProjectsTable" class="table table-sm harmonization">
             <thead>
                 <tr>
@@ -116,8 +116,8 @@
             <tbody>
             {% for row in projects %}
                 <tr>
-                    <td><a href="?project={{ row.project_id }}">{{ row.project_name }}</a>{% if row.known_sources %}
-                        <a href="?project={{ row.project_id }}#known-sources" class="known-source" title="Known source not fetched for: {% for k in row.known_sources %}{{ k.fields|join:', ' }}{% if not forloop.last %}; {% endif %}{% endfor %}">known source</a>{% endif %}</td>
+                    <td><a href="?project={{ row.project_id }}">{{ row.project_name }}</a>{% if row.unused_sources %}
+                        <a href="?project={{ row.project_id }}#unused-sources" class="unused-source" title="Better metadata not used for: {% for k in row.unused_sources %}{{ k.fields|join:', ' }}{% if not forloop.last %}; {% endif %}{% endfor %}">known source</a>{% endif %}</td>
                     <td>{{ row.samples }}</td>
                     <td>{{ row.groups }}</td>
                     <td data-order="{{ row.unreviewed }}">{% if row.unreviewed %}<a href="?project={{ row.project_id }}#unreviewed">{{ row.unreviewed }}</a>{% endif %}</td>
