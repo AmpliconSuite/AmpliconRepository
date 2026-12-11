@@ -237,6 +237,14 @@ def test_home_page_blue_means_one_thing():
     assert "#1f66d0" not in pager
     assert "color: #414042 !important;" in pager
 
+    # Advanced search leaves the page, so it is blue; outlined, since the
+    # filled blue beside it is Search and two fills would read as equals.
+    advanced = rules[rules.index("\n.home-advanced {"):]
+    advanced = advanced[: advanced.index("}")]
+    assert "color: #1f66d0;" in advanced
+    assert "background: #fff;" in advanced
+    assert "border: 1px solid #1f66d0;" in advanced
+
     # News titles carry the arrow, not the colour.
     title_rule = rules[rules.index("a.home-news-title {"):]
     title_rule = title_rule[: title_rule.index("}")]

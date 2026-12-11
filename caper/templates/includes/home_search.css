@@ -6,14 +6,19 @@
 .home-searchcol .home-search { flex: 0 0 auto; }
 .home-search button[type="submit"] { width: 136px; flex: none; white-space: nowrap; padding: 0 12px; }
 
-/* Beside the bar, its height: the bar's height is set on the row by the script. */
+/* Beside the bar, its height: the bar's height is set on the row by the script.
+   It leaves the page, so it is blue: outlined, because the filled blue beside
+   it is Search, and two filled buttons would read as two equal choices. The
+   chevron is the news titles' "goes somewhere else". */
 .home-advanced {
     flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px;
     height: var(--home-bar-h, 46px); padding: 0 14px;
     font-size: 13.5px; font-weight: 600; color: #1f66d0; white-space: nowrap;
-    background: #fff; border: 1px solid #cfd6de; border-radius: 8px;
+    background: #fff; border: 1px solid #1f66d0; border-radius: 8px;
 }
-.home-advanced:hover { border-color: #5894f4; color: #12489b; text-decoration: none; }
+.home-advanced::after { content: "\203A"; font-size: 1.25em; font-weight: 400; line-height: 1; position: relative; top: -1px; }
+.home-advanced:hover,
+.home-advanced:focus-visible { background: #1f66d0; border-color: #1f66d0; color: #fff; text-decoration: none; }
 
 .home-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 13.5px; color: #6a6d73; }
 .home-filters.is-off .home-fpill { opacity: .45; pointer-events: none; }
