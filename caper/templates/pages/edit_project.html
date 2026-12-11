@@ -404,10 +404,14 @@
         {% if old_metadata_has_alias %}
         <div id="remapFromOldMetadataDiv" style="margin-bottom: 15px; padding: 10px; background-color: #f0f8ff; border: 1px solid #ccc; border-radius: 4px;">
             <div class="form-check">
-                <input class="form-check-input" type="checkbox" name="remap_sample_names" id="remapFromOldMetadataCheckbox" value="true"{% if sample_name_remap_enabled %} checked{% endif %}>
+                {# Never pre-ticked: remapping makes a new version, so it is a choice made each time. #}
+                <input class="form-check-input" type="checkbox" name="remap_sample_names" id="remapFromOldMetadataCheckbox" value="true">
                 <label class="form-check-label" for="remapFromOldMetadataCheckbox">
                     <strong>Remap sample_names with sample_name_alias from existing metadata</strong>
                 </label>
+                {% if sample_name_remap_enabled %}
+                <div class="form-text">The last metadata upload remapped sample names. Tick this to remap them again; it creates a new version of the project.</div>
+                {% endif %}
             </div>
         </div>
         {% endif %}
