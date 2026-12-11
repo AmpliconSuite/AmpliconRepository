@@ -136,6 +136,17 @@
      "subtrees": ["DCIS", "LCIS", "AIS", "LAIS", "CAIS", "CEAIS", "ISFN", "ISMCL", "MGUS", "MCBCL",
                   "IPMN", "TAC", "AR:TVA", "AR:VA", "AR:SSL", "AR:BE", "AR:ENCH", "AR:OSCH",
                   "AR:STIC", "AR:CIN", "AR:OLK", "AR:OED", "AR:PANIN", "AR:SMM"],
+     "legacy_labels": []},
+    {"name": "SARCOMA", "label": "Sarcoma (any site)",
+     "_why": "OncoTree has no sarcoma node: bone and soft tissue share none below the root, and uterine, breast, kidney, liver, cervical, skin and nerve-sheath sarcomas sit under their organs. This is OncoTree's own sarcoma main types (Soft Tissue Sarcoma, Bone Cancer, Uterine Sarcoma, Breast Sarcoma and the one-node sarcomas) without the benign tumours filed under them (aggressive angiomyxoma, hemangioma, myxoma, myofibroma, myopericytoma, tenosynovial giant cell tumour, chondroblastoma, leiomyoma, uterine STUMP, fibroadenoma, benign, borderline and unspecified phyllodes tumour), plus GIST, infantile fibrosarcoma, malignant glomus tumour, MPNST, dermatofibrosarcoma protuberans, cervical leiomyo- and rhabdomyosarcoma, liver angiosarcoma, and the CNS's mesenchymal chondrosarcoma and solitary fibrous tumour. Not in it: carcinosarcomas and sarcomatoid carcinomas (epithelial), gliosarcoma (a glioblastoma), and histiocytic, Langerhans cell, mast cell and myeloid sarcoma (haematolymphoid). Uterine sarcoma and smooth muscle tumour with no subtype stated are left out, as their subtrees hold leiomyoma.",
+     "subtrees": ["ALT", "ANGS", "ASPS", "CCS", "DCS", "DES", "DSRCT", "EHAE", "EPIS", "ESST", "FIBS", "GS",
+                  "IMT", "INTS", "LGFMS", "LIPO", "LMS", "MFH", "MFS", "PECOMA", "PMHE", "RAS", "RCSNOS",
+                  "RMS", "SARCNOS", "SFT", "STMYEC", "SYNS", "FDCS", "IDCS",
+                  "GIST", "IFS", "MGST",
+                  "OS", "ES", "CHS", "CHDM", "ADMA", "GCTB",
+                  "ESS", "UUS", "UAS", "OUSARC", "UPECOMA", "ULMS", "UELMS", "UMLMS",
+                  "PBS", "MPT",
+                  "CCSK", "UESL", "LIAS", "CELI", "CERMS", "DFSP", "MPNST", "MCHSCNS", "SFTCNS"],
      "legacy_labels": []}
   ],
 

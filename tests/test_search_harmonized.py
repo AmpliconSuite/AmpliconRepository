@@ -44,10 +44,31 @@ def test_text_a_sheet_would_be_read_as_resolves_the_same_way():
 
 
 def test_text_naming_several_types_is_not_searched_on_a_guess():
-    """"Sarcoma" names dozens of types and no one of them: the visitor picks."""
-    entry, candidates = query.resolve_typed('sarcoma')
+    """"Leukemia" names dozens of types and no one of them: the visitor picks."""
+    entry, candidates = query.resolve_typed('leukemia')
     assert entry is None
+    assert len(candidates) > 5
+
+
+def test_sarcoma_searches_its_group_and_still_offers_each_type():
+    entry, candidates = query.resolve_typed('sarcoma')
+    assert (entry['param'], entry['value']) == ('grouping', 'SARCOMA')
     assert {'OS', 'LMS', 'SARCNOS'} <= {c['value'] for c in candidates}
+
+
+@pytest.mark.parametrize('code, inside', [
+    # bone, soft tissue, and the sarcomas filed under other organs
+    ('OS', True), ('ES', True), ('CHDM', True), ('LMS', True), ('WDLS', True), ('GIST', True),
+    ('ULMS', True), ('BA', True), ('MPT', True), ('CCSK', True), ('DFSP', True), ('MPNST', True),
+    # epithelial, glial, haematolymphoid, and benign tumours OncoTree files beside sarcomas
+    ('UCS', False), ('SARCL', False), ('SRCC', False), ('GSARC', False), ('HS', False), ('MS', False),
+    ('ULM', False), ('FA', False), ('HEMA', False), ('CHBL', False), ('LM', False)])
+def test_sarcoma_is_one_group_across_tissues(code, inside):
+    """OncoTree has no sarcoma node: bone and soft tissue share none below the root."""
+    from caper.harmonize.indexing import _groupings
+    resolver = query._resolver()
+    record = {'value': {'code': code, 'path': list(resolver.tree.path(code))}}
+    assert ('SARCOMA' in _groupings(record, resolver.rules)) is inside
 
 
 def test_mesothelioma_searches_every_site_at_once():
@@ -98,10 +119,11 @@ def test_every_match_is_listed_none_dropped():
 def test_matches_are_ordered_by_samples_not_by_where_the_word_falls():
     entries = query.suggest_cancer_types('sarcoma', counts=_SARCOMA_COUNTS)
     values = [e['value'] for e in entries]
-    assert values[:3] == ['BONE', 'OS', 'SARCNOS']
+    # The group the word names exactly comes first, then the rest by samples.
+    assert values[:4] == ['SARCOMA', 'BONE', 'OS', 'SARCNOS']
     assert values.index('OS') < values.index('MCSL')
-    assert entries[1]['count'] == 120
-    assert all(e['count'] == 0 for e in entries[3:])
+    assert entries[2]['count'] == 120
+    assert all(e['count'] == 0 for e in entries[4:])
 
 
 def test_what_the_text_names_exactly_comes_first_whatever_the_counts():
@@ -343,7 +365,7 @@ def test_typed_text_is_searched_when_it_names_one_type(search_page):
 
 @pytest.mark.integration
 def test_ambiguous_text_runs_no_search_and_lists_the_choices(search_page):
-    context = search_page({'cancer_type_text': 'sarcoma'})
+    context = search_page({'cancer_type_text': 'leukemia'})
     assert context['harmonized_note']['blocking']
     assert context['harmonized_note']['candidates']
     assert context['public_sample_data'] == []
@@ -587,6 +609,23 @@ def test_the_home_row_offers_the_advanced_pages_values_and_only_tissues_with_sam
     assert (home['types'], home['samples_n'], home['typed_n']) == (7, '100', '90')
     assert [b['h'] for b in home['spark']] == [28.0, 14.0]
     assert home['spark_width'] == 7
+
+
+def test_the_advanced_page_offers_every_group_that_crosses_tissues():
+    counts = {'oncotree': {}, 'grouping': {'SARCOMA': 40, 'PRECURSOR': 4}, 'specimen_site': {}}
+    groups = query.advanced_form({}, counts)['groups']
+    assert [g['value'] for g in groups][:2] == ['SARCOMA', 'PRECURSOR']
+    assert {'GBM', 'MESOTHELIOMA'} <= {g['value'] for g in groups}
+    assert all(g['hint'] for g in groups)
+
+
+def test_a_tissues_types_are_listed_parents_first_with_their_samples():
+    counts = {'oncotree': {'BONE': 10, 'OS': 6, 'OSOS': 2, 'CHS': 4, 'LUNG': 3}}
+    tree = query.cancer_type_tree(counts)['tissues']
+    assert [(r['code'], r['depth'], r['n'], r['up']) for r in tree['BONE']] == [
+        ('OS', 1, 6, []), ('OSOS', 2, 2, ['OS']), ('CHS', 1, 4, [])]
+    assert tree['LUNG'] == []           # samples typed only to the tissue
+    assert 'BREAST' not in tree         # no public samples
 
 
 def test_the_home_row_without_counts_offers_no_tissues_and_no_figure():

@@ -603,9 +603,18 @@ _VALUE_HINTS = {
                    'low': 'Inferred, e.g. from the project description'},
 }
 
-# The grouping the cancer-type section offers beside the tissues, and its gist.
+# The grouping the home page offers beside the tissues, and its gist.
 PAGE_GROUPING = 'PRECURSOR'
 PAGE_GROUPING_HINT = 'In-situ carcinomas, adenomas, IPMN, MGUS, Barrett esophagus'
+# The gist of each grouping the Advanced page offers beside the tissues: each
+# gathers types from more than one tissue. A grouping with no hint here is
+# still offered, under its label alone.
+GROUPING_HINTS = {
+    PAGE_GROUPING: PAGE_GROUPING_HINT,
+    'SARCOMA': 'Bone, soft tissue, GIST, and the sarcomas of the uterus, breast and other organs',
+    'MESOTHELIOMA': 'Pleural, peritoneal, testicular, or the site not stated',
+    'GBM': 'Glioblastoma, and samples labelled GBM before WHO 2021',
+}
 
 
 def _options(name, values, chosen, words=value_label):
@@ -637,6 +646,13 @@ def advanced_form(parsed, counts=None):
                        'types': types_in.get(code, 0), 'checked': code in chosen_types}
                       for code, node in tree.nodes.items() if node.get('parent') == ROOT),
                      key=lambda t: (-t['count'], t['name']))
+    by_group = counts.get('grouping') or {}
+    chosen_groups = set(parsed.get('grouping') or ())
+    groups = sorted(({'value': g['name'], 'name': g.get('label') or g['name'],
+                      'hint': GROUPING_HINTS.get(g['name'], ''), 'count': by_group.get(g['name'], 0),
+                      'checked': g['name'] in chosen_groups}
+                     for g in _resolver().rules.groupings),
+                    key=lambda g: (-g['count'], g['name']))
     grouping = _grouping(PAGE_GROUPING)
     precursor = grouping and {
         'value': PAGE_GROUPING, 'name': grouping.get('label') or PAGE_GROUPING,
@@ -672,6 +688,7 @@ def advanced_form(parsed, counts=None):
         'chips': chips(parsed),
         'tissues': tissues,
         'types': counts.get('types', 0),
+        'groups': groups,
         'precursor': precursor,
         'specimen_kind': _options('specimen_kind', accepted('specimen_kind'), parsed.get('specimen_kind') or ()),
         'site_chips': [{'value': v, 'text': site_label(v)} for v in parsed.get('specimen_site') or ()],
@@ -738,6 +755,37 @@ def home_search(counts=None):
         'spark': spark,
         'spark_width': max(len(spark) * 4 - 1, 0),
     }
+
+
+def cancer_type_tree(counts=None):
+    """Every cancer type with public samples, by tissue, for browsing.
+
+    ``{'tissues': {code: [{'code', 'name', 'depth', 'n', 'up'}, ...]}}``: each
+    tissue's types in tree order (parents first, siblings most samples first),
+    ``depth`` 1 for a child of the tissue, ``up`` the codes between the tissue
+    and the type (exclusive), so a page can show a type as included when one of
+    those is chosen. ``n`` is public samples at or under the type. Types with
+    no public samples are left out; the picker's search still finds them.
+    """
+    counts = picker_counts() if counts is None else counts
+    by_code = counts.get('oncotree') or {}
+    tree = _resolver().tree
+    children = {}
+    for code, node in tree.nodes.items():
+        if by_code.get(code):
+            children.setdefault(node.get('parent'), []).append(code)
+    for codes in children.values():
+        codes.sort(key=lambda c: (-by_code[c], tree.nodes[c]['name']))
+    out = {}
+    for tissue in children.get(ROOT, ()):
+        rows, stack = [], [(code, 1, ()) for code in reversed(children.get(tissue, ()))]
+        while stack:
+            code, depth, up = stack.pop()
+            rows.append({'code': code, 'name': tree.nodes[code]['name'], 'depth': depth,
+                         'n': by_code[code], 'up': list(up)})
+            stack.extend((child, depth + 1, up + (code,)) for child in reversed(children.get(code, ())))
+        out[tissue] = rows
+    return {'tissues': out}
 
 
 def _age_text(years):
@@ -827,7 +875,7 @@ def _read_as_sheet_text(text):
 # pass over the 19,901 public samples takes about 1 s. A count that lags an
 # upload by up to this long only orders the list; it filters nothing.
 PICKER_COUNTS_TTL = 3600
-_PICKER_COUNTS_KEY = 'harmonize:picker-counts:v4'   # v4: types_by_tissue
+_PICKER_COUNTS_KEY = 'harmonize:picker-counts:v5'   # v5: types are every node below a tissue
 
 
 def picker_counts():
@@ -876,15 +924,17 @@ def picker_counts():
         counts['samples'] += combo['samples']
         if combo['_id'].get('type'):
             counts['typed'] += combo['samples']
-    counts['types'] = len({combo['_id']['type'] for combo in combos if combo['_id'].get('type')})
-    # How many of those types lie under each tissue (the path's first code), so
-    # a page listing tissues can say how many types each one holds.
+    # A type is an OncoTree node below the tissue level with public samples at
+    # or under it: what a visitor can pick, and what a tissue's browse list
+    # shows. Counted per tissue (the path's first code) too, and the tissues'
+    # counts add up to the whole.
     by_tissue = {}
     for combo in combos:
         path = combo['_id'].get('path') or []
-        if combo['_id'].get('type') and path:
-            by_tissue.setdefault(path[0], set()).add(combo['_id']['type'])
+        if len(path) > 1:
+            by_tissue.setdefault(path[0], set()).update(path[1:])
     counts['types_by_tissue'] = {tissue: len(types) for tissue, types in by_tissue.items()}
+    counts['types'] = sum(counts['types_by_tissue'].values())
     cache.set(_PICKER_COUNTS_KEY, counts, PICKER_COUNTS_TTL)
     return counts
 

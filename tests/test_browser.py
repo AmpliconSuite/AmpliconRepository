@@ -532,6 +532,41 @@ def test_the_advanced_search_takes_genes_as_chips(page):
 
 
 @pytest.mark.browser
+def test_the_advanced_search_browses_a_tissues_types_and_clears_them_at_once(page):
+    """
+    A tissue's "N types" opens its types in place of the tissue list; one
+    ticked there becomes a chip, a type under a chosen one shows as included,
+    and Clear all drops every chip. Which tissues have types depends on the
+    local index: the first one offered is used.
+    """
+    page.goto('/search_results/')
+    form = page.locator('#searchForm')
+    form.locator('[data-f="cancer"] .adv-pill').click()
+    drill = form.locator('.adv-drill').first
+    drill.wait_for(state='visible', timeout=5_000)
+    tissue = drill.get_attribute('data-drill')
+    drill.click()
+    rows = form.locator('.adv-ttlist input[data-tissue]')
+    rows.first.wait_for(state='visible', timeout=10_000)
+    assert rows.count() == int(drill.inner_text().split()[0])
+    assert not form.locator('[data-ct-browse]').is_visible()
+    rows.first.check()
+    assert [c.get_attribute('data-value') for c in form.locator('.cancer-chip').all()] == [
+        rows.first.get_attribute('data-tissue')]
+    form.locator('.adv-tt-all input').check()   # all of the tissue: every other type in it is included
+    assert all(r.is_checked() and r.is_disabled() for r in rows.all()[1:])
+    assert rows.first.is_checked() and not rows.first.is_disabled()   # its own chip can still go
+    assert form.locator('[data-ct-count]').inner_text() == '2 picked'
+    form.locator('.adv-back').click()
+    assert form.locator(f'.adv-tislist [data-tissue="{tissue}"]').is_checked()
+    form.locator('.adv-grplist input').first.check()
+    form.locator('.adv-ctclear').click()
+    assert form.locator('.cancer-chip').count() == 0
+    assert not form.locator('[data-ct-bar]').is_visible()
+    assert not form.locator(f'.adv-tislist [data-tissue="{tissue}"]').is_checked()
+
+
+@pytest.mark.browser
 def test_the_advanced_search_picks_cancer_types_as_chips(page):
     """
     A cancer type picked from the Standardized Metadata list becomes a chip
@@ -687,13 +722,13 @@ def test_the_home_cancer_type_box_searches_standardized_types(page):
 
     page.goto('/')
     page.click('label[for="home-scope-cancer_type_text"]')
-    page.locator('#home-query').fill('sarcoma')
+    page.locator('#home-query').fill('leukemia')
     with page.expect_navigation(timeout=120_000):
         page.locator('#home-search-form button[type="submit"]').click()
     notes = page.locator('#harmonized-notes')
     assert 'could mean' in notes.inner_text()
     listed = notes.locator('.cancer-pick').count()
-    assert listed > 50
+    assert listed > 5
     # "Search all" searches every type listed, in place of the text.
     with page.expect_navigation(timeout=120_000):
         notes.locator('.cancer-pick-all').click()
