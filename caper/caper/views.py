@@ -8064,6 +8064,8 @@ def search_results(request):
         "api_call": api_call,
         "llms_url": search_api_call.absolute(request, reverse('llms.txt')),
         "public_table": _results_table(public_sample_data),
+        # The plots' colours, so a classification reads the same in the table.
+        "class_colours": fa_cmap,
         "private_table": _results_table(private_sample_data),
         "project_choices": choices,
         "project_chips": project_chips,

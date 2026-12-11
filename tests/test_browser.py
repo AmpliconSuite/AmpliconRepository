@@ -605,6 +605,21 @@ def test_text_left_in_the_cancer_type_box_is_not_searched(page):
 
 
 @pytest.mark.browser
+def test_results_show_the_class_in_its_plot_colour_where_feature_id_was(page):
+    """Classification follows Sample Name; the feature id is its tooltip."""
+    page.goto('/search_results/')
+    page.locator('#searchForm button[type=submit]').first.click()
+    page.wait_for_load_state('networkidle')
+    heads = [t.strip() for t in page.locator('#public-samples-table thead th').all_text_contents()]
+    assert heads[1:4] == ['Project Name', 'Sample Name', 'Classification']
+    assert 'Feature ID' not in heads
+    page.locator('#public-samples-table_filter input').fill('ecDNA')
+    cls = page.locator('#public-samples-table tbody .gs-cls', has_text='ecDNA').first
+    assert cls.evaluate('e => getComputedStyle(e).color') == 'rgb(179, 58, 58)'  # fa_cmap ecDNA
+    assert cls.get_attribute('title')
+
+
+@pytest.mark.browser
 def test_the_glioma_markers_are_offered_once_a_cns_type_is_chosen(page):
     """IDH, H3 and 1p/19q only describe CNS tumours: the pill and its All
     filters section appear with a CNS/Brain type and go with it."""
