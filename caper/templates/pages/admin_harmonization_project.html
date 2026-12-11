@@ -13,6 +13,9 @@
     .harmonization td.evidence { text-align: left; white-space: normal; }
     .harmonization .absence { border-left: 2px solid #dee2e6; }
     .harmonization .none { color: #adb5bd; }
+    .review-status { max-width: 80ch; margin-bottom: 1.5rem; }
+    .review-form { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+    .review-form .form-control { width: auto; }
 </style>
 {% endblock %}
 
@@ -22,6 +25,82 @@
         <h1 style="padding-top: 50px">{{ project_name|default:project_id }}</h1>
         <p><a href="/admin-harmonization/">All projects</a> &middot;
            <a href="/project/{{ project_id }}">Project page</a></p>
+
+        <div id="review" class="review-status">
+            <p>
+                {% if reviewed_at %}Last reviewed {{ reviewed_at|date:"j M Y, H:i" }} UTC by {{ reviewed_by }}.
+                {% else %}Never marked reviewed.{% endif %}
+                {% if reviewable %}<a href="#unreviewed">{{ unreviewed_total }} unreviewed sample{{ unreviewed_total|pluralize }}</a>.
+                {% elif reviewable is not None %}Private: its samples are not reviewed.{% endif %}
+            </p>
+            <p>
+                {% if maintained %}Maintained: we keep this project's metadata up to date.
+                {% else %}<strong>Not maintained</strong>: {{ maintained_note }}
+                <span class="text-muted">({{ maintained_by }}, {{ maintained_at|date:"j M Y" }})</span>{% endif %}
+            </p>
+            <form method="post" action="/admin-harmonization/" class="review-form">
+                {% csrf_token %}
+                <input type="hidden" name="project" value="{{ project_id }}">
+                <input type="hidden" name="kind" value="reviewed">
+                <button type="submit" class="btn btn-sm btn-outline-primary">Mark reviewed</button>
+                <span class="text-muted small">Everything here now counts as reviewed.</span>
+            </form>
+            {% if maintained %}
+            <form method="post" action="/admin-harmonization/" class="review-form">
+                {% csrf_token %}
+                <input type="hidden" name="project" value="{{ project_id }}">
+                <input type="hidden" name="kind" value="not_maintained">
+                <input type="text" name="note" required maxlength="500" size="50"
+                       placeholder="Why (required)" class="form-control form-control-sm">
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Mark not maintained</button>
+            </form>
+            {% else %}
+            <form method="post" action="/admin-harmonization/" class="review-form">
+                {% csrf_token %}
+                <input type="hidden" name="project" value="{{ project_id }}">
+                <input type="hidden" name="kind" value="maintained">
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Mark maintained</button>
+            </form>
+            {% endif %}
+        </div>
+
+        <h3 id="unused-sources">Better metadata we are not using ({{ unused_sources|length }})</h3>
+        <p class="text-muted small" style="max-width:80ch">Fields whose better metadata exists
+            somewhere we have chosen not to use for now (restricted dbGaP tables, say), so the gap
+            reads as a choice, not an oversight.</p>
+        <table class="table table-sm harmonization" style="width:auto">
+            <thead><tr><th>Fields</th><th style="text-align:left">Source</th><th style="text-align:left">Note</th><th style="text-align:left">Added by</th><th></th></tr></thead>
+            <tbody>
+            {% for k in unused_sources %}
+                <tr><td>{% for f in k.fields %}<code>{{ f }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+                    <td class="evidence">{{ k.source }}</td>
+                    <td class="evidence">{{ k.note|default:"" }}</td>
+                    <td style="text-align:left">{{ k.by }}, {{ k.at|date:"j M Y" }}</td>
+                    <td><form method="post" action="/admin-harmonization/" style="margin:0">
+                        {% csrf_token %}
+                        <input type="hidden" name="project" value="{{ project_id }}">
+                        <input type="hidden" name="kind" value="unused_source_cleared">
+                        <input type="hidden" name="mark" value="{{ k.mark_id }}">
+                        <button type="submit" class="btn btn-sm btn-outline-secondary">Clear</button>
+                    </form></td></tr>
+            {% empty %}
+                <tr><td colspan="5" class="none">None.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        <form method="post" action="/admin-harmonization/" class="review-form" style="align-items:flex-start">
+            {% csrf_token %}
+            <input type="hidden" name="project" value="{{ project_id }}">
+            <input type="hidden" name="kind" value="unused_source">
+            <select name="fields" multiple required size="6" class="form-control form-control-sm" title="Fields (ctrl-click for several)">
+                {% for f in all_fields %}<option value="{{ f }}">{{ f }}</option>{% endfor %}
+            </select>
+            <input type="text" name="source" required maxlength="1000" size="40"
+                   placeholder="Source (required), e.g. a dbGaP study's tables" class="form-control form-control-sm">
+            <input type="text" name="note" maxlength="500" size="30" placeholder="Note" class="form-control form-control-sm">
+            <button type="submit" class="btn btn-sm btn-outline-secondary">Record it</button>
+        </form>
+
         {% if status == 'ok' %}
         <p class="text-muted" style="max-width:80ch">
             {{ samples }} samples in {{ groups }} review groups. OncoTree release
@@ -72,6 +151,21 @@
             {% endfor %}
             </tbody>
         </table>
+
+        {% if reviewable %}
+        <h3 id="unreviewed">Unreviewed samples ({{ unreviewed_total }})</h3>
+        <p class="text-muted small">Samples first seen since the last review mark, newest first{% if unreviewed_total > limit %}; the first {{ limit }} shown{% endif %}.</p>
+        <table class="table table-sm harmonization" style="width:auto">
+            <thead><tr><th>Sample</th><th>First seen (UTC)</th></tr></thead>
+            <tbody>
+            {% for row in unreviewed %}
+                <tr><td>{{ row.name }}</td><td>{% if row.first_seen_at %}{{ row.first_seen_at|date:"j M Y, H:i" }}{% else %}<span class="none">not recorded</span>{% endif %}</td></tr>
+            {% empty %}
+                <tr><td colspan="2" class="none">None.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% endif %}
         {% else %}
         <p>This project is not harmonized ({{ status|default:"not indexed under this schema" }}).</p>
         {% endif %}

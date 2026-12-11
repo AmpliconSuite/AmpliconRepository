@@ -24,6 +24,8 @@
     .harmonization td:first-child, .harmonization th:first-child { text-align: left; }
     .harmonization .absence { border-left: 2px solid #dee2e6; }
     .harmonization .none { color: #adb5bd; }
+    .unused-source { font-size: 0.75rem; color: #6c757d; border: 1px solid #ced4da;
+        border-radius: 3px; padding: 0 4px; margin-left: 4px; white-space: nowrap; }
     /* By-project table: field headings wrap at spaces; the exact field name is the tooltip. */
     #harmonizationProjectsTable thead th { white-space: normal; vertical-align: bottom; }
     #harmonizationProjectsTable thead th.group { text-align: center; border-bottom: 1px solid #adb5bd; }
@@ -46,9 +48,11 @@
             synonyms) resolved for each reviewable project: public or public-unlisted, current
             versions only. Read from what the feature index recorded when it last indexed each
             project; nothing is recomputed on this page. {{ samples }} samples in
-            {{ projects|length }} projects; {{ not_harmonizable }} indexed projects are private
-            and not counted here (their samples are harmonized for their members' searches,
-            but never reviewed).
+            {{ projects|length }} projects, {{ unreviewed }} of them unreviewed;
+            {{ not_harmonizable }} other indexed projects are private and not counted here
+            (their samples are harmonized for their members' searches, but never reviewed).
+            {% if not_maintained %}{{ not_maintained|length }} project{{ not_maintained|pluralize }}
+            we do not keep up to date {{ not_maintained|pluralize:"is,are" }} listed at the end.{% endif %}
         </p>
 
         {% if failed %}
@@ -95,11 +99,14 @@
 
         <h3>By project: share of samples resolved</h3>
         <p class="text-muted small">Percent of each project's samples with a value. OS and PFS are
-            overall and progression-free survival; hover a heading for the field's name.</p>
+            overall and progression-free survival; hover a heading for the field's name.
+            Unreviewed: samples added or renamed since the project was last marked reviewed
+            (all of them if it never was). <span class="unused-source">better data not used</span>: better
+            metadata for some fields exists elsewhere, and we have chosen not to use it for now.</p>
         <table id="harmonizationProjectsTable" class="table table-sm harmonization">
             <thead>
                 <tr>
-                    <th rowspan="2" style="text-align:left">Project</th><th rowspan="2">Samples</th><th rowspan="2">Groups</th>
+                    <th rowspan="2" style="text-align:left">Project</th><th rowspan="2">Samples</th><th rowspan="2">Groups</th><th rowspan="2">Unreviewed</th>
                     {% for head in header_top %}{% if head.field %}<th rowspan="2" title="{{ head.field }}">{{ head.label }}</th>{% else %}<th colspan="{{ head.colspan }}" class="group">{{ head.label }}</th>{% endif %}{% endfor %}
                 </tr>
                 <tr>
@@ -109,14 +116,33 @@
             <tbody>
             {% for row in projects %}
                 <tr>
-                    <td><a href="?project={{ row.project_id }}">{{ row.project_name }}</a></td>
+                    <td><a href="?project={{ row.project_id }}">{{ row.project_name }}</a>{% if row.unused_sources %}
+                        <a href="?project={{ row.project_id }}#unused-sources" class="unused-source" title="Better metadata not used for: {% for k in row.unused_sources %}{{ k.fields|join:', ' }}{% if not forloop.last %}; {% endif %}{% endfor %}">known source</a>{% endif %}</td>
                     <td>{{ row.samples }}</td>
                     <td>{{ row.groups }}</td>
+                    <td data-order="{{ row.unreviewed }}">{% if row.unreviewed %}<a href="?project={{ row.project_id }}#unreviewed">{{ row.unreviewed }}</a>{% endif %}</td>
                     {% for share in row.shares %}<td>{% if share is not None %}{{ share }}{% else %}<span class="none">-</span>{% endif %}</td>{% endfor %}
                 </tr>
             {% endfor %}
             </tbody>
         </table>
+
+        {% if not_maintained %}
+        <h3>Not maintained</h3>
+        <p class="text-muted small">Projects we have chosen not to keep metadata up to date for.
+            They are left out of the tables and totals above.</p>
+        <table class="table table-sm harmonization" style="width:auto">
+            <thead><tr><th>Project</th><th>Visibility</th><th>Samples</th><th style="text-align:left">Note</th><th style="text-align:left">Marked by</th></tr></thead>
+            <tbody>
+            {% for row in not_maintained %}
+                <tr><td><a href="?project={{ row.project_id }}">{{ row.project_name }}</a></td>
+                    <td>{{ row.visibility|default:"" }}</td><td>{{ row.samples }}</td>
+                    <td style="text-align:left; white-space:normal">{{ row.note }}</td>
+                    <td style="text-align:left">{{ row.by }}, {{ row.at|date:"j M Y" }}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% endif %}
     </div>
 </div>
 {% endblock %}

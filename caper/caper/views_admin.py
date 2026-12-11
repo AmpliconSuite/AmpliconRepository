@@ -721,12 +721,21 @@ def admin_cnv_coverage(request):
 def admin_harmonization(request):
     """What the deterministic harmonization stages resolved, per project and field.
 
-    Read from what indexing recorded (manifests and the group registry);
-    nothing is recomputed or written. ``?project=<id>`` shows one project's
-    unmappable evidence and conflicting groups.
+    Read from what indexing recorded (manifests and the group registry), the
+    review marks and the seen set; a GET recomputes and writes nothing.
+    ``?project=<id>`` shows one project's unmappable evidence, conflicting
+    groups and review state.
+
+    A POST records one review mark (``kind``: reviewed, not_maintained with a
+    ``note``, maintained, unused_source with ``fields`` and ``source``, or
+    unused_source_cleared with ``mark``) on the live project ``project``, as the
+    signed-in admin, then redirects back to the project's page. Anything
+    ``store.mark_fields`` refuses redirects without writing.
     """
     from .harmonize import coverage
 
+    if request.method == 'POST':
+        return _record_harmonization_mark(request)
     project = request.GET.get('project')
     if project:
         try:
@@ -736,6 +745,36 @@ def admin_harmonization(request):
         return render(request, 'pages/admin_harmonization_project.html',
                       coverage.project_report(project_id))
     return render(request, 'pages/admin_harmonization.html', coverage.corpus_report())
+
+
+def _record_harmonization_mark(request):
+    """The POST half of admin_harmonization: one mark, then back to the project's page."""
+    from django.urls import reverse
+
+    from .feature_index import indexable_projects_query
+    from .harmonize import store
+    from .harmonize.indexing import chain_of
+
+    # ObjectId(None) mints a new id rather than refusing, so a missing id is checked first.
+    try:
+        project_id = ObjectId(request.POST.get('project') or '')
+    except (InvalidId, TypeError):
+        return redirect('admin_harmonization')
+    back = f"{reverse('admin_harmonization')}?project={project_id}"
+    kind = request.POST.get('kind')
+    if kind not in store.MARK_KINDS:
+        return redirect(back)
+    project = collection_handle_primary.find_one(dict(indexable_projects_query(), _id=project_id),
+                                                 {'version_chain_id': 1})
+    if project is None:
+        return redirect(back)
+    try:
+        store.record_mark(chain_of(project), project_id, kind, request.user.username,
+                          note=request.POST.get('note'), fields=request.POST.getlist('fields'),
+                          source=request.POST.get('source'), cleared=request.POST.get('mark'))
+    except ValueError as error:
+        messages.error(request, f'Not marked: {error}.', fail_silently=True)
+    return redirect(back)
 
 
 # ─────────────────────────────────────────────────────────────────────

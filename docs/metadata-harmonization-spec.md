@@ -982,6 +982,7 @@ fixed.
 | Curator answers | yes (append-only) | Requests, responses, validation result, backend/model (§11) |
 | Group registry | derived | Groups per project lineage and their current state |
 | Seen set | yes (append-only) | Per lineage, every sample name and group key ever harmonized, with when first seen; decides "not seen before" for email (§16.1). Authoritative because it cannot be rebuilt once samples are removed |
+| Review marks | yes (append-only) | Per lineage, an admin's project-level marks: reviewed, not maintained (with a note), maintained, better metadata not used and its clearing (§16.2). Not an indexing input |
 | Harmonized sample values | derived | The §7 record per sample per field |
 | Feature-index rows | derived | A `harmonized` sub-document on each row, so search filters on it (requires a `SCHEMA_VERSION` bump in `feature_index.py`) |
 | Work queue | operational | Pending worker jobs |
@@ -1145,6 +1146,26 @@ Required properties, for projects with thousands of samples:
   blocks harmonization (I5).
 - **Private projects are never emailed about** (I2), since they are never
   reviewed.
+
+### 16.2 What exists today
+
+Review state is kept per project lineage, not per group, in
+`harmonization_marks` (append-only). An admin marks a project **reviewed**;
+its **unreviewed samples** are then the current samples first seen (in the
+seen set) after that mark, so a rebuild unreviews nothing, an added or renamed
+sample is unreviewed and a removed one drops out. A project can be marked
+**not maintained**, with a note saying why, and **maintained** again; a
+project not maintained is listed apart on the admin page and left out of its
+table and totals, private ones included. A **unused source** mark names fields
+whose better metadata is at a known place we have chosen not to fetch for now
+(restricted dbGaP tables, say), so the gap reads as known and deferred rather
+than unexamined; a project may have several, and each is ended by a
+**unused source cleared** mark naming it. Marks are set on the admin
+harmonization page or with `manage.py harmonization_mark`, and
+`manage.py harmonization_audit` prints the page's report. The per-group and
+per-record `review_status` of §7.1 and §16 is not implemented: indexing writes
+`unreviewed` on every group, and on every record but a decided one
+(`corrected`), and nothing reads either.
 
 ---
 
