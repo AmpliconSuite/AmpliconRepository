@@ -50,12 +50,19 @@ _APP_DIR = os.path.realpath(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 
 def _holds_application(tmp_root: str) -> bool:
-    """True when tmp_root is the application directory, one above it, or any
-    directory with a manage.py in it: a root nothing may be swept from."""
+    """True for a root nothing may be swept from: the application directory,
+    any directory above it, any directory inside it other than its tmp/ (the
+    caper package, templates, static, ...), and any directory holding a
+    manage.py or an __init__.py."""
     try:
         root = os.path.realpath(os.path.abspath(tmp_root))
-        return (os.path.commonpath([root, _APP_DIR]) == root
-                or os.path.exists(os.path.join(root, 'manage.py')))
+        if os.path.commonpath([root, _APP_DIR]) == root:
+            return True                     # the app directory or above it
+        app_tmp = os.path.join(_APP_DIR, 'tmp')
+        if (os.path.commonpath([root, _APP_DIR]) == _APP_DIR
+                and os.path.commonpath([root, app_tmp]) != app_tmp):
+            return True                     # inside the app, but not under its tmp/
+        return any(os.path.exists(os.path.join(root, f)) for f in ('manage.py', '__init__.py'))
     except (OSError, ValueError):
         return True
 

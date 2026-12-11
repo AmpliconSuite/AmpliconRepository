@@ -169,3 +169,26 @@ def test_remove_temp_dir_refuses_when_the_root_holds_the_application(tmp_path, m
     app = _fake_app(tmp_path, monkeypatch)
     assert bt._remove_temp_dir(str(app / 'caper'), str(app)) is False
     assert (app / 'caper').is_dir()
+
+
+def test_cleanup_refuses_a_directory_inside_the_application(tmp_path, monkeypatch):
+    # The caper package or templates as a root would lose their subdirectories.
+    app = _fake_app(tmp_path, monkeypatch)
+    for sub in ('harmonize', 'templatetags'):
+        (app / 'caper' / sub).mkdir()
+        _make_old(app / 'caper' / sub)
+    (app / 'templates' / 'pages').mkdir()
+    _make_old(app / 'templates' / 'pages')
+    for root in (app / 'caper', app / 'templates'):
+        assert bt.cleanup_stale_temp_dirs(str(root), min_age_seconds=300) == 0
+    assert (app / 'caper' / 'harmonize').is_dir() and (app / 'templates' / 'pages').is_dir()
+
+
+def test_cleanup_refuses_a_python_package_anywhere(tmp_path, monkeypatch):
+    _fake_app(tmp_path, monkeypatch)
+    pkg = tmp_path / 'elsewhere' / 'pkg'
+    (pkg / 'sub').mkdir(parents=True)
+    _make_old(pkg / 'sub')
+    (pkg / '__init__.py').write_text('')
+    assert bt.cleanup_stale_temp_dirs(str(pkg), min_age_seconds=300) == 0
+    assert (pkg / 'sub').is_dir()
