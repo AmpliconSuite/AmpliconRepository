@@ -93,6 +93,16 @@ def _bucket_stat_keys():
             yield f'{prefix}_{suffix}', default() if callable(default) else default
 
 
+# The home page's "Other fsCNA" figure: every focal amplification that is not
+# ecDNA, as the panel it opens lists them. Unclassified and no-amplification
+# rows are not focal amplifications and stay out.
+OTHER_FSCNA_CLASSES = ('BFB', 'FAN', 'Complex_non_cyclic', 'Linear_amplification', 'Virus')
+
+
+def other_fscna_total(counts):
+    return sum(counts.get(name, 0) or 0 for name in OTHER_FSCNA_CLASSES)
+
+
 def get_latest_site_statistics():
     # check to auto create the stats if needed
     if site_statistics_handle.count_documents({})==0:
@@ -114,12 +124,10 @@ def get_latest_site_statistics():
         latest[f'{prefix}_{UNIQUE_PUBLICATION_SUFFIX}'] = count_unique_publications(links)
         latest[f'{prefix}_{PUBLICATION_PROJECT_SUFFIX}'] = len(links)
 
-    # for public display we want to collect these 3, this is a backstop for backwards compatibility
-    linear = latest['public_amplicon_classifications_count'].get('Linear_amplification',0)
-    # unclassified = latest['public_amplicon_classifications_count'].get('Unclassified', 0)
-    virus = latest['public_amplicon_classifications_count'].get('Virus', 0)
-    cnc =latest['public_amplicon_classifications_count'].get('Complex_non_cyclic', 0)
-    latest['public_amplicon_classifications_count']['otherfscna'] = linear + cnc + virus
+    # Recomputed on read, so a stored document from before a change to the sum
+    # still shows today's total.
+    counts = latest['public_amplicon_classifications_count']
+    counts['otherfscna'] = other_fscna_total(counts)
 
     return latest
 
@@ -384,12 +392,7 @@ def get_project_amplicon_counts(project):
                 amplicon_counts['Linear_amplification'] = amplicon_counts['Linear']
                 class_keys.add('Linear_amplification')
 
-    # on the index page we will want to dispplay the sum of these 3 counts as other fsCNA
-    linear = amplicon_counts.get('Linear_amplification', 0)
-    # unclassified = amplicon_counts.get('Unclassified', 0)
-    cnc = amplicon_counts.get('Complex_non_cyclic', 0)
-    virus = amplicon_counts.get('Virus', 0)
-    amplicon_counts['otherfscna'] = linear + cnc + virus
+    amplicon_counts['otherfscna'] = other_fscna_total(amplicon_counts)
 
 
     return class_keys, amplicon_counts
