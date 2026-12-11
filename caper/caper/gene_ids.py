@@ -242,11 +242,21 @@ def ambiguous_message(resolution):
 # Autocomplete: suggestions start at this many characters; below it only an
 # exact match is offered (AR, ALK).  Jens, 2026-10-29.
 SUGGEST_MIN_PREFIX = 3
-SUGGEST_LIMIT = 10
+# The most genes one reply lists; the reply says how many more matched, and the
+# box says to type on. Every match used to be cut at 10 without a word: CASC
+# matches 23 genes and CASC19 was not offered (Jens, 2026-12-11). Measured on
+# the local gene map that day: CASC 23, MYC 15, FAM 613, ZNF 808 genes, and LOC
+# 4,981 (1.1 MB of entries), which is why there is a cap at all.
+SUGGEST_LIMIT = 100
 
 
 def suggest_genes(text, limit=SUGGEST_LIMIT):
-    """Autocomplete entries for ``text``: one per gene, best match first.
+    """Autocomplete entries for ``text``: one per gene, best match first, at most *limit*."""
+    return gene_suggestions(text, limit)['suggestions']
+
+
+def gene_suggestions(text, limit=SUGGEST_LIMIT):
+    """``{'suggestions', 'more'}`` for ``text``: the best *limit* genes, and how many others matched.
 
     Ranked by how the typed text matches (exactly, then as a prefix), then by
     the kind of name it matched (current symbol, AC name, withdrawn symbol,
@@ -274,8 +284,9 @@ def suggest_genes(text, limit=SUGGEST_LIMIT):
             key = (name != upper, NAME_KIND_RANK[kind], len(name), name)
             if gene_id not in best or key < best[gene_id][0]:
                 best[gene_id] = (key, label, kind)
-    ranked = sorted(best.items(), key=lambda item: item[1][0])[:limit]
-    return [_candidate(gene_id, label, kind) for gene_id, (_key, label, kind) in ranked]
+    ranked = sorted(best.items(), key=lambda item: item[1][0])
+    return {'suggestions': [_candidate(gene_id, label, kind) for gene_id, (_key, label, kind) in ranked[:limit]],
+            'more': max(0, len(ranked) - limit)}
 
 
 def mixes_operators(genequery):
