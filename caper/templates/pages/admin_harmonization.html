@@ -117,7 +117,7 @@
             {% for row in projects %}
                 <tr>
                     <td><a href="?project={{ row.project_id }}">{{ row.project_name }}</a>{% if row.unused_sources %}
-                        <a href="?project={{ row.project_id }}#unused-sources" class="unused-source" title="Better metadata not used for: {% for k in row.unused_sources %}{{ k.fields|join:', ' }}{% if not forloop.last %}; {% endif %}{% endfor %}">known source</a>{% endif %}</td>
+                        <a href="?project={{ row.project_id }}#unused-sources" class="unused-source" title="Better metadata not used for: {% for k in row.unused_sources %}{{ k.fields|join:', ' }}{% if not forloop.last %}; {% endif %}{% endfor %}">better data not used</a>{% endif %}</td>
                     <td>{{ row.samples }}</td>
                     <td>{{ row.groups }}</td>
                     <td data-order="{{ row.unreviewed }}">{% if row.unreviewed %}<a href="?project={{ row.project_id }}#unreviewed">{{ row.unreviewed }}</a>{% endif %}</td>
