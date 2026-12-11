@@ -186,8 +186,9 @@ def test_suggestions_start_at_three_characters_or_an_exact_name():
 
 def test_suggestions_list_every_match_or_say_how_many_more():
     from caper.gene_ids import SUGGEST_LIMIT, gene_suggestions
-    casc = gene_suggestions('CASC')     # 23 genes; the old cap of 10 dropped CASC19
-    assert 'CASC19' in [s['symbol'] for s in casc['suggestions']] and casc['more'] == 0
+    casc = gene_suggestions('CASC')     # 23 genes: the old cap of 10 dropped 13 without a word
+    assert len(casc['suggestions']) == SUGGEST_LIMIT and casc['more'] == 23 - SUGGEST_LIMIT
+    assert 'CASC19' in [s['symbol'] for s in gene_suggestions('CASC1')['suggestions']]
     znf = gene_suggestions('ZNF')
     assert len(znf['suggestions']) == SUGGEST_LIMIT and znf['more'] > 0
     assert len(gene_suggestions('ZNF', limit=10 ** 6)['suggestions']) == SUGGEST_LIMIT + znf['more']

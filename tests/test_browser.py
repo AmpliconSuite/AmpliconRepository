@@ -344,12 +344,11 @@ def test_gene_suggestions_list_every_match_or_say_how_many_more(page):
     page.goto('/search_results/')
     box = page.locator('#searchForm .gene-chip-input, #searchForm input[name="genequery"]').first
     box.type('CASC', delay=20)
-    items = page.locator('ul.gene-ac-list:visible .gene-ac-item')
-    items.filter(has_text='CASC19').wait_for()
-    assert page.locator('ul.gene-ac-list:visible .gene-ac-more').count() == 0
-    box.fill('')
-    box.type('ZNF', delay=20)
-    page.locator('ul.gene-ac-list:visible .gene-ac-more', has_text='more genes match').wait_for()
+    page.locator('ul.gene-ac-list:visible .gene-ac-more', has_text='13 more genes match').wait_for()
+    lst = page.locator('ul.gene-ac-list:visible')
+    assert lst.evaluate('e => e.scrollHeight <= e.clientHeight')   # ten, unscrolled
+    box.type('1', delay=20)
+    page.locator('ul.gene-ac-list:visible .gene-ac-item', has_text='CASC19').wait_for()
 
 
 @pytest.mark.browser
