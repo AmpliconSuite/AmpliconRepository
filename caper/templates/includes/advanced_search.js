@@ -209,7 +209,32 @@
     });
   }
   function closeTissue() { pane.hidden = true; pane.innerHTML = ''; browse.hidden = false; }
+  // The groups box opens with a short slide, so the tissue list visibly moves
+  // down rather than jumping. Only when a person opened it, not on page load.
+  var grpbox = $('.adv-grpbox', cbody), slideNext = false;
+  function slideOpen() {
+    var list = $('.adv-grplist', grpbox);
+    if (!list || !list.animate) { return; }
+    list.style.overflow = 'hidden';
+    list.animate([{height: '0px', opacity: 0}, {height: list.scrollHeight + 'px', opacity: 1}],
+                 {duration: 280, easing: 'ease-out'}).onfinish = function () { list.style.overflow = ''; };
+  }
+  if (grpbox) {
+    $('summary', grpbox).addEventListener('click', function () { slideNext = !grpbox.open; });
+    grpbox.addEventListener('toggle', function () { if (grpbox.open && slideNext) { slideOpen(); } slideNext = false; });
+  }
+  function flash(el) { el.classList.remove('adv-flash'); void el.offsetWidth; el.classList.add('adv-flash'); }
   cbody.addEventListener('click', function (ev) {
+    // A group's name in the closed box's summary picks that group, and opens the box to show it.
+    var pick = ev.target.closest('.adv-grpname');
+    if (pick) {
+      ev.preventDefault(); ev.stopPropagation();
+      var box = $('[data-group="' + pick.dataset.pick + '"]', cbody);
+      if (!grpbox.open) { grpbox.open = true; slideOpen(); }
+      if (box && !box.checked && !box.disabled) { box.checked = true; onTick(box); }
+      if (box) { flash(box.closest('label')); }
+      return;
+    }
     var drill = ev.target.closest('.adv-drill');
     if (drill) { ev.preventDefault(); ev.stopPropagation(); openTissue(drill); return; }
     if (ev.target.closest('.adv-back')) { ev.preventDefault(); closeTissue(); }
@@ -331,12 +356,14 @@
     $('.adv-clear').hidden = !(any || genes || pchips().length || val('metadata_sample_name') || amps < 6 || $$('.adv-chip-x').length);
     $('.adv-amphint').textContent = amps === 6 ? 'All types: click one to leave it out' : amps === 0 ? 'None ticked: all types are searched' : '';
     // Glioma markers only mean something for a CNS/Brain type: offered once
-    // one (or the GBM group) is chosen, and never hidden while one is set.
+    // one (or the GBM or Glioma group) is chosen, and never hidden while one is set.
     var cns = cchips().some(function (c) {
       return c.dataset.param === 'oncotree' ? (GLIOMA.codes || []).indexOf(c.dataset.value) >= 0
                                             : (GLIOMA.groups || []).indexOf(c.dataset.value) >= 0;
     });
     var showGlioma = !GLIOMA.codes || cns || s.glioma.length > 0;
+    var gbody = $('[data-body="glioma"]');
+    if (showGlioma && gbody.hidden && !ov.hidden) { flash(gbody); }
     $('.adv-f[data-f="glioma"]').hidden = !showGlioma;
     $$('[data-for="glioma"],[data-body="glioma"]').forEach(function (el) { el.hidden = !showGlioma; });
     var setCount = ['cancer', 'specimen', 'disease', 'glioma', 'patient', 'seq', 'conf']
