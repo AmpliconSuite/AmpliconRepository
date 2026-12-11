@@ -44,8 +44,8 @@ def test_text_a_sheet_would_be_read_as_resolves_the_same_way():
 
 
 def test_text_naming_several_types_is_not_searched_on_a_guess():
-    """"Leukemia" names dozens of types and no one of them: the visitor picks."""
-    entry, candidates = query.resolve_typed('leukemia')
+    """"Adenocarcinoma" names dozens of types and no one of them: the visitor picks."""
+    entry, candidates = query.resolve_typed('adenocarcinoma')
     assert entry is None
     assert len(candidates) > 5
 
@@ -148,7 +148,7 @@ def test_a_long_list_of_types_is_said_in_full_with_the_rest_folded():
     assert line['label'] == 'Cancer type'
     assert f'or one of {len(codes) - query.TYPES_SAID} more' in line['text']
     assert len(line['more']) == len(codes) - query.TYPES_SAID
-    assert query.describe({'oncotree': ['LUNG']})[0]['text'] == 'Lung (LUNG), with every type under it'
+    assert query.describe({'oncotree': ['LUNG']})[0]['text'] == 'Lung (LUNG)'
 
 
 def test_table_cells_name_the_standardized_values():
@@ -365,7 +365,7 @@ def test_typed_text_is_searched_when_it_names_one_type(search_page):
 
 @pytest.mark.integration
 def test_ambiguous_text_runs_no_search_and_lists_the_choices(search_page):
-    context = search_page({'cancer_type_text': 'leukemia'})
+    context = search_page({'cancer_type_text': 'adenocarcinoma'})
     assert context['harmonized_note']['blocking']
     assert context['harmonized_note']['candidates']
     assert context['public_sample_data'] == []

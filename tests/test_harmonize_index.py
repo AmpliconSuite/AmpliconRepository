@@ -376,7 +376,7 @@ def test_the_decide_command_decides_a_glioma_marker(indexed, stored, tmp_path):
                      decided_by=admin.username, expect_db=db, apply=True, no_lock='pytest')
         harmonized = _rows(project)[0]['harmonized']
         assert (harmonized['idh_status'], harmonized['cancer_type']) == ('mutant', 'ASTR')
-        assert harmonized['groupings'] == ['GBM']
+        assert harmonized['groupings'] == ['GBM', 'GLIOMA']
     finally:
         admin.delete()
 

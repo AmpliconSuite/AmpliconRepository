@@ -65,11 +65,12 @@
     list.addEventListener('click', function (ev) {
       ev.stopPropagation();
       var b = ev.target.closest('.adv-sug'); if (!b) { return; }
-      choose(b); input.value = ''; input.focus(); show();
+      choose(b); input.value = ''; list.hidden = true; input.focus();
     });
-    document.addEventListener('click', function (ev) {
+    input.addEventListener('click', function () { if (list.hidden) { show(); } });
+    document.addEventListener('mousedown', function (ev) {
       if (ev.target !== input && !list.contains(ev.target)) { list.hidden = true; }
-    });
+    }, true);
     return show;
   }
 

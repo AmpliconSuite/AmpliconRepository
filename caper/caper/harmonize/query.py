@@ -618,6 +618,13 @@ GROUPING_HINTS = {
     'SARCOMA': 'Bone, soft tissue, GIST, and the sarcomas of the uterus, breast and other organs',
     'MESOTHELIOMA': 'Pleural, peritoneal, testicular, or the site not stated',
     'GBM': 'Glioblastoma, and samples labelled GBM before WHO 2021',
+    'NEUROENDOCRINE': 'Lung incl. small cell and carcinoid, GI, pancreas, cervix, prostate, Merkel cell',
+    'LEUKEMIA': 'AML, ALL, CML, CLL and the rarer leukemias, from both blood tissues',
+    'MELANOMA': 'Cutaneous, uveal and mucosal',
+    'SQUAMOUS': 'Head and neck, lung, esophagus, cervix, skin, anus and others',
+    'GLIOMA': 'Diffuse gliomas, pilocytic astrocytoma, PXA; not ependymoma',
+    'RHABDOID': 'AT/RT and rhabdoid tumours of the kidney and liver',
+    'GERM_CELL': 'Testis, ovary, brain and extragonadal',
 }
 
 
@@ -653,6 +660,7 @@ def advanced_form(parsed, counts=None):
     by_group = counts.get('grouping') or {}
     chosen_groups = set(parsed.get('grouping') or ())
     groups = sorted(({'value': g['name'], 'name': g.get('label') or g['name'],
+                      'short': (g.get('label') or g['name']).split(' (')[0],
                       'hint': GROUPING_HINTS.get(g['name'], ''), 'count': by_group.get(g['name'], 0),
                       'checked': g['name'] in chosen_groups}
                      for g in _resolver().rules.groupings),
@@ -818,9 +826,6 @@ def describe(parsed):
         # page folds away: a search for every sarcoma names 86 types.
         shown, more = types[:TYPES_SAID], types[TYPES_SAID:]
         text = ' or '.join(shown) + (f', or one of {len(more)} more' if more else '')
-        if parsed.get('oncotree'):
-            text += (', with every type under it' if len(parsed['oncotree']) == 1
-                     else ', each with every type under it')
         lines.append({'label': 'Cancer type', 'text': text, 'more': more})
     for name in ('specimen_kind', 'specimen_site', 'disease_state', 'sex'):
         if name in parsed:
