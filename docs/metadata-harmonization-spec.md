@@ -1156,7 +1156,7 @@ seen set) after that mark, so a rebuild unreviews nothing, an added or renamed
 sample is unreviewed and a removed one drops out. A project can be marked
 **not maintained**, with a note saying why, and **maintained** again; a
 project not maintained is listed apart on the admin page and left out of its
-table and totals, private ones included. A **unused source** mark names fields
+table and totals, private ones included. An **unused source** mark names fields
 whose better metadata is at a known place we have chosen not to fetch for now
 (restricted dbGaP tables, say), so the gap reads as known and deferred rather
 than unexamined; a project may have several, and each is ended by a
