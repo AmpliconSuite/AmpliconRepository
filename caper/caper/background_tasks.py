@@ -34,8 +34,37 @@ def _get_tasks_collection():
 # How long before a 'running' task is considered stale/dead (seconds).
 _STALE_THRESHOLD_SECONDS = 20 * 60  # 20 minutes
 
-# Root directory where project temp dirs are created.
-_DEFAULT_TMP_ROOT = os.getenv('CAPER_TMP_ROOT', './tmp')
+# Root directory where project temp dirs are created.  An empty
+# CAPER_TMP_ROOT means the default, not "": os.path.abspath('') is the working
+# directory, which for the server and manage.py is the application directory.
+_DEFAULT_TMP_ROOT = os.getenv('CAPER_TMP_ROOT') or './tmp'
+
+# The directory holding manage.py and the caper package.  No temp root may be
+# this directory or one above it.  On 2026-12-11 01:28 UTC an operator's
+# manage.py run on prod reached the container with CAPER_TMP_ROOT set to the
+# empty string; the startup sweep below then took /srv/caper as its root and
+# deleted every directory in it older than five minutes -- the caper package,
+# templates, static -- and the site served 500s for fifteen minutes until the
+# files were restored from git.
+_APP_DIR = os.path.realpath(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _holds_application(tmp_root: str) -> bool:
+    """True for a root nothing may be swept from: the application directory,
+    any directory above it, any directory inside it other than its tmp/ (the
+    caper package, templates, static, ...), and any directory holding a
+    manage.py or an __init__.py."""
+    try:
+        root = os.path.realpath(os.path.abspath(tmp_root))
+        if os.path.commonpath([root, _APP_DIR]) == root:
+            return True                     # the app directory or above it
+        app_tmp = os.path.join(_APP_DIR, 'tmp')
+        if (os.path.commonpath([root, _APP_DIR]) == _APP_DIR
+                and os.path.commonpath([root, app_tmp]) != app_tmp):
+            return True                     # inside the app, but not under its tmp/
+        return any(os.path.exists(os.path.join(root, f)) for f in ('manage.py', '__init__.py'))
+    except (OSError, ValueError):
+        return True
 
 # Periodic cleanup interval: every 6 hours.
 _CLEANUP_INTERVAL_SECONDS = 6 * 60 * 60
@@ -47,7 +76,7 @@ _CLEANUP_MIN_AGE_SECONDS = _STALE_THRESHOLD_SECONDS * 3
 
 def _is_safe_temp_dir(path: str, tmp_root: str = _DEFAULT_TMP_ROOT) -> bool:
     """Return True only for real directories contained under tmp_root."""
-    if not path or not tmp_root:
+    if not path or not tmp_root or _holds_application(tmp_root):
         return False
 
     try:
@@ -96,6 +125,11 @@ def cleanup_stale_temp_dirs(
 
     Returns the number of directories removed.
     """
+    if not tmp_root or _holds_application(tmp_root):
+        logging.error(
+            f"cleanup_stale_temp_dirs: refusing to sweep {os.path.abspath(tmp_root or '')!r}: "
+            "it is, or contains, the application directory (is CAPER_TMP_ROOT empty or wrong?)")
+        return 0
     tmp_root = os.path.abspath(tmp_root)
     if not os.path.isdir(tmp_root):
         return 0
