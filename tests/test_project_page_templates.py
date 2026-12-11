@@ -162,17 +162,20 @@ def test_home_page_type_stays_on_one_scale():
     css = source[: source.index("{% endblock %}")]
 
     scale = {"27px", "16px", "15px", "13.5px", "12.5px", "11px"}
-    # Sized against the text they sit in, not against the page: the disclosure
-    # caret and the description's More button.
-    glyphs = {"8px", "0.86em", "0.72em"}
+    # Glyphs, sized to the text they sit beside rather than as steps of the
+    # scale: the disclosure caret, the description's More button, the news
+    # titles' chevron (1.25em) and the pager's chevrons (17px). The chevrons
+    # are set larger than their label so they centre on its capitals.
+    glyphs = {"8px", "0.86em", "0.72em", "1.25em", "17px"}
 
     sizes = Counter(re.findall(r"font-size:\s*([^;]+);", css))
     assert set(sizes) <= scale | glyphs, f"off-scale: {set(sizes) - scale - glyphs}"
 
-    # -0.02em closes up the display figures; .08em is uppercase micro-labels.
+    # -0.02em closes up the display figures; .08em is uppercase micro-labels,
+    # and .04em the same labels on a phone, where the four counts share a row.
     # Mixed-case text is not tracked.
     tracking = Counter(re.findall(r"letter-spacing:\s*([^;]+);", css))
-    assert set(tracking) == {"-0.02em", ".08em"}
+    assert set(tracking) == {"-0.02em", ".08em", ".04em"}
 
     # The project name is the row's subject, said with weight at the size of the
     # row rather than with a size of its own.
@@ -234,11 +237,19 @@ def test_home_page_blue_means_one_thing():
     assert "#1f66d0" not in pager
     assert "color: #414042 !important;" in pager
 
+    # Advanced search leaves the page, so it is blue; outlined, since the
+    # filled blue beside it is Search and two fills would read as equals.
+    advanced = rules[rules.index("\n.home-advanced {"):]
+    advanced = advanced[: advanced.index("}")]
+    assert "color: #1f66d0;" in advanced
+    assert "background: #fff;" in advanced
+    assert "border: 1px solid #1f66d0;" in advanced
+
     # News titles carry the arrow, not the colour.
     title_rule = rules[rules.index("a.home-news-title {"):]
     title_rule = title_rule[: title_rule.index("}")]
     assert "color: #414042;" in title_rule
-    assert 'content: "\\00a0\\2192";' in rules
+    assert 'content: "\\00a0\\203A";' in rules
 
 
 def _is_blue(value):
@@ -326,7 +337,9 @@ def test_home_table_pager_is_moved_out_of_the_scrolling_wrapper():
     # The count names its unit and the pager is arrowed, so the footer reads as
     # a control rather than as a caption.
     assert 'info: "Showing _START_ to _END_ of <b>_TOTAL_</b> projects"' in source
-    assert 'next: "Next \\u2192"' in source
+    # The arrows are drawn in CSS beside the label, not typed into it.
+    assert 'next: "Next"' in source
+    assert '.paginate_button.next::after { content: "\\203A"; }' in source
 
     foot_marker = source.index('id="home-table-foot"')
     scroll_close = source.index('id="unifiedProjectTable"')
