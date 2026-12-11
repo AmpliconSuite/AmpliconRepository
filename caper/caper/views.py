@@ -8150,6 +8150,16 @@ def cancer_type_suggest(request):
                          'suggestions': harmonized_query.suggest_cancer_types(query)})
 
 
+def cancer_type_tree(request):
+    """The Advanced page's browse list: ``GET`` -> every type with public samples, by tissue.
+
+    Fetched when a visitor first opens a tissue, so the page does not carry it.
+    From the vocabulary in memory and the hour-long public count
+    (harmonize.query.cancer_type_tree): nothing private, like cancer_type_suggest.
+    """
+    return JsonResponse(harmonized_query.cancer_type_tree())
+
+
 def gene_resolve(request):
     """The project page's filter box: ``GET ?q=&universe=`` -> what the name means.
 

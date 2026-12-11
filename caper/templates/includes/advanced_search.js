@@ -140,27 +140,93 @@
   function cancerChip(param, value) {
     return cchips().filter(function (c) { return c.dataset.param === param && c.dataset.value === value; })[0];
   }
+  // A type under a chosen one is already searched: it shows ticked and greyed,
+  // and unticking it is left to its chosen parent.
   function tickTissues() {
+    var chosen = {};
+    cchips().forEach(function (c) { if (c.dataset.param === 'oncotree') { chosen[c.dataset.value] = true; } });
     $$('[data-tissue],[data-group]').forEach(function (i) {
-      i.checked = !!cancerChip(i.dataset.group ? 'grouping' : 'oncotree', i.dataset.group || i.dataset.tissue);
+      var own = !!cancerChip(i.dataset.group ? 'grouping' : 'oncotree', i.dataset.group || i.dataset.tissue);
+      var by = own ? null : (i.dataset.up || '').split(' ').filter(function (c) { return chosen[c]; })[0];
+      i.checked = own || !!by; i.disabled = !!by;
+      var row = i.closest('label');
+      row.classList.toggle('is-inc', !!by);
+      row.title = by ? 'Included: ' + by + ' is chosen' : '';
     });
   }
-  $$('[data-tissue],[data-group]').forEach(function (i) {
-    i.addEventListener('change', function () {
-      var param = i.dataset.group ? 'grouping' : 'oncotree', value = i.dataset.group || i.dataset.tissue;
-      var have = cancerChip(param, value);
-      if (i.checked && !have) {
-        var c = document.createElement('span');
-        c.className = 'cancer-chip'; c.dataset.param = param; c.dataset.value = value;
-        c.innerHTML = '<input type="hidden" name="' + param + '" value="' + esc(value) + '">' + esc(i.dataset.name)
-          + '<button type="button" class="cancer-chip-remove" aria-label="Remove ' + esc(i.dataset.name) + '">&times;</button>';
-        cbox.insertBefore(c, cIn);
-      } else if (!i.checked && have) {
-        have.remove();
-      }
-    });
+  function onTick(i) {
+    var param = i.dataset.group ? 'grouping' : 'oncotree', value = i.dataset.group || i.dataset.tissue;
+    var have = cancerChip(param, value);
+    if (i.checked && !have) {
+      var c = document.createElement('span');
+      c.className = 'cancer-chip'; c.dataset.param = param; c.dataset.value = value;
+      c.innerHTML = '<input type="hidden" name="' + param + '" value="' + esc(value) + '">' + esc(i.dataset.name)
+        + '<button type="button" class="cancer-chip-remove" aria-label="Remove ' + esc(i.dataset.name) + '">&times;</button>';
+      cbox.insertBefore(c, cIn);
+    } else if (!i.checked && have) {
+      have.remove();
+    }
+  }
+  // Delegated: a tissue's types are drawn when it is opened. On the body, which
+  // moves between its pop and All filters, as the pop stops clicks going further.
+  var cbody = $('[data-body="cancer"]');
+  cbody.addEventListener('change', function (ev) {
+    if (ev.target.matches('[data-tissue],[data-group]')) { onTick(ev.target); }
   });
-  new MutationObserver(function () { tickTissues(); sync(); }).observe(cbox, {childList: true});
+
+  // ---- a tissue's types, fetched once when the first tissue is opened ----
+  var browse = $('[data-ct-browse]'), pane = $('[data-ct-pane]'), tree = null;
+  function count(n) { return Number(n).toLocaleString('en-US'); }
+  function drawTissue(code, name, n) {
+    var rows = (tree && tree.tissues[code]) || [];
+    var html = '<div class="adv-drillhead"><button type="button" class="adv-back">&lsaquo; All tissues</button><span><b>'
+      + esc(name) + '</b> &middot; ' + rows.length + ' cancer type' + (rows.length === 1 ? '' : 's') + '</span></div>'
+      + '<label class="adv-ck adv-tt adv-tt-all"><input type="checkbox" data-tissue="' + esc(code) + '" data-name="' + esc(name)
+      + '"><span><b>All of ' + esc(name) + '</b></span><span class="adv-n">' + esc(n) + '</span></label><div class="adv-ttlist">'
+      + rows.map(function (r) {
+        return '<label class="adv-ck adv-tt" style="padding-left:' + (4 + 16 * (r.depth - 1)) + 'px"><input type="checkbox" data-tissue="'
+          + esc(r.code) + '" data-name="' + esc(r.name + ' (' + r.code + ')') + '" data-up="' + esc([code].concat(r.up).join(' '))
+          + '"><span><b>' + esc(r.name) + '</b><span class="adv-code">' + esc(r.code) + '</span></span><span class="adv-n">'
+          + count(r.n) + '</span></label>';
+      }).join('') + '</div>';
+    pane.innerHTML = html;
+    tickTissues();
+  }
+  function openTissue(b) {
+    browse.hidden = true; pane.hidden = false;
+    if (tree) { drawTissue(b.dataset.drill, b.dataset.name, b.dataset.n); return; }
+    pane.innerHTML = '<div class="adv-drillmsg">Loading the types in ' + esc(b.dataset.name) + '&hellip;</div>';
+    fetch("{% url 'cancer_type_tree' %}").then(function (r) {
+      if (!r.ok) { throw new Error(r.status); }
+      return r.json();
+    }).then(function (d) {
+      tree = d;
+      if (!pane.hidden) { drawTissue(b.dataset.drill, b.dataset.name, b.dataset.n); }
+    }).catch(function () {
+      pane.innerHTML = '<div class="adv-drillhead"><button type="button" class="adv-back">&lsaquo; All tissues</button></div>'
+        + '<div class="adv-drillmsg">The types could not be loaded. Type a name in the box to find one.</div>';
+    });
+  }
+  function closeTissue() { pane.hidden = true; pane.innerHTML = ''; browse.hidden = false; }
+  cbody.addEventListener('click', function (ev) {
+    var drill = ev.target.closest('.adv-drill');
+    if (drill) { ev.preventDefault(); ev.stopPropagation(); openTissue(drill); return; }
+    if (ev.target.closest('.adv-back')) { ev.preventDefault(); closeTissue(); }
+  });
+
+  // ---- how many are picked, and one click to drop them all ----
+  var ctBar = $('[data-ct-bar]');
+  function countPicked() {
+    var n = cchips().length;
+    ctBar.hidden = !n;
+    cIn.placeholder = n ? 'Add a type' : (cIn.dataset.emptyPlaceholder || cIn.placeholder);
+    $('[data-ct-count]', ctBar).textContent = n + ' picked';
+  }
+  $('.adv-ctclear', ctBar).addEventListener('click', function (ev) {
+    ev.preventDefault();
+    cchips().forEach(function (c) { c.remove(); });
+  });
+  new MutationObserver(function () { tickTissues(); countPicked(); sync(); }).observe(cbox, {childList: true});
 
   // ---- pills open their filter; All filters shows every filter at once ----
   function closePops() {
