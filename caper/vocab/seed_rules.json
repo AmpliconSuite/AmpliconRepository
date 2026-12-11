@@ -46,7 +46,8 @@
       "C3058": {"code": "ADIFG", "legacy_label": "GBM", "_why": "NCIt 'Glioblastoma' is the pre-2021 diagnosis, IDH status not stated. OncoTree attaches it to GB (IDH-wildtype) and, from oncotree_2026_11_20, to GIDH (IDH-mutant glioma) as well."},
       "C45662": {"code": "PLMESO", "_why": "Pleural epithelioid mesothelioma: under NCIt C9351 (Pleural Mesothelial Neoplasm), OncoTree's PLMESO, by way of C222813. Cellosaurus gives it for DepMap's pleural mesothelioma lines."},
       "C45663": {"code": "PLMESO", "_why": "Pleural sarcomatoid mesothelioma: under NCIt C9351, as C45662."},
-      "C45665": {"code": "PLMESO", "_why": "Pleural biphasic mesothelioma: under NCIt C9351, as C45662."}
+      "C45665": {"code": "PLMESO", "_why": "Pleural biphasic mesothelioma: under NCIt C9351, as C45662."},
+      "C8715": {"code": "MRT", "_why": "Rhabdoid tumor of the kidney: OncoTree's MRT (Rhabdoid Cancer, under KIDNEY), which carries the parent NCIt code C3808. Cellosaurus gives it for DepMap's renal rhabdoid lines."}
     },
     "label": {
       "Glioblastoma": {"code": "ADIFG", "legacy_label": "GBM"},
@@ -316,7 +317,16 @@
       "Epithelial Sarcoma": "EPIS",
       "Soft tissue sarcoma": "SOFT_TISSUE",
       "Vagina": "VULVA",
-      "Vulva and vagina cancer": "VULVA"
+      "Vulva and vagina cancer": "VULVA",
+      "Pleomorphic dermal sarcoma": {"code": "MFH", "_why": "HMF tumor_subtype: a superficial undifferentiated pleomorphic sarcoma of the dermis."},
+      "Desmoid type fibromatosis": "DES",
+      "Myoepithelial carcinoma of soft tissue or bone": {"code": "STMYEC", "_why": "HMF tumor_type: the WHO soft-tissue entity myoepithelial carcinoma, OncoTree's Soft Tissue Myoepithelial Carcinoma."},
+      "Uterine stromal sarcoma": "ESS",
+      "Epithelioid inflammatory myofibroblastic sarcoma": "IMT",
+      "Gastroesophageal": "STOMACH",
+      "Small intestine atypical carcinoid": "SBWDNET",
+      "Intraductal papillary-mucinous carcinoma, invasive": {"code": "PAAD", "_why": "HCMI: an invasive carcinoma arising in an IPMN, which OncoTree files as pancreatic adenocarcinoma; IPMN itself is the precursor lesion."},
+      "IPMN, invasive": {"code": "PAAD", "_why": "As Intraductal papillary-mucinous carcinoma, invasive."}
     },
     "tissue": {
       "_why": "\"CUP\" (HMF primary_sublocation) says the primary is unknown. Read as an OncoTree code it would make the tissue Other.",

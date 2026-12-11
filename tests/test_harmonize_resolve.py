@@ -959,3 +959,34 @@ def test_an_age_in_days_is_converted_and_a_column_in_years_wins(resolver):
 def test_one_letter_sex_abbreviations(resolver):
     assert resolver.resolve({'sex': 'F'})['sex']['value'] == 'female'
     assert resolver.resolve({'patient_sex': 'm'})['sex']['value'] == 'male'
+
+
+# ── Labels added 2026-12-10 (#708 tail) ─────────────────────────────────────
+
+@pytest.mark.parametrize('columns, code', [
+    ({'tumor_type': 'Desmoid type fibromatosis'}, 'DES'),
+    ({'tumor_type': 'Myoepithelial carcinoma of soft tissue or bone'}, 'STMYEC'),
+    ({'tumor_type': 'Uterine stromal sarcoma'}, 'ESS'),
+    ({'tumor_type': 'Epithelioid inflammatory myofibroblastic sarcoma'}, 'IMT'),
+    ({'tumor_type': 'Undifferentiated sarcoma', 'tumor_subtype': 'Pleomorphic dermal sarcoma'}, 'MFH'),
+    ({'cancer_type': 'Gastroesophageal'}, 'STOMACH'),
+    ({'cancer_type': 'Small Intestine Atypical Carcinoid'}, 'SBWDNET'),
+    ({'cancer_type': 'IPMN, invasive'}, 'PAAD'),
+    ({'cellosaurus_ncit_id': 'C8715'}, 'MRT'),
+])
+def test_labels_that_name_their_type(resolver, columns, code):
+    assert cancer(resolver, **columns)['value']['code'] == code
+
+
+def test_an_invasive_ipmn_is_not_a_precursor(resolver):
+    """IPMN is the precursor node; a carcinoma invasive from one is pancreatic adenocarcinoma."""
+    assert cancer(resolver, cancer_type='IPMN, non-invasive')['value']['code'] == 'IPMN'
+    assert cancer(resolver, cancer_type='IPMN, invasive')['value']['code'] == 'PAAD'
+
+
+def test_the_nci60_blood_lines_in_turner_are_identified(resolver):
+    from caper.harmonize.normalize import fold
+    expected = {'CCRF-CEM': 'TLL', 'MOLT-4': 'TLL', 'K562': 'CML', 'RPMI-8226': 'PCM', 'SR': 'ALCLALKP'}
+    for name, code in expected.items():
+        row = resolver.rules.identity(fold(name))
+        assert row and row['oncotree_code'] == code and row['specimen_kind'] == 'cell_line', name
