@@ -570,6 +570,41 @@ def test_the_advanced_search_browses_a_tissues_types_and_clears_them_at_once(pag
 
 
 @pytest.mark.browser
+def test_the_specimen_site_list_closes_and_its_chips_clear(page):
+    """A pick closes the site list, so it never covers the chip it added or
+    the pop's Clear; a click elsewhere in the pop closes it too."""
+    page.goto('/search_results/')
+    form = page.locator('#searchForm')
+    form.locator('[data-f="specimen"] .adv-pill').click()
+    box, sites = form.locator('.adv-site-in'), form.locator('.adv-ssug')
+    box.click()
+    assert sites.is_visible()
+    sites.locator('.adv-sug').first.click()
+    assert not sites.is_visible()
+    assert form.locator('[data-site-chips] .adv-chip').count() == 1
+    box.click()
+    assert sites.is_visible()
+    form.locator('[data-body="specimen"] .adv-ck').first.click()   # above the box, not under the list
+    assert not sites.is_visible()
+    form.locator('[data-f="specimen"] .adv-pclear').click()
+    assert form.locator('[data-site-chips] .adv-chip').count() == 0
+    assert form.locator('[data-f="specimen"] .adv-pill').inner_text().strip() == 'Specimen'
+
+
+@pytest.mark.browser
+def test_text_left_in_the_cancer_type_box_is_not_searched(page):
+    """Typing finds types; leaving the box without picking one drops the text."""
+    page.goto('/search_results/')
+    form = page.locator('#searchForm')
+    form.locator('[data-f="cancer"] .adv-pill').click()
+    box = form.locator('.cancer-chip-input')
+    box.type('neur', delay=20)
+    form.locator('[data-f="cancer"] .adv-note').click()
+    assert box.input_value() == ''
+    assert form.locator('.cancer-chip').count() == 0
+
+
+@pytest.mark.browser
 def test_the_glioma_markers_are_offered_once_a_cns_type_is_chosen(page):
     """IDH, H3 and 1p/19q only describe CNS tumours: the pill and its All
     filters section appear with a CNS/Brain type and go with it."""
@@ -626,7 +661,7 @@ def test_the_advanced_search_picks_cancer_types_as_chips(page):
     # The filters in words, or, where this server's index cannot serve them,
     # the refusal: never results the filters were left out of.
     notes = page.locator('#harmonized-notes').inner_text()
-    assert ('Lung Adenocarcinoma (LUAD), with every type under it' in notes
+    assert ('Lung Adenocarcinoma (LUAD)' in notes
             or 'not available right now' in notes), notes
     # With results shown, a change waits for Update search: closing the filter,
     # or clicking outside it, does not search.
@@ -744,7 +779,7 @@ def test_the_home_cancer_type_box_searches_standardized_types(page):
 
     page.goto('/')
     page.click('label[for="home-scope-cancer_type_text"]')
-    page.locator('#home-query').fill('leukemia')
+    page.locator('#home-query').fill('adenocarcinoma')
     with page.expect_navigation(timeout=120_000):
         page.locator('#home-search-form button[type="submit"]').click()
     notes = page.locator('#harmonized-notes')

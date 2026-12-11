@@ -449,7 +449,7 @@ const CancerTypeChips = (function () {
         }
 
         input.addEventListener('input', function () { picked = false; });
-        input.addEventListener('blur', dropTyped);
+        input.addEventListener('blur', function () { input.value = ''; picked = false; });
         form.addEventListener('submit', dropTyped);
         input.addEventListener('keydown', function (event) {
             if (event.key === 'Backspace' && !input.value && chips().length) {

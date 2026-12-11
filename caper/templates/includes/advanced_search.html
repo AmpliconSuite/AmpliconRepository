@@ -70,6 +70,7 @@ The overlay is inside the form, so whatever is set there is submitted.
   </div>
 
   <div class="adv-r2 adv-r3"><span class="adv-rl">Samples</span>
+    <button type="button" class="adv-allbtn" aria-haspopup="dialog" title="Open every sample filter in one panel"><i class="fas fa-sliders-h" aria-hidden="true"></i> All filters&hellip;</button>
     <span class="adv-f" data-f="cancer"><button type="button" class="adv-pill" data-title="Cancer type" aria-haspopup="true">Cancer type <i class="fas fa-caret-down"></i></button>
       <div class="adv-pop adv-pop-wide" hidden>
         <div class="adv-body" data-body="cancer">
@@ -80,9 +81,8 @@ The overlay is inside the form, so whatever is set there is submitted.
                    placeholder="{% if hs.chips %}Add a type{% else %}Search {% if hs.types %}{{ hs.types }} {% endif %}cancer types, e.g. lung, LUAD, sarcoma{% endif %}">
           </div>
           <div class="adv-ct-bar" data-ct-bar{% if not hs.chips %} hidden{% endif %}><span data-ct-count>{{ hs.chips|length }} picked</span><a href="#" class="adv-ctclear">Clear all</a></div>
-          <p class="adv-note adv-ct-how">Type to search every cancer type and subtype{% if hs.types %} ({{ hs.types }} in public data){% endif %}, or browse them below: tick a whole tissue, or open its types to pick some.</p>
           <div data-ct-browse>
-            {% if hs.groups %}<details class="adv-grpbox"{% if hs.groups_open %} open{% endif %}><summary class="adv-sub">Cancer type groups <span>&middot; {{ hs.groups|length }} groups of types from several tissues</span></summary>
+            {% if hs.groups %}<details class="adv-grpbox"{% if hs.groups_open %} open{% endif %}><summary class="adv-grpsum"><b>Cancer type groups</b> <span class="adv-grpnames">{% for g in hs.groups %}{% if not forloop.first %} &middot; {% endif %}{{ g.short }}{% endfor %}</span></summary>
             <div class="adv-grplist">
               {% for g in hs.groups %}<label class="adv-ck adv-grp"><input type="checkbox" data-group="{{ g.value }}" data-name="{{ g.name }}"{% if g.checked %} checked{% endif %}><span><b>{{ g.name }}</b>{% if g.hint %}<span class="adv-hint">{{ g.hint }}</span>{% endif %}</span><span class="adv-n">{{ g.count }}</span></label>
               {% endfor %}
@@ -94,7 +94,7 @@ The overlay is inside the form, so whatever is set there is submitted.
             </div>
           </div>
           <div class="adv-drillpane" data-ct-pane hidden></div>
-          <p class="adv-note">A type includes every type under it. Types on <a href="https://oncotree.mskcc.org/" target="_blank" rel="noopener">OncoTree</a>.</p>
+          <p class="adv-note">Selecting a tissue includes every <a href="https://oncotree.mskcc.org/" target="_blank" rel="noopener">OncoTree</a> cancer type under it.</p>
         </div>
         <div class="adv-pop-foot"><a href="#" class="adv-pclear">Clear</a><button type="button" class="adv-pdone">Done</button></div>
       </div>
@@ -168,7 +168,6 @@ The overlay is inside the form, so whatever is set there is submitted.
         <div class="adv-pop-foot"><a href="#" class="adv-pclear">Clear</a><button type="button" class="adv-pdone">Done</button></div>
       </div>
     </span>
-    <button type="button" class="adv-allbtn"><i class="fas fa-sliders-h" aria-hidden="true"></i> All filters</button>
     {% for x in hs.extra %}<span class="adv-chip adv-chip-x" title="Set by the link this search came from"><input type="hidden" name="{{ x.name }}" value="{{ x.value }}">{{ x.text }}<button type="button" aria-label="Remove {{ x.text }}">&times;</button></span>{% endfor %}
     <span class="adv-samphint"></span>
     <a href="#" class="adv-clear" hidden>Clear all</a>
@@ -179,8 +178,8 @@ The overlay is inside the form, so whatever is set there is submitted.
     <div class="adv-dlg" role="dialog" aria-modal="true" aria-label="All filters">
       <button type="button" class="adv-x" aria-label="Close">&times;</button>
       <div class="adv-dlg-b">
-        <div class="adv-col" data-slots="cancer"></div>
-        <div class="adv-col" data-slots="specimen disease glioma"></div>
+        <div class="adv-col" data-slots="cancer glioma"></div>
+        <div class="adv-col" data-slots="specimen disease"></div>
         <div class="adv-col" data-slots="patient seq conf"></div>
       </div>
       <div class="adv-dlg-f"><a href="#" class="adv-clear2">Clear all</a><span class="adv-dlg-sum"></span><button type="submit" class="adv-go adv-go2">Search</button></div>
