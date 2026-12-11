@@ -11,7 +11,7 @@
   function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
   function fold(t) { return String(t || '').toLowerCase(); }
   function data(id) { var el = document.getElementById(id); return el ? JSON.parse(el.textContent) : []; }
-  var PROJECTS = data('adv-projects'), SITES = data('adv-sites');
+  var PROJECTS = data('adv-projects'), SITES = data('adv-sites'), GLIOMA = data('adv-glioma-codes');
 
   // ---- chips that carry a hidden input; removed with their x ----
   function makeChip(cls, name, value, text, label) {
@@ -264,7 +264,7 @@
     $$('[data-slots]', ov).forEach(function (col) {
       col.innerHTML = '';
       col.dataset.slots.split(' ').forEach(function (k) {
-        var h = document.createElement('h3'); h.textContent = TITLES[k]; col.appendChild(h);
+        var h = document.createElement('h3'); h.textContent = TITLES[k]; h.dataset.for = k; col.appendChild(h);
         col.appendChild(document.querySelector('[data-body="' + k + '"]'));
       });
     });
@@ -328,7 +328,20 @@
     var genes = $$('.gene-chip').length;
     $('.adv-clear').hidden = !(any || genes || pchips().length || val('metadata_sample_name') || amps < 6 || $$('.adv-chip-x').length);
     $('.adv-amphint').textContent = amps === 6 ? 'All types: click one to leave it out' : amps === 0 ? 'None ticked: all types are searched' : '';
-    $('.adv-dlg-sum', ov).innerHTML = words.length ? words.join(' &middot; ') : 'No sample filters set.';
+    // Glioma markers only mean something for a CNS/Brain type: offered once
+    // one (or the GBM group) is chosen, and never hidden while one is set.
+    var cns = cchips().some(function (c) {
+      return c.dataset.param === 'oncotree' ? (GLIOMA.codes || []).indexOf(c.dataset.value) >= 0
+                                            : (GLIOMA.groups || []).indexOf(c.dataset.value) >= 0;
+    });
+    var showGlioma = !GLIOMA.codes || cns || s.glioma.length > 0;
+    $('.adv-f[data-f="glioma"]').hidden = !showGlioma;
+    $$('[data-for="glioma"],[data-body="glioma"]').forEach(function (el) { el.hidden = !showGlioma; });
+    var setCount = ['cancer', 'specimen', 'disease', 'glioma', 'patient', 'seq', 'conf']
+      .filter(function (k) { return (s[k] || []).length; }).length;
+    $('.adv-samphint').textContent = setCount > 1 ? 'A sample must match every filter set'
+      : setCount ? '' : 'None set: every sample is searched';
+    $('.adv-dlg-sum', ov).innerHTML = words.length ? words.join(' &middot; ') : 'No sample filters set: every sample is searched.';
     // Once results are shown, a change waits for Update search: classification
     // types and filters are often set several at a time, and a search is slow.
     var stale = searched !== null && snapshot() !== searched;

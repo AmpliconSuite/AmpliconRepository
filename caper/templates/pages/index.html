@@ -1605,7 +1605,7 @@
                             <svg class="home-spark" viewBox="0 0 {{ home_search.spark_width }} 30" width="{{ home_search.spark_width }}" height="30" aria-hidden="true">{% for b in home_search.spark %}<rect x="{{ b.x }}" y="{{ b.y }}" width="3" height="{{ b.h }}" rx="1"/>{% endfor %}</svg>
                             <span>
                                 <span class="home-fig-n">{{ home_search.types }}</span>
-                                <span class="home-fig-l">Cancer types</span>
+                                <span class="home-fig-l">Cancer types <i class="fas fa-chevron-down home-fig-caret" aria-hidden="true"></i></span>
                                 <span class="home-fig-sub">in {{ home_search.tissues_n }} tissues</span>
                             </span>
                         </button>

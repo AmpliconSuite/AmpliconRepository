@@ -559,11 +559,33 @@ def test_the_advanced_search_browses_a_tissues_types_and_clears_them_at_once(pag
     assert form.locator('[data-ct-count]').inner_text() == '2 picked'
     form.locator('.adv-back').click()
     assert form.locator(f'.adv-tislist [data-tissue="{tissue}"]').is_checked()
+    # The groups start folded away: a summary opens them.
+    assert not form.locator('.adv-grplist').is_visible()
+    form.locator('.adv-grpbox > summary').click()
     form.locator('.adv-grplist input').first.check()
     form.locator('.adv-ctclear').click()
     assert form.locator('.cancer-chip').count() == 0
     assert not form.locator('[data-ct-bar]').is_visible()
     assert not form.locator(f'.adv-tislist [data-tissue="{tissue}"]').is_checked()
+
+
+@pytest.mark.browser
+def test_the_glioma_markers_are_offered_once_a_cns_type_is_chosen(page):
+    """IDH, H3 and 1p/19q only describe CNS tumours: the pill and its All
+    filters section appear with a CNS/Brain type and go with it."""
+    page.goto('/search_results/')
+    form = page.locator('#searchForm')
+    pill = form.locator('.adv-f[data-f="glioma"]')
+    assert not pill.is_visible()
+    assert form.locator('.adv-samphint').inner_text() == 'None set: every sample is searched'
+    form.locator('[data-f="cancer"] .adv-pill').click()
+    form.locator('.adv-tislist [data-tissue="BRAIN"]').check()
+    assert pill.is_visible()
+    form.locator('.adv-allbtn').click()
+    assert form.locator('.adv-ov h3[data-for="glioma"]').is_visible()
+    form.locator('.adv-ov [data-tissue="BRAIN"]').first.uncheck()
+    assert not form.locator('.adv-ov h3[data-for="glioma"]').is_visible()
+    assert not form.locator('.adv-ov [data-body="glioma"]').is_visible()
 
 
 @pytest.mark.browser

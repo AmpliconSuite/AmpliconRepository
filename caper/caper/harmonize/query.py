@@ -606,6 +606,10 @@ _VALUE_HINTS = {
 # The grouping the home page offers beside the tissues, and its gist.
 PAGE_GROUPING = 'PRECURSOR'
 PAGE_GROUPING_HINT = 'In-situ carcinomas, adenomas, IPMN, MGUS, Barrett esophagus'
+# The tissue whose types the glioma markers describe.
+GLIOMA_TISSUE = 'BRAIN'
+GLIOMA_GROUPINGS = ('GBM',)
+
 # The gist of each grouping the Advanced page offers beside the tissues: each
 # gathers types from more than one tissue. A grouping with no hint here is
 # still offered, under its label alone.
@@ -689,6 +693,11 @@ def advanced_form(parsed, counts=None):
         'tissues': tissues,
         'types': counts.get('types', 0),
         'groups': groups,
+        'groups_open': any(g['checked'] for g in groups),
+        # The glioma markers are offered once a CNS/Brain type (or the GBM
+        # group) is chosen: the codes under CNS/Brain, for the page to check.
+        'glioma_codes': {'codes': sorted(code for code in tree.nodes if tree.tissue_of(code) == GLIOMA_TISSUE),
+                         'groups': list(GLIOMA_GROUPINGS)},
         'precursor': precursor,
         'specimen_kind': _options('specimen_kind', accepted('specimen_kind'), parsed.get('specimen_kind') or ()),
         'site_chips': [{'value': v, 'text': site_label(v)} for v in parsed.get('specimen_site') or ()],
@@ -738,11 +747,15 @@ def home_search(counts=None):
     precursor = form['precursor'] if form['precursor'] and form['precursor']['count'] else None
     if precursor:
         precursor['n'] = f"{precursor['count']:,}"
+    groups = [g for g in form['groups'] if g['count']]
+    for g in groups:
+        g['n'] = f"{g['count']:,}"
     spark = [{'x': 4 * i, 'h': round(28 * t['count'] / top, 1), 'y': round(30 - 28 * t['count'] / top, 1)}
              for i, t in enumerate(tissues[:HOME_SPARK_BARS])]
     return {
         'tissues': tissues,
         'precursor': precursor,
+        'groups': groups,
         'specimen_kind': form['specimen_kind'],
         'disease_state': form['disease_state'],
         'read_type': form['read_type'],

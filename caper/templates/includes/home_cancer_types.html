@@ -9,7 +9,7 @@ so the filters can still be added before the search runs.
     <div class="home-ct-dialog" role="dialog" aria-modal="true" aria-labelledby="home-ct-title">
         <button type="button" class="home-ct-x" aria-label="Close">&times;</button>
         <div class="home-ct-title" id="home-ct-title">Public samples by tissue</div>
-        <div class="home-ct-sub">Each bar is a tissue, not a cancer type: the {{ home_search.types }} cancer types in public data (<a href="https://oncotree.mskcc.org/" target="_blank" rel="noopener noreferrer">OncoTree</a>) sit under these {{ home_search.tissues_n }} tissues, and each row says how many. Click a tissue to list its samples, or search a cancer type in the box.</div>
+        <div class="home-ct-sub">Bars are tissues. The {{ home_search.types }} cancer types and subtypes in public data (<a href="https://oncotree.mskcc.org/" target="_blank" rel="noopener noreferrer">OncoTree</a>) fall under them. Click a tissue to see its samples.</div>
         <div class="home-ct-bars">
             {% for t in home_search.tissues %}
             <button type="button" class="home-ct-bar" data-param="oncotree" data-value="{{ t.value }}" data-name="{{ t.name }}"
@@ -22,7 +22,7 @@ so the filters can still be added before the search runs.
         </div>
         <div class="home-ct-foot">
             <span>{{ home_search.typed_n }} of {{ home_search.samples_n }} public samples have a cancer type.</span>
-            <a href="{% url 'search_results' %}">Every cancer type in Advanced search <i class="fas fa-angle-right" aria-hidden="true"></i></a>
+            <a href="{% url 'search_results' %}">All {{ home_search.types }} cancer types and subtypes on Advanced search <i class="fas fa-angle-right" aria-hidden="true"></i></a>
         </div>
     </div>
 </div>
