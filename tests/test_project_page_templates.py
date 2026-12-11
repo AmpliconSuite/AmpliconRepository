@@ -446,3 +446,14 @@ def test_the_advanced_button_sits_beside_the_search_box_not_inside_it():
         "the Advanced search button is inside .home-search again; it belongs beside it")
     assert re.search(r'\n    </div>\n    <a href="[^"]*" id="home-advanced" class="home-advanced">', source), (
         "the Advanced search button should follow the column holding the box and its filters")
+
+
+def test_the_edit_page_never_pre_ticks_sample_name_remapping():
+    """Remapping creates a new version; a box ticked by default made one for a user who only
+    meant to upload metadata (TCGA_Sarcoma's edit form arrived ticked, 2026-12-04 and 12-10)."""
+    import re
+    source = (TEMPLATE_DIR / "edit_project.html").read_text()
+    boxes = re.findall(r'<input[^>]*name="remap_sample_names"[^>]*>', source)
+    assert boxes, 'remap checkbox not found'
+    for box in boxes:
+        assert 'checked' not in box, box

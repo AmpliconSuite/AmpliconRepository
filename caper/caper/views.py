@@ -4161,17 +4161,24 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
         old_extra_metadata = get_extra_metadata_from_project(project)
         current_runs = process_metadata_no_request(current_runs, metadata_file=metadata_file, old_extra_metadata=old_extra_metadata)
 
-        # Initialize sample_data from existing project
-        sample_data = project.get('sample_data', None)
-
         if project.get('sample_data', False) and samples_to_remove and len(samples_to_remove) > 0:
-            # Create a copy to avoid modifying the original
-            sample_data = list(project['sample_data'])
             current_runs = remove_samples_from_runs(current_runs, samples_to_remove)
-            # Use list comprehension instead of modifying in place
-            sample_data = [s for s in sample_data if s['Sample_name'] not in samples_to_remove]
-        else:
-            sample_data = project.get('sample_data', [])
+
+        # sample_data is a per-sample summary derived from runs: the project
+        # page's table reads its counts, and the search placeholders and feature
+        # index read its Cancer_type / Sample_type / Tissue_of_origin for samples
+        # stored with no feature rows.  It is rebuilt from the runs this edit
+        # stores, exactly as store_page_fields builds it.  Carrying the old copy
+        # forward left it behind every metadata sheet: on prod 2026-12-10 the
+        # cached cancer type of 2,397 samples in 5 public projects was blank
+        # while their feature rows had one.  Nothing displayed the stale cells
+        # then (prod held no sample with an empty feature list), but every
+        # reader of the cache would have.
+        # replace_space_to_underscore renames keys in place, so it gets copies:
+        # the runs written below keep their stored spellings.
+        sample_data = sample_data_from_feature_list(replace_space_to_underscore(
+            {key: [dict(feature) for feature in features or [] if isinstance(feature, dict)]
+             for key, features in current_runs.items()}))
 
         # Remove any project members from the subscribers list
         current_subscribers = project.get('subscribers', [])
