@@ -1,0 +1,42 @@
+{% comment %}
+Drag-and-drop for the upload box (#file-drop-area) on the create and edit pages.
+
+A dropped file is handed to the file input (#fileuploadfield) and announced with
+a "change" event, so the page's own handler checks and lists it exactly as it
+does a file chosen in the picker. Include this on any page that shows the box.
+{% endcomment %}
+<script>
+(function () {
+    const area = document.getElementById('file-drop-area');
+    const input = document.getElementById('fileuploadfield');
+    if (!area || !input) {
+        return;
+    }
+
+    area.addEventListener('dragover', (event) => {
+        // Without this the browser never fires "drop" here.
+        event.preventDefault();
+        event.stopPropagation();
+        area.classList.add('uk-dragover');
+    });
+
+    area.addEventListener('dragleave', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        area.classList.remove('uk-dragover');
+    });
+
+    area.addEventListener('drop', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        area.classList.remove('uk-dragover');
+
+        if (event.dataTransfer.files.length === 0) {
+            return;
+        }
+
+        input.files = event.dataTransfer.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+})();
+</script>

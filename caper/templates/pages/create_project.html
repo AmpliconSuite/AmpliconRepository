@@ -302,6 +302,7 @@
 {% endif %}
 
 {% include "includes/project_upload_submit.html" with upload_overlay_title="Project creation in progress" %}
+{% include "includes/file_drop_area.html" %}
 
 <script>
  const uploadForm = document.getElementById('upload-form');
@@ -342,6 +343,7 @@
       });
 
       if (!allFilesValid) {
+          updateFileInput(); // The form sends the input, so put the listed files back
           alert("Sorry, the following files are invalid inputs:\n\n" + invalidFileNames.join(', ') + "\n\nPlease select .tar.gz or .zip files only.\n\nSee bottom of page for instructions on how to generate an aggregated input file.");
           throw new Error("Bad file extension!");
       }
@@ -366,7 +368,7 @@
       filesArray = [];
       fileList.innerHTML = '';
       input.value = '';
-      document.getElementById('js-progressbar').hidden = true;
+      updateSubmitButtonState();
     }
   
     function addFileRow(file) {
