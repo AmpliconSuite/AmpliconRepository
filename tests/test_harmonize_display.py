@@ -9,6 +9,7 @@ import datetime
 import pytest
 
 from caper.harmonize import display
+from caper.harmonize.evidence import sample_columns
 from caper.harmonize.query import public_records
 from caper.harmonize.resolve import Resolver
 from caper.harmonize.rules import seed_rules
@@ -49,6 +50,14 @@ def test_values_are_worded_with_their_source(resolver):
     assert rows['cancer_type']['help'] and rows['assay_strategy']['help']
     # Nothing stated is one line, not a row per field; age is among it.
     assert 'Age' in not_stated and 'age' not in rows
+
+
+def test_a_non_malignant_sample_says_why_it_has_no_cancer_type(resolver):
+    records = resolver.resolve(sample_columns({'metadata': {}}, name='TCGA-AB-1234-11A'))
+    rows, not_stated = _rows_by_field(records)
+    assert rows['cancer_type']['absent'] == 'Does not apply: a non-malignant sample'
+    assert 'Cancer type' not in not_stated
+    assert rows['disease_state']['value']
 
 
 def test_a_field_that_does_not_apply_is_left_out(resolver):
