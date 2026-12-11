@@ -297,13 +297,14 @@
     var lo = val('age_min'), hi = val('age_max');
     var age = lo || hi ? 'age ' + (lo && hi ? lo + '–' + hi : lo ? lo + '+' : 'up to ' + hi) : '';
     var species = $('input[name="species"]:checked');
+    var build = $('input[name="reference_build"]:checked');
     return {
       cancer: cchips().map(chipText),
       specimen: ticked('specimen_kind').concat(schips().map(function (c) { return 'from ' + c.dataset.text; })),
       disease: ticked('disease_state'),
       glioma: ticked('idh_status').concat(ticked('h3_status'), ticked('codel_1p19q')),
       patient: ticked('sex').concat([age, species && species.value ? species.dataset.label : ''].filter(Boolean), ticked('has_os')),
-      seq: ticked('assay_read_type').concat(ticked('assay_analyte')),
+      seq: ticked('assay_read_type').concat(ticked('assay_analyte'), build && build.value ? [build.dataset.label] : []),
       conf: ticked('confidence')
     };
   }
@@ -367,7 +368,7 @@
   function clearAll() {
     $$('.gene-chip,.cancer-chip,.adv-chip').forEach(function (c) { c.remove(); });
     $$('input[type=checkbox]').forEach(function (i) { i.checked = i.name === 'classquery'; });
-    $$('input[name="species"]')[0].checked = true;
+    $$('.adv-seg').forEach(function (s) { s.querySelector('input').checked = true; });
     $$('input[type=number],input[type=text]').forEach(function (i) { i.value = ''; });
     $('.gene-match').hidden = true;
     sync();

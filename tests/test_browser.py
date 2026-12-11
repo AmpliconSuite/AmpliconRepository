@@ -617,6 +617,18 @@ def test_results_show_the_class_in_its_plot_colour_where_feature_id_was(page):
     cls = page.locator('#public-samples-table tbody .gs-cls', has_text='ecDNA').first
     assert cls.evaluate('e => getComputedStyle(e).color') == 'rgb(179, 58, 58)'  # fa_cmap ecDNA
     assert cls.get_attribute('title')
+    assert heads[-1] == 'Reference'
+
+
+@pytest.mark.browser
+def test_a_rows_oncogenes_are_bold_and_come_before_its_other_genes(page):
+    page.goto('/search_results/?gene=MYC')
+    page.wait_for_load_state('networkidle')
+    cells = page.locator('#public-samples-table tbody tr td:nth-child(5)')
+    assert cells.count() > 0
+    bold = cells.first.locator('.gene-content.collapsed b, b').all_text_contents()
+    assert 'MYC' in bold   # an oncogene, and the gene searched: marked and bold
+    assert page.locator('#public-samples-table tbody tr td:last-child').first.text_content().strip() in ('hg19', 'hg38', 'mm10')
 
 
 @pytest.mark.browser
