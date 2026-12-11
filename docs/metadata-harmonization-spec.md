@@ -275,8 +275,9 @@ musculus).
 
 ### 5.6 Closed enumerations
 
-Specimen kind, disease state, sex and the four assay parts are small closed
-lists owned by this spec (§6). Adding a value is a spec change.
+Specimen kind, disease state, sex, the four assay parts and the three glioma
+markers are small closed lists owned by this spec (§6). Adding a value is a
+spec change.
 
 ### 5.7 Labeling criteria
 
@@ -334,6 +335,9 @@ drift apart.
   | | `single_cell` | DNA from one cell, amplified and sequenced on its own | A sorted population (→ `bulk`) |
   | `assay_read_type` | `short_read` | Reads of a few hundred bases: Illumina, DNBSEQ/BGI; a sample reconstructed by AmpliconArchitect | Linked reads or Hi-C, which are short reads (→ `short_read`, not `long_read`) |
   | | `long_read` | Reads of kilobases or more: Oxford Nanopore, PacBio; a sample reconstructed by CoRAL | — |
+  | `idh_status` | `mutant` / `wildtype` | IDH1 or IDH2 status as tested (sequencing or IHC) and recorded, or as the sample's glioma type names it (§6.11) | A guess from the patient's age or the tumour's grade |
+  | `h3_status` | `k27_altered` / `g34_mutant` / `wildtype` | Histone H3 status as tested and recorded, or as the glioma type names it | "H3 mutant" with no residue named; loss of H3K27me3 staining alone |
+  | `codel_1p19q` | `codeleted` / `non_codeleted` | Whole-arm codeletion of 1p and 19q as tested and recorded, or as the glioma type names it | Deletion of one arm only |
 
 - `pediatric` is derived (§6.8) and has no criteria of its own: a reviewer
   edits `age.years` or `source_group`, not the flag.
@@ -562,6 +566,89 @@ empty, NaN, `None`, `NA`, `Unknown`, `Not Available`, `Not Reported` and
 - SRA's `AMPLICON` strategy (PCR-amplicon sequencing) is not a synonym: on this
   site the word means a focal amplification, so it goes to review.
 
+### 6.11 Glioma markers: `idh_status`, `h3_status`, `codel_1p19q`
+
+WHO 2021 defines the diffuse gliomas by three molecular markers, and OncoTree
+names its glioma nodes after them. Each is a field of its own, with the record
+of §7, stored like `sex` or `disease_state`.
+
+- **Values:**
+  - `idh_status`: `mutant` | `wildtype` (IDH1 or IDH2)
+  - `h3_status`: `k27_altered` | `g34_mutant` | `wildtype` (histone H3)
+  - `codel_1p19q`: `codeleted` | `non_codeleted`
+- **Evidence, strongest first:**
+  1. **Columns.** The marker's standard column (`idh_status`, `h3_status`,
+     `codel_1p19q`; docs/metadata-sheet-contract.md §2), then its other
+     columns: `idh`, `idh1`, `idh_mutation`; `h3`, `h3k27m`, `h3f3a`;
+     `1p19q`, `1p_19q`, `1p19q_codeletion`. A cell is folded, the marker's
+     own name is taken off its front ("IDH1 R132H" is "R132H", "1p/19q
+     codeleted" is "codeleted"), and the rest is read against a closed list:
+     - `idh_status`: mutant, mutated, mut, positive, IDHmut, any IDH1 codon-132
+       substitution (R132H, R132C, …, written R132x) → `mutant`; wildtype, wild
+       type, WT, negative, IDHwt → `wildtype`.
+     - `h3_status`: K27M, H3K27M, K27-altered → `k27_altered`; G34R, G34V,
+       G34R/V, G34-mutant → `g34_mutant`; wildtype, wild type, WT →
+       `wildtype`. "Mutant" alone names neither K27 nor G34.
+     - `codel_1p19q`: codel, codeleted, co-deleted, yes → `codeleted`;
+       non-codel, non-codeleted, intact, no → `non_codeleted`.
+
+     The value spelled as the field spells it, in the marker's standard
+     column, is source `column`; in another of its columns, `synonym`/`high`;
+     any other listed wording, `synonym`/`medium`. Blank cells are blank as in
+     §6; other wording is `unmappable`.
+  2. **The diagnosis in words**, in the cancer-type text columns of §6.1, by
+     these phrases only, matched as whole words: "IDH-wildtype", "IDH wild
+     type", "IDH-mutant", "IDH-mutated"; "H3 K27-altered", "H3 K27M",
+     "H3K27M", "H3 G34-mutant", "H3-wildtype"; "1p/19q-codeleted",
+     "codeleted", "co-deleted", and for `non_codeleted` "non-codeleted",
+     "not codeleted", "1p/19q intact" (`synonym`/`medium`). Text that uses
+     none of them says nothing about the marker: the field is `missing`, not
+     `unmappable`. ("H3K27me3", a histone mark, is not "H3K27M".)
+  3. **The cancer type's name.** A resolved cancer type whose OncoTree name
+     states a marker gives that value, at the cancer type's own source and
+     confidence, with rule `cancer_type:<node>@<release>`. A node's
+     implication holds for the nodes under it:
+
+     | Node (and its subtree) | Name | Implies |
+     | --- | --- | --- |
+     | `GB` (`GSARC`, `SCGBM`) | Glioblastoma, IDH-Wildtype | `idh_status: wildtype` |
+     | `ASTR` (`ASTR2`–`ASTR4`) | Astrocytoma, IDH-Mutant | `idh_status: mutant` |
+     | `GIDH` | IDH-Mutant Glioma, NOS | `idh_status: mutant` |
+     | `ODG` (`ODG2`, `ODG3`) | Oligodendroglioma, IDH-mutant, and 1p/19q-Codeleted | `idh_status: mutant`, `codel_1p19q: codeleted` |
+     | `DMG` | Diffuse Midline Glioma, H3 K27-Altered | `h3_status: k27_altered` |
+     | `DHG` | Diffuse Hemispheric Glioma, H3 G34-Mutant | `h3_status: g34_mutant` |
+     | `DPHGG` | Diffuse Pediatric-Type High-Grade Glioma, H3-Wildtype and IDH-Wildtype | `idh_status: wildtype`, `h3_status: wildtype` |
+
+     Gliosarcoma and Small Cell Glioblastoma do not name IDH themselves; they
+     are under `GB`, whose name does. The table is checked against every name
+     of the pinned release, read with the phrases of (2): each name that
+     states a marker is in it, and nothing else is.
+- **One reading of IDH.** The cancer type's `requires` (`GB` needs
+  IDH-wildtype, `ASTR` IDH-mutant) and `legacy_upgrades` (a pre-2021 GBM with
+  stated IDH status, §5.2) read the IDH status that (1) and (2) give, through
+  the same parser as the field, so the two never disagree about what a sample
+  states. A human decision on `idh_status` counts as stated for them: deciding
+  `mutant` on a legacy GBM moves it to `ASTR`. Two statements that disagree
+  leave the field `conflicting` and the cancer type on its parent (`ADIFG`).
+- **Stated against implied.** A stated value is used when no implication
+  disagrees with it. A stated value that disagrees with the cancer type's
+  implication (an `ODG` sample whose sheet says IDH-wildtype) is
+  `conflicting`, with the evidence of both and the implication as its rule;
+  the cancer type stays what its own rules made it. A marker the sample states
+  only in wording that names no value takes the implication when there is one.
+- **Applicability.** A marker applies to samples whose cancer type lies under
+  `DIFG` (Diffuse Glioma, which holds Glioma, NOS and High-Grade Glioma, NOS)
+  or `ENCG` (Encapsulated Glioma). For any other sample, including one with no
+  cancer type, a marker nothing states is `not_applicable`, not `missing`, so
+  the coverage report does not count it as a gap. A stated value is kept for
+  any cancer type (IDH in AML or cholangiocarcinoma means something), and
+  unreadable wording stays `unmappable`: applicability only decides `missing`
+  against `not_applicable`. The text "Glioma" alone resolves to `BRAIN`, which
+  is not under either root, so such a sample's markers are `not_applicable`.
+- **Search and API.** Each marker is a filter and a facet under its own name,
+  taking its values as listed; it takes no `not_stated`, which outside the
+  gliomas would match every other cancer.
+
 ---
 
 ## 7 · Provenance
@@ -745,15 +832,17 @@ decision that the value is no longer endorsed.
 ### 10.6 What exists today
 
 Per-sample and whole-project **Correct** and **Revert** on `cancer_type`,
-`specimen_kind`, `disease_state` and `assay_analyte`, recorded by an admin with `manage.py harmonization_decide` (dry run by
+`specimen_kind`, `disease_state`, `assay_analyte` and the three glioma markers
+(§6.11), recorded by an admin with `manage.py harmonization_decide` (dry run by
 default, operator lock to write). Decisions live in `harmonization_decisions`, append-only and keyed by
 lineage; the project digest folds in each lineage's standing decisions, so a
 new decision or revert leaves the project stale until reindexed, and the
 command reindexes it. A decided cancer type sets tissue and every field that
 reads cancer type; the evidence the decision was made against stays on the
 record. A decision naming a code the release lacks does not apply and is
-reported on the record (`decision_error`); so does a specimen kind, disease state or
-analyte outside the field's values. A whole-project decision is a row whose
+reported on the record (`decision_error`); so does a specimen kind, disease state,
+analyte or marker value outside the field's values. A decided IDH status is read
+by the cancer type as a stated one is (§6.11). A whole-project decision is a row whose
 sample name is `*`, stored with `scope: project` and rule `project_decision:<basis>`
 on the records it fills (§10.2); a decided specimen kind is applied before the
 model and survival fields, which read it. A decision may state a confidence (`high`, `medium`,
@@ -761,7 +850,7 @@ model and survival fields, which read it. A decision may state a confidence (`hi
 primary tumour, say. Its value is still `source: human`, but it carries that
 confidence, and the confidence filter ranks it there instead of above every
 source. Not yet built: group scope, Confirm and Flag, fields other than
-those four, and the review interface.
+those seven, and the review interface.
 
 A decision keeps the field's evidence as it stood when it was made
 (`evidence` on the decision document). Indexing compares it with the evidence
@@ -913,8 +1002,8 @@ project documents, and a check comparable to
   to. Groupings are offered beside the tree: GBM appears as one choice, with
   `GB` and `ASTR` reachable under it.
 - Filters for `specimen_kind`, `disease_state`, `species`, `sex`, an age range
-  (min/max years), pediatric / non-pediatric (§6.8), "has OS data", and each
-  assay part (§6.10).
+  (min/max years), pediatric / non-pediatric (§6.8), "has OS data", each
+  assay part (§6.10) and each glioma marker (§6.11).
 - An option to restrict to a minimum confidence (e.g. exclude
   `project_inference`).
 - **Existing raw-text filters keep working unchanged**; harmonized filters are
