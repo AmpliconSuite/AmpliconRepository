@@ -1606,8 +1606,10 @@ _SHARED_FEATURE_FILTERS = [
     OpenApiParameter('reference_build', str, OpenApiParameter.QUERY, required=False,
         description='Any build the corpus carries, as listed by the facets '
                     'endpoint (hg38, hg19 and a few mm10 rows on 2026-09-14); '
-                    'GRCh37 and GRCh38 fold to hg19 and hg38. An unknown '
-                    'build is a 400 naming the valid ones.'),
+                    'GRCh37 and GRCh38 fold to hg19 and hg38. Several are an OR: '
+                    'repeat it (reference_build=hg19&reference_build=hg38) '
+                    'or join with commas. An unknown build is a 400 naming '
+                    'the valid ones.'),
 ] + [
     # Harmonized sample metadata: values resolved against OncoTree and closed
     # vocabularies from whatever the submitter's sheet said, for public and

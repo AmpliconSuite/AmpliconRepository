@@ -357,6 +357,15 @@ def test_reference_build_filter_folds_equivalent_names(corpus):
     assert _scoped(corpus, 'reference_build=hg19&count_only=true').data['count'] == 1
 
 
+def test_several_reference_builds_are_an_or(corpus):
+    # The Advanced search page ticks builds in any combination: hg19 and hg38, no mm10.
+    for qs in ('reference_build=hg19&reference_build=GRCh38', 'reference_build=hg19,hg38'):
+        resp = _scoped(corpus, qs + '&count_only=true')
+        assert resp.status_code == 200, resp.data
+        assert resp.data['count'] == 5
+        assert resp.data['reference_builds'] == {'hg38': 4, 'hg19': 1}
+
+
 def test_count_only_agrees_with_the_full_response(corpus):
     full = _scoped(corpus, 'limit=500')
     counted = _scoped(corpus, 'count_only=true')
@@ -639,7 +648,6 @@ def test_page_size_and_limit_must_agree(corpus):
 @pytest.mark.parametrize('qs', [
     'gene_any=MYC&gene_any=EGFR',
     'gene_all=MYC&gene_all=EGFR',
-    'reference_build=hg19&reference_build=hg38',
     'sample_name=S1&sample_name=S2',
     'oncogenes_only=true&oncogenes_only=false',
     'limit=1&limit=2',

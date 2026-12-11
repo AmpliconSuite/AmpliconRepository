@@ -17,7 +17,7 @@ from .shutdown_guard import SHUTDOWN_MESSAGE, RETRY_AFTER as SHUTDOWN_RETRY_AFTE
 from . import version_purge
 from .canonical import project_canonical_url, sample_canonical_url
 from .email_contact import contact_footer_text, reply_to
-from .api_features import FeatureQueryError, parse_reference_build
+from .api_features import FeatureQueryError, parse_reference_builds
 from .gene_ids import (BLOCKING_OUTCOMES, describe_gene_request, filter_resolution,
                        filter_universe, gene_chip_title, gene_resolution_notes,
                        gene_search_request, gene_suggestions, highlight_names)
@@ -7744,13 +7744,15 @@ def _harmonized_search_request(post):
             note['candidates'] = candidates
             note['blocking'] = True
     note['params'] = [(name, values[name]) for name in harmonized_query.PARAMS if values.get(name)]
-    build = _search_field(post.get(harmonized_query.REFERENCE_BUILD, ''))[:32]
+    builds = [_search_field(b)[:32] for b in post.getlist(harmonized_query.REFERENCE_BUILD)[:8]]
     try:
         parsed = harmonized_query.parse(lambda name: values.get(name, []))
-        if build:
-            # The API's parser, so the page and the API fold GRCh38 the same way.
-            parsed[harmonized_query.REFERENCE_BUILD] = parse_reference_build(build)
-            note['params'].append((harmonized_query.REFERENCE_BUILD, [parsed[harmonized_query.REFERENCE_BUILD]]))
+        # The API's parser, so the page and the API fold GRCh38 the same way.
+        # Several builds are an OR: hg19 and hg38 without mm10.
+        builds = parse_reference_builds(builds)
+        if builds:
+            parsed[harmonized_query.REFERENCE_BUILD] = builds
+            note['params'].append((harmonized_query.REFERENCE_BUILD, builds))
     except (harmonized_query.HarmonizedFilterError, FeatureQueryError) as error:
         note['error'] = error.message
         note['blocking'] = True
