@@ -8,13 +8,13 @@ so the filters can still be added before the search runs.
 <div class="home-ct-overlay" id="home-ct-overlay" hidden>
     <div class="home-ct-dialog" role="dialog" aria-modal="true" aria-labelledby="home-ct-title">
         <button type="button" class="home-ct-x" aria-label="Close">&times;</button>
-        <div class="home-ct-title" id="home-ct-title">Cancer types in public data</div>
-        <div class="home-ct-sub">{{ home_search.types }} cancer types (<a href="https://oncotree.mskcc.org/" target="_blank" rel="noopener noreferrer">OncoTree</a>) across {{ home_search.tissues|length }} tissues. Public samples per tissue; click one to list its samples.</div>
+        <div class="home-ct-title" id="home-ct-title">Public samples by tissue</div>
+        <div class="home-ct-sub">Each bar is a tissue, not a cancer type: the {{ home_search.types }} cancer types in public data (<a href="https://oncotree.mskcc.org/" target="_blank" rel="noopener noreferrer">OncoTree</a>) sit under these {{ home_search.tissues_n }} tissues, and each row says how many. Click a tissue to list its samples, or search a cancer type in the box.</div>
         <div class="home-ct-bars">
             {% for t in home_search.tissues %}
             <button type="button" class="home-ct-bar" data-param="oncotree" data-value="{{ t.value }}" data-name="{{ t.name }}"
-                    title="{{ t.name }}: {{ t.n }} public samples. Click to list them.">
-                <span class="home-ct-name">{{ t.name }}</span>
+                    title="{{ t.name }}: {{ t.n }} public samples in {{ t.types }} cancer type{{ t.types|pluralize }}. Click to list them.">
+                <span class="home-ct-name">{{ t.name }}{% if t.types %} <span class="home-ct-types">{{ t.types }} type{{ t.types|pluralize }}</span>{% endif %}</span>
                 <span class="home-ct-track"><span class="home-ct-fill" style="width:{{ t.pct }}%"></span></span>
                 <span class="home-ct-n">{{ t.n }}</span>
             </button>

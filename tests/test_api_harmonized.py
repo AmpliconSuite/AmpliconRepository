@@ -233,6 +233,9 @@ def test_picker_counts_are_public_samples_only(harmonized):
         {'$match': {'$and': [index_access_filter(None), {'harmonized.cancer_type_path': 'LUAD'}]}},
         {'$group': {'_id': '$sample_key'}}]))
     assert counts['oncotree']['LUAD'] == public_luad
+    # Types are counted per tissue too: every public type lies under one tissue.
+    assert counts['types_by_tissue'].get('LUNG', 0) >= 1
+    assert sum(counts['types_by_tissue'].values()) <= counts['types']   # a type with no path counts in no tissue
 
 
 def test_sample_results_carry_records_without_the_decider(harmonized):

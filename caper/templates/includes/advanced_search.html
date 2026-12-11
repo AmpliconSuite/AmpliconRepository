@@ -76,11 +76,13 @@ The overlay is inside the form, so whatever is set there is submitted.
           <div class="form-control cancer-chips" data-cancer-chips>
             {% for chip in hs.chips %}<span class="cancer-chip" data-param="{{ chip.param }}" data-value="{{ chip.value }}"><input type="hidden" name="{{ chip.param }}" value="{{ chip.value }}">{{ chip.text }}<button type="button" class="cancer-chip-remove" aria-label="Remove {{ chip.text }}">&times;</button></span>{% endfor %}
             <input type="text" class="cancer-chip-input" name="cancer_type_text" id="cancer_type_text" aria-label="Cancer type"
-                   placeholder="{% if hs.chips %}Add a type{% else %}e.g. lung, LUAD, sarcoma{% endif %}">
+                   data-empty-placeholder="Search {% if hs.types %}{{ hs.types }} {% endif %}cancer types, e.g. lung, LUAD, sarcoma"
+                   placeholder="{% if hs.chips %}Add a type{% else %}Search {% if hs.types %}{{ hs.types }} {% endif %}cancer types, e.g. lung, LUAD, sarcoma{% endif %}">
           </div>
-          <div class="adv-sub">Tissues <span>&middot; public samples</span></div>
+          <p class="adv-note adv-ct-how">Type to search every cancer type and subtype{% if hs.types %} ({{ hs.types }} in public data){% endif %}, or tick a whole tissue below to take every type in it.</p>
+          <div class="adv-sub">Or a whole tissue <span>&middot; its cancer types &middot; public samples</span></div>
           <div class="adv-tislist">
-            {% for t in hs.tissues %}<label class="adv-ck adv-tis"><input type="checkbox" data-tissue="{{ t.value }}" data-name="{{ t.name }}"{% if t.checked %} checked{% endif %}><span><b>{{ t.name }}</b></span><span class="adv-n">{{ t.count }}</span></label>
+            {% for t in hs.tissues %}<label class="adv-ck adv-tis"><input type="checkbox" data-tissue="{{ t.value }}" data-name="{{ t.name }}"{% if t.checked %} checked{% endif %}><span><b>{{ t.name }}</b>{% if t.types %} <span class="adv-hint adv-tis-types">{{ t.types }} type{{ t.types|pluralize }}</span>{% endif %}</span><span class="adv-n">{{ t.count }}</span></label>
             {% endfor %}
           </div>
           {% if hs.precursor %}<label class="adv-ck adv-tis adv-grp"><input type="checkbox" data-group="{{ hs.precursor.value }}" data-name="{{ hs.precursor.name }}"{% if hs.precursor.checked %} checked{% endif %}><span><b>{{ hs.precursor.name }}</b><span class="adv-hint">{{ hs.precursor.hint }}</span></span><span class="adv-n">{{ hs.precursor.count }}</span></label>{% endif %}
