@@ -380,7 +380,9 @@ const CancerTypeChips = (function () {
             return chips().find(function (c) { return c.dataset.param === entry.param && c.dataset.value === entry.value; });
         }
 
-        function refresh() { input.placeholder = chips().length ? 'Add a type' : 'e.g. lung, LUAD, sarcoma'; }
+        // The page words the empty box (it can say how many types there are).
+        const emptyPlaceholder = input.dataset.emptyPlaceholder || 'e.g. lung, LUAD, sarcoma';
+        function refresh() { input.placeholder = chips().length ? 'Add a type' : emptyPlaceholder; }
 
         function add(entry) {
             if (chipOf(entry)) { return; }

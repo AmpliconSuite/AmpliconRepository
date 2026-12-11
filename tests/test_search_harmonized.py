@@ -189,10 +189,15 @@ def test_the_form_offers_exactly_the_values_the_filters_accept():
 
 def test_every_tissue_is_offered_with_its_samples():
     """All of them, in two columns: a tissue with no samples yet is still a choice."""
-    form = query.advanced_form({}, counts={'oncotree': {'LUNG': 7}, 'grouping': {}, 'specimen_site': {}})
+    form = query.advanced_form({}, counts={'oncotree': {'LUNG': 7}, 'grouping': {}, 'specimen_site': {},
+                                           'types': 3, 'types_by_tissue': {'LUNG': 3}})
     tissues = form['tissues']
     assert len(tissues) == len([n for n in query.specimen_sites() if n.isupper()])
-    assert tissues[0] == {'value': 'LUNG', 'name': 'Lung', 'count': 7, 'checked': False}
+    # Each says how many cancer types lie under it, so a tissue is not mistaken for a type.
+    assert tissues[0] == {'value': 'LUNG', 'name': 'Lung', 'count': 7, 'types': 3, 'checked': False}
+    assert form['types'] == 3
+    # Counts cached before types were kept per tissue still give a form.
+    assert query.advanced_form({}, counts={'oncotree': {'LUNG': 7}})['tissues'][0]['types'] == 0
     assert all(t['count'] == 0 for t in tissues[1:])
 
 

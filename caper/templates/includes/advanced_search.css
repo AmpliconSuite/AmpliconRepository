@@ -93,6 +93,9 @@
 .adv-sub span{font-weight:400;color:#8b9096}
 .adv-tislist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
 .adv-tis b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.adv-tis > span:first-of-type{flex-direction:row;align-items:baseline;gap:5px}
+.adv-tis-types{white-space:nowrap;flex:none}
+.adv-ct-how{margin:6px 0 0}
 .adv-grp{margin-top:4px;border-top:1px solid #eef0f2;padding-top:6px}
 /* results and the empty state */
 .adv-empty{border:1px dashed #cfd6de;border-radius:8px;padding:26px;text-align:center;color:#8b9096;font-size:14px}

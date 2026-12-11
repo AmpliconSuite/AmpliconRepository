@@ -632,8 +632,9 @@ def advanced_form(parsed, counts=None):
     tree = _resolver().tree
     by_code = counts.get('oncotree') or {}
     chosen_types = set(parsed.get('oncotree') or ())
+    types_in = counts.get('types_by_tissue') or {}   # absent from counts cached before it was kept
     tissues = sorted(({'value': code, 'name': node['name'], 'count': by_code.get(code, 0),
-                       'checked': code in chosen_types}
+                       'types': types_in.get(code, 0), 'checked': code in chosen_types}
                       for code, node in tree.nodes.items() if node.get('parent') == ROOT),
                      key=lambda t: (-t['count'], t['name']))
     grouping = _grouping(PAGE_GROUPING)
@@ -670,6 +671,7 @@ def advanced_form(parsed, counts=None):
     return {
         'chips': chips(parsed),
         'tissues': tissues,
+        'types': counts.get('types', 0),
         'precursor': precursor,
         'specimen_kind': _options('specimen_kind', accepted('specimen_kind'), parsed.get('specimen_kind') or ()),
         'site_chips': [{'value': v, 'text': site_label(v)} for v in parsed.get('specimen_site') or ()],
@@ -728,6 +730,7 @@ def home_search(counts=None):
         'disease_state': form['disease_state'],
         'read_type': form['read_type'],
         'types': counts.get('types', 0),
+        'tissues_n': len(tissues),
         'samples': counts.get('samples', 0),
         'typed': counts.get('typed', 0),
         'samples_n': f"{counts.get('samples', 0):,}",
@@ -824,7 +827,7 @@ def _read_as_sheet_text(text):
 # pass over the 19,901 public samples takes about 1 s. A count that lags an
 # upload by up to this long only orders the list; it filters nothing.
 PICKER_COUNTS_TTL = 3600
-_PICKER_COUNTS_KEY = 'harmonize:picker-counts:v3'
+_PICKER_COUNTS_KEY = 'harmonize:picker-counts:v4'   # v4: types_by_tissue
 
 
 def picker_counts():
@@ -857,7 +860,8 @@ def picker_counts():
         {'$group': {'_id': {'path': '$path', 'groupings': '$groupings', 'site': '$site', 'type': '$type'},
                     'samples': {'$sum': 1}}},
     ]
-    counts = {'oncotree': {}, 'grouping': {}, 'specimen_site': {}, 'samples': 0, 'typed': 0, 'types': 0}
+    counts = {'oncotree': {}, 'grouping': {}, 'specimen_site': {}, 'samples': 0, 'typed': 0, 'types': 0,
+              'types_by_tissue': {}}
     try:
         combos = list(feature_index_handle.aggregate(pipeline, allowDiskUse=True))
     except Exception:
@@ -873,6 +877,14 @@ def picker_counts():
         if combo['_id'].get('type'):
             counts['typed'] += combo['samples']
     counts['types'] = len({combo['_id']['type'] for combo in combos if combo['_id'].get('type')})
+    # How many of those types lie under each tissue (the path's first code), so
+    # a page listing tissues can say how many types each one holds.
+    by_tissue = {}
+    for combo in combos:
+        path = combo['_id'].get('path') or []
+        if combo['_id'].get('type') and path:
+            by_tissue.setdefault(path[0], set()).add(combo['_id']['type'])
+    counts['types_by_tissue'] = {tissue: len(types) for tissue, types in by_tissue.items()}
     cache.set(_PICKER_COUNTS_KEY, counts, PICKER_COUNTS_TTL)
     return counts
 
