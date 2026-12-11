@@ -181,7 +181,16 @@ def test_suggestions_start_at_three_characters_or_an_exact_name():
     assert all(s['symbol'] == 'AR' or s.get('matched') == 'AR' for s in suggest_genes('AR'))
     assert suggest_genes('MY') == []                              # no exact MY, too short for a prefix
     myc = [s['symbol'] for s in suggest_genes('MYC')]
-    assert myc[0] == 'MYC' and 'MYCN' in myc and len(myc) <= 10
+    assert myc[0] == 'MYC' and 'MYCN' in myc
+
+
+def test_suggestions_list_every_match_or_say_how_many_more():
+    from caper.gene_ids import SUGGEST_LIMIT, gene_suggestions
+    casc = gene_suggestions('CASC')     # 23 genes; the old cap of 10 dropped CASC19
+    assert 'CASC19' in [s['symbol'] for s in casc['suggestions']] and casc['more'] == 0
+    znf = gene_suggestions('ZNF')
+    assert len(znf['suggestions']) == SUGGEST_LIMIT and znf['more'] > 0
+    assert len(gene_suggestions('ZNF', limit=10 ** 6)['suggestions']) == SUGGEST_LIMIT + znf['more']
 
 
 def test_suggestions_rank_a_symbol_above_an_alias_match():

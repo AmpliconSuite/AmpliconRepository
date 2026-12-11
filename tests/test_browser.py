@@ -340,6 +340,19 @@ def test_selecting_a_sample_suggestion_opens_its_project_sample(page, advanced):
 
 
 @pytest.mark.browser
+def test_gene_suggestions_list_every_match_or_say_how_many_more(page):
+    page.goto('/search_results/')
+    box = page.locator('#searchForm .gene-chip-input, #searchForm input[name="genequery"]').first
+    box.type('CASC', delay=20)
+    items = page.locator('ul.gene-ac-list:visible .gene-ac-item')
+    items.filter(has_text='CASC19').wait_for()
+    assert page.locator('ul.gene-ac-list:visible .gene-ac-more').count() == 0
+    box.fill('')
+    box.type('ZNF', delay=20)
+    page.locator('ul.gene-ac-list:visible .gene-ac-more', has_text='more genes match').wait_for()
+
+
+@pytest.mark.browser
 def test_a_sample_reply_that_lands_after_the_next_key_is_shown(page):
     """
     Someone typing faster than the lookup answers still sees matches. The reply

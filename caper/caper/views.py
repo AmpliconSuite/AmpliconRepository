@@ -20,7 +20,7 @@ from .email_contact import contact_footer_text, reply_to
 from .api_features import FeatureQueryError, parse_reference_build
 from .gene_ids import (BLOCKING_OUTCOMES, describe_gene_request, filter_resolution,
                        filter_universe, gene_chip_title, gene_resolution_notes,
-                       gene_search_request, highlight_names, suggest_genes)
+                       gene_search_request, gene_suggestions, highlight_names)
 from .feature_index import (gene_term_clause, normalize_reference, project_harmonized_records,
                             sample_harmonized_records)
 from .harmonize import display as harmonized_display
@@ -8142,14 +8142,14 @@ def check_ec3d_available(project_name, sample_name):
 
 
 def gene_suggest(request):
-    """Autocomplete for the gene search boxes: ``GET ?q=`` -> up to 10 genes.
+    """Autocomplete for the gene search boxes: ``GET ?q=`` -> up to 100 genes, and how many more matched.
 
-    Answered from the gene map held in memory (gene_ids.suggest_genes), so it
+    Answered from the gene map held in memory (gene_ids.gene_suggestions), so it
     costs no database query. Suggestions begin at 3 characters; below that only
     an exact name is offered (AR, ALK). Public: gene names are not private.
     """
     query = request.GET.get('q', '')[:64]
-    return JsonResponse({'query': query, 'suggestions': suggest_genes(query)})
+    return JsonResponse({'query': query, **gene_suggestions(query)})
 
 
 def cancer_type_suggest(request):

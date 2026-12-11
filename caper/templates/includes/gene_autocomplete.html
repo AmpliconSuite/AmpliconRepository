@@ -10,7 +10,8 @@ the number and runs the search.
 
 It completes the term being typed -- the text after the last & or | -- from
 /api/gene-suggest/, which starts suggesting at 3 characters and before that
-offers only an exact name (AR, ALK). Each entry shows the gene's NCBI symbol,
+offers only an exact name (AR, ALK). It lists up to 100 genes, best match
+first; past that, a last line says how many more matched and to type on. Each entry shows the gene's NCBI symbol,
 full name and Gene ID, and the name the text matched when that is not the
 symbol (an alias, a former symbol, AmpliconSuite's own name for it, with the
 builds it is used in). In a plain box, choosing one writes the symbol into the
@@ -199,11 +200,16 @@ const SearchAutocomplete = (function () {
             list.appendChild(li);
         }
 
+        // The list of genes, not of samples or (options.suggestUrl) cancer types.
+        function geneList() {
+            return input.name !== 'metadata_sample_name' && !(options && options.suggestUrl);
+        }
+
         // *extra* is how many more names matched the text in the box, when known.
         function render(suggestions, extra) {
             items = suggestions;
             // The search reads & | " as operators, so it would not list the same names.
-            more = extra > 0 && input.form && !/[&|"]/.test(input.value) ? extra : 0;
+            more = extra > 0 && (geneList() || (input.form && !/[&|"]/.test(input.value))) ? extra : 0;
             list.innerHTML = '';
             if (!suggestions.length) {
                 // options.empty: a list that says when nothing matched, rather than not opening.
@@ -215,7 +221,17 @@ const SearchAutocomplete = (function () {
                     : (input.name === 'metadata_sample_name' ? sampleLabel(s) : geneLabel(s));
                 addEntry(label, s.all ? 'gene-ac-item gene-ac-all' : 'gene-ac-item', i);
             });
-            if (more) {
+            if (more && geneList()) {
+                // Gene search has no wildcards, so searching the text would not
+                // list them: the way to the rest is more of the name.
+                const li = document.createElement('li');
+                li.className = 'gene-ac-empty gene-ac-more';
+                li.setAttribute('role', 'presentation');
+                li.textContent = more.toLocaleString('en-US') + ' more gene' + (more === 1 ? '' : 's')
+                    + ' match. Type more of the name to narrow the list.';
+                list.appendChild(li);
+                more = 0;
+            } else if (more) {
                 addEntry(more.toLocaleString('en-US') + ' more. Search for the full list',
                     'gene-ac-item gene-ac-more', items.length);
             }
