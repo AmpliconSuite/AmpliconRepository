@@ -171,12 +171,25 @@ HMF was 15.11 MiB on prod on 2026-11-07 (#735). That leaves about 0.8 MB under `
 Names only might fit today, but it would use up half or more of the room #735 needs for
 HMF's metadata. HMF's current size has not been re-measured.
 
+### Order of work (Jens, 2026-12-14)
+
+- **#735 comes first.** Site storage waits until feature rows have moved out of the project
+  document. HMF's head measured 15.27 MiB on prod on 2026-12-14, 96.2% of `LIMIT_BYTES`,
+  leaving 0.63 MB. The next largest project is at 60%.
+- **The aggregator goes ahead now** (8.4.0, below).
+- **Backfilling old versions is lower priority.** A version without region data gets a
+  warning flag, like the existing pre-AC-2.0 one (`AC_VERSION_OUTDATED` / `has_outdated_ac`).
+  The backfill doesn't need re-aggregation: it runs the same function on the files already
+  in each stored archive. Old archive layouts vary, and some hold more than one AC
+  generation, so a backfill must check that a region's files come from the same AC run
+  as the version's feature rows.
+
 ## Where to build it
 
 There's no result-table row to add any more, so AC doesn't have to change.
 The aggregator already reads AC's output to build `run.json`.
 
-- **Aggregator:** one function, e.g. `unknown_amp_mode_regions(ac_output_dir)`, that reads
+- **Aggregator (done in 8.4.0, branch `unknown-amp-mode`, not yet released):** `unknown_amp_mode_regions()` in `asa_unknown_amp_mode.py`, that reads
   `gene_list.tsv` and the `unknown_N` BEDs, drops orphans, and writes a
   per-amplicon `unknown_amp_mode` block into `run.json`. New uploads get it from
   the next aggregator release.
