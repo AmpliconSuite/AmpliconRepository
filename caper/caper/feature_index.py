@@ -630,28 +630,16 @@ def project_harmonized_records(project_id, fields):
     return found
 
 
-def project_harmonized_counts(project_id):
-    """``{'samples', 'harmonized', 'cancer_types': {code: samples}}`` for one indexed project.
+def project_harmonized_samples(project_id, fields):
+    """The flat harmonized values of each sample of an indexed project, None for one without.
 
-    Counts samples, not features: one sample-index document per run. A sample
-    whose project's harmonization failed has no harmonized values and counts
-    only in ``samples``; ``cancer_types`` has a ``None`` key for harmonized
-    samples without a cancer type.
+    *fields* are the values read. A sample has none when its project's
+    harmonization failed. One sample-index document per run, read without the
+    records and features that are most of its size.
     """
-    pipeline = [
-        {'$match': {'project_id': project_id, 'schema_version': SCHEMA_VERSION}},
-        {'$group': {'_id': {'code': '$harmonized.cancer_type',
-                            'has': {'$gt': ['$harmonized', None]}},
-                    'n': {'$sum': 1}}},
-    ]
-    counts = {'samples': 0, 'harmonized': 0, 'cancer_types': {}}
-    for row in sample_index_handle.aggregate(pipeline):
-        counts['samples'] += row['n']
-        if row['_id'].get('has'):
-            counts['harmonized'] += row['n']
-            code = row['_id'].get('code')
-            counts['cancer_types'][code] = counts['cancer_types'].get(code, 0) + row['n']
-    return counts
+    projection = {'_id': 0, **{f'harmonized.{field}': 1 for field in fields}}
+    return [doc.get('harmonized') for doc in sample_index_handle.find(
+        {'project_id': project_id, 'schema_version': SCHEMA_VERSION}, projection)]
 
 
 def _row(*, project_id, project_name, project_sample_count, visibility, members, run_key, sample_name,

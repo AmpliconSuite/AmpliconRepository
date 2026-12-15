@@ -1,0 +1,503 @@
+{% comment %}
+The project page's metadata summary, opened by its Metadata Summary button.
+
+The payload is aggregate counts only, never per-sample rows, so it stays small
+whatever the size of the project, and it is computed in project_page() from
+the runs already in memory and the cached counts of the sample index. That is
+why it is embedded rather than fetched: a lazy endpoint would cost a second
+read of the whole project document per click.
+
+The shape is documented in caper/project_summary.py. Nothing renders until the
+button is pressed; the page has already loaded Plotly.
+{% endcomment %}
+{{ metadata_summary|json_script:"metadata-summary-data" }}
+
+<div id="metadata-summary-overlay" class="ms-overlay" style="display: none;"
+     role="dialog" aria-modal="true" aria-labelledby="ms-title">
+  <div class="ms-dialog">
+    <div class="ms-header">
+      <span id="ms-title">Metadata summary</span>
+      <span id="ms-totals"></span>
+      <div class="ms-view" id="ms-view" role="group" aria-label="Values to show" style="display: none;">
+        <button type="button" class="ms-view-btn" data-view="standard" aria-pressed="true">Standardized</button>
+        <button type="button" class="ms-view-btn" data-view="uploaded" aria-pressed="false">As uploaded</button>
+      </div>
+      <button type="button" class="ms-close" aria-label="Close"
+              onclick="hideMetadataSummary();">&times;</button>
+    </div>
+    <div class="ms-body">
+      <div class="ms-facts" id="ms-facts"></div>
+      <section id="ms-chart-section">
+        <div class="ms-card-head">
+          <h3 class="ms-card-title">Cancer type</h3>
+          <span class="ms-card-sub" id="ms-chart-sub"></span>
+        </div>
+        <div class="ms-cancer">
+          <div id="ms-pie"></div>
+          <div class="ms-types">
+            <div class="ms-type-list" id="ms-type-list"></div>
+            <button type="button" class="ms-more" id="ms-type-more"></button>
+          </div>
+        </div>
+      </section>
+      <div class="ms-cards" id="ms-cards"></div>
+      <div class="ms-note" id="ms-note"></div>
+    </div>
+  </div>
+</div>
+
+{% comment %}
+Click-through from a row to its samples within this project. Its fields are
+added by script: the project, and the row's own search parameters.
+
+No classquery: search_results reads "no boxes checked" as no_filter, which
+returns every sample including those without an amplicon, the right default
+for "show me all the X samples here".
+{% endcomment %}
+<form id="ms-search-form" action="{% url 'search_results' %}" method="POST"
+      target="_blank" rel="noopener" style="display: none;">
+  {% csrf_token %}
+  <span id="ms-search-fields"></span>
+</form>
+
+<style>
+  .ms-overlay {
+    position: fixed; inset: 0; z-index: 10000;
+    background: rgba(0, 0, 0, 0.45);
+    display: flex; align-items: center; justify-content: center;
+    padding: 20px;
+  }
+  .ms-dialog {
+    background: #fcfcfb; border-radius: 6px;
+    box-shadow: 0 6px 28px rgba(0, 0, 0, 0.3);
+    width: 100%; max-width: 1080px;
+    max-height: 92vh; display: flex; flex-direction: column;
+    color: #0b0b0b; font-size: 0.85rem;
+  }
+  .ms-header {
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    padding: 8px 18px; border-bottom: 1px solid #e4e4e1;
+  }
+  #ms-title { font-weight: bold; font-size: 1.05rem; }
+  #ms-totals { color: #52514e; }
+  #ms-totals b { color: #0b0b0b; font-weight: 600; }
+  .ms-close {
+    background: none; border: none; font-size: 1.6rem; line-height: 1;
+    cursor: pointer; color: #52514e; padding: 0 4px; margin-left: auto;
+  }
+  .ms-body { padding: 10px 18px 14px; overflow-y: auto; }
+  .ms-facts { color: #52514e; margin-bottom: 10px; }
+  .ms-facts b, .ms-facts .ms-type-link { font-weight: 600; }
+  .ms-facts b { color: #0b0b0b; }
+
+  .ms-cancer { display: flex; gap: 22px; align-items: flex-start; }
+  #ms-pie { flex: 0 0 154px; width: 154px; height: 154px; }
+  .ms-types { flex: 1 1 auto; min-width: 0; }
+  .ms-type-list {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 26px; max-height: 310px; overflow-y: auto;
+  }
+  .ms-swatch { flex: none; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; }
+
+  .ms-cards {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+    gap: 12px 26px; margin-top: 12px;
+  }
+  .ms-card { border-top: 1px solid #d8d8d4; padding-top: 6px; min-width: 0; }
+  .ms-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+  .ms-card-title { font-weight: bold; font-size: 0.9rem; margin: 0; }
+  .ms-card-title[title] { cursor: help; }
+  .ms-card-sub { color: #6b6a66; font-size: 0.75rem; }
+  .ms-card-foot { color: #6b6a66; font-size: 0.75rem; padding-top: 2px; }
+
+  /* A value, with its bar drawn behind the text so that it takes one line. */
+  .ms-row { position: relative; display: flex; align-items: center; height: 21px; margin-bottom: 1px; padding: 0 4px; }
+  .ms-row-bar {
+    position: absolute; left: 0; top: 0; bottom: 0; min-width: 2px;
+    background: #dfe8f3; border-radius: 0 3px 3px 0;
+  }
+  .ms-row > span:not(.ms-row-bar) { position: relative; }
+  .ms-row-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ms-row-count, .ms-row-share { flex: none; text-align: right; font-variant-numeric: tabular-nums; }
+  .ms-row-count { padding-left: 8px; }
+  .ms-row-share { width: 42px; color: #52514e; }
+  .ms-more {
+    background: none; border: none; padding: 2px 4px 0; font-size: 0.78rem; color: #1a5fb4; cursor: pointer;
+  }
+  .ms-more:hover { text-decoration: underline; }
+
+  /* A real button, so the search is reachable by keyboard and announced as an
+     action; styled as a link because that is what it behaves like. */
+  .ms-type-link {
+    background: none; border: none; padding: 0; font: inherit; text-align: left;
+    color: #1a5fb4; cursor: pointer; text-decoration: underline;
+    text-decoration-color: rgba(26, 95, 180, 0.35); text-underline-offset: 2px;
+  }
+  .ms-row-label .ms-type-link {
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;
+  }
+  .ms-type-link:hover, .ms-type-link:focus { color: #0d3d7a; text-decoration-color: currentColor; }
+  .ms-note { color: #52514e; font-size: 0.78rem; margin-top: 12px; }
+  .ms-view { display: inline-flex; border: 1px solid #c9c9c4; border-radius: 5px; overflow: hidden; }
+  .ms-view-btn { background: #fcfcfb; border: none; padding: 2px 12px; font-size: 0.85rem;
+                 color: #52514e; cursor: pointer; }
+  .ms-view-btn + .ms-view-btn { border-left: 1px solid #c9c9c4; }
+  .ms-view-btn[aria-pressed="true"] { background: #2a78d6; color: #fff; }
+  @media (max-width: 640px) {
+    .ms-overlay { padding: 8px; }
+    #ms-pie { display: none; }
+    .ms-type-list { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+
+<script>
+(function () {
+    'use strict';
+
+    // Validated categorical palette, assigned in fixed order and never cycled.
+    // "Other" is deliberately outside it: it is an aggregate bucket, not an
+    // identity, so it takes a neutral gray.
+    var SERIES = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100',
+                  '#e87ba4', '#008300', '#4a3aa7', '#e34948'];
+    var OTHER_COLOR = '#8a8a85';
+    var NONE_COLOR = '#d5d5d0';
+    var SURFACE = '#fcfcfb';
+
+    // The ring is an overview: the largest types and one "Other" slice. The
+    // list beside it names every type and is its legend.
+    var MAX_SLICES = 7;
+
+    // Rows a breakdown shows before its "Show all" button.
+    var CARD_ROWS = 5;
+
+    // Cancer types listed before "Show all": in two columns, as tall as the ring.
+    var LISTED_TYPES = 14;
+
+    var rendered = false;
+
+    function summaryData() {
+        var node = document.getElementById('metadata-summary-data');
+        return node ? JSON.parse(node.textContent) : null;
+    }
+
+    function pct(part, whole) { return whole ? (part / whole) * 100 : 0; }
+
+    function fmt(n) { return Number(n).toLocaleString(); }
+
+    /** A share as whole percent, without rounding a few samples down to none or most up to all. */
+    function share(part, whole) {
+        var p = pct(part, whole);
+        if (p > 0 && p < 1) { return '<1%'; }
+        if (p > 99 && p < 100) { return '>99%'; }
+        return Math.round(p) + '%';
+    }
+
+    // textContent throughout: names and values come from a user-supplied sheet
+    // and are never treated as markup.
+    function el(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) { node.className = className; }
+        if (text !== undefined) { node.textContent = text; }
+        return node;
+    }
+
+    /**
+     * Open a search for *params* within this project. The project's name
+     * arrives quoted from the server, so it matches exactly.
+     */
+    function searchProject(data, params) {
+        var form = document.getElementById('ms-search-form');
+        var fields = document.getElementById('ms-search-fields');
+        fields.textContent = '';
+        var all = Object.assign({project_name: data.search_project_name}, params);
+        Object.keys(all).forEach(function (name) {
+            var input = el('input');
+            input.type = 'hidden';
+            input.name = name;
+            input.value = all[name];
+            fields.appendChild(input);
+        });
+        form.submit();
+    }
+
+    /** *text* as a search button when *params* find it, else as text. */
+    function searchable(data, text, params) {
+        if (!params || !data.search_project_name) { return document.createTextNode(text); }
+        var link = el('button', 'ms-type-link', text);
+        link.type = 'button';
+        link.addEventListener('click', function () { searchProject(data, params); });
+        return link;
+    }
+
+    /**
+     * One value: its name, count and share of *of* samples. The share is
+     * drawn as a bar, or in the ring when the row has a *swatch*.
+     */
+    function valueRow(data, entry, of, swatch) {
+        var row = el('div', 'ms-row');
+        row.title = entry.label + ': ' + fmt(entry.count) + ' of ' + fmt(of) +
+                    ' samples (' + share(entry.count, of) + ')';
+        var mark = el('span', swatch ? 'ms-swatch' : 'ms-row-bar');
+        if (swatch) { mark.style.background = swatch; } else { mark.style.width = pct(entry.count, of) + '%'; }
+        row.appendChild(mark);
+        var label = el('span', 'ms-row-label');
+        label.appendChild(searchable(data, entry.label, entry.params));
+        row.appendChild(label);
+        row.appendChild(el('span', 'ms-row-count', fmt(entry.count)));
+        row.appendChild(el('span', 'ms-row-share', share(entry.count, of)));
+        return row;
+    }
+
+    /**
+     * The two ways the summary can read a project, in one shape: the
+     * standardized values, or the metadata as uploaded. Each is null when the
+     * project has nothing for it.
+     */
+    function views(data) {
+        var std = data.standard;
+        var out = {};
+        if (std) {
+            out.standard = {
+                // The list ends with the samples without a type (code null).
+                types: std.cancer_types.filter(function (e) { return e.code !== null; }),
+                untyped: std.cancer_types.reduce(function (n, e) { return e.code === null ? n + e.count : n; }, 0),
+                total: std.cancer_types_total,
+                truncated: std.cancer_types_truncated,
+                denominator: std.harmonized,
+                hasType: std.has_cancer_type,
+                typeCount: std.cancer_types_total,
+                breakdowns: std.breakdowns,
+                facts: std.facts,
+                unstated: std.unstated,
+                uncovered: std.samples - std.harmonized,
+                uncoveredText: ' sample(s) have no standardized values and are left out of the breakdowns.',
+                clickText: 'Click a value to search this project for its samples; ' +
+                           'a cancer type also finds its more specific types.',
+                params: function (entry) { return {oncotree: entry.code}; }
+            };
+        }
+        if (data.uploaded_available) {
+            out.uploaded = {
+                types: data.cancer_types,
+                untyped: 0,
+                total: data.cancer_types_total,
+                truncated: data.cancer_types_truncated,
+                denominator: data.samples_with_metadata,
+                hasType: data.has_cancer_type,
+                typeCount: data.cancer_types_total,
+                breakdowns: data.uploaded_breakdowns,
+                facts: data.uploaded_facts,
+                unstated: [],
+                uncovered: data.total_samples - data.samples_with_metadata,
+                uncoveredText: ' sample(s) have no uploaded metadata and are left out of the breakdowns.',
+                clickText: 'Click a cancer type to search this project for its samples.',
+                // Quoted by the server, so an exact match on the type name.
+                params: function (entry) { return {metadata_cancer_tissue: entry.search_term}; }
+            };
+        }
+        return out;
+    }
+
+    function renderTotals(data, view) {
+        var box = document.getElementById('ms-totals');
+        box.textContent = '';
+        function total(value, label) {
+            var item = el('span', 'ms-total', box.childNodes.length ? ' \u00b7 ' : '');
+            item.appendChild(el('b', '', value));
+            item.appendChild(document.createTextNode(' ' + label));
+            box.appendChild(item);
+        }
+        total(fmt(data.total_samples), data.total_samples === 1 ? 'sample' : 'samples');
+        if (view.hasType) {
+            total(fmt(view.typeCount), view.typeCount === 1 ? 'cancer type' : 'cancer types');
+        }
+        total(share(data.samples_with_metadata, data.total_samples), 'with uploaded metadata');
+    }
+
+    /** The fields with a single value, on one line: said of every sample unless a count follows. */
+    function renderFacts(data, view) {
+        var box = document.getElementById('ms-facts');
+        box.textContent = '';
+        view.facts.forEach(function (fact, index) {
+            box.appendChild(document.createTextNode((index ? ' \u00b7 ' : '') + fact.label + ' '));
+            var partial = fact.count < fact.of;
+            if (partial && fact.params) {
+                box.appendChild(searchable(data, fact.value, fact.params));
+            } else {
+                box.appendChild(el('b', '', fact.value));
+            }
+            if (partial) {
+                box.appendChild(document.createTextNode(' (' + fmt(fact.count) + ' of ' + fmt(fact.of) + ')'));
+            }
+        });
+        box.style.display = view.facts.length ? '' : 'none';
+    }
+
+    /** Split the categories into the slices drawn and the tail they hide. */
+    function buildSlices(types) {
+        if (types.length <= MAX_SLICES + 1) { return {slices: types.slice(), tail: []}; }
+        return {slices: types.slice(0, MAX_SLICES), tail: types.slice(MAX_SLICES)};
+    }
+
+    function color(index, split) {
+        return index < split.slices.length ? SERIES[index % SERIES.length] : OTHER_COLOR;
+    }
+
+    function renderPie(data, view) {
+        var split = buildSlices(view.types);
+        var labels = split.slices.map(function (e) { return e.name; });
+        var values = split.slices.map(function (e) { return e.count; });
+        var colors = split.slices.map(function (e, index) { return color(index, split); });
+        if (split.tail.length) {
+            labels.push('Other (' + split.tail.length + ' types)');
+            values.push(split.tail.reduce(function (sum, e) { return sum + e.count; }, 0));
+            colors.push(OTHER_COLOR);
+        }
+        if (view.untyped) {
+            labels.push('No cancer type');
+            values.push(view.untyped);
+            colors.push(NONE_COLOR);
+        }
+        Plotly.newPlot('ms-pie', [{
+            type: 'pie', hole: 0.55, labels: labels, values: values,
+            // A 2px surface gap keeps adjacent fills from reading as one mass.
+            marker: {colors: colors, line: {color: SURFACE, width: 2}},
+            textinfo: 'none',
+            hovertemplate: '%{label}<br>%{value} (%{percent})<extra></extra>',
+            sort: false, direction: 'clockwise'
+        }], {
+            width: 154, height: 154, margin: {t: 2, b: 2, l: 2, r: 2},
+            paper_bgcolor: SURFACE, plot_bgcolor: SURFACE, showlegend: false,
+            hoverlabel: {align: 'left', font: {size: 11}}
+        }, {displayModeBar: false});
+
+        // The same click as the list's rows. "Other" has no one search to run.
+        var plot = document.getElementById('ms-pie');
+        // Plotly.newPlot reuses the div, so a handler from the other view
+        // would still be attached: drop it first.
+        if (typeof plot.removeAllListeners === 'function') { plot.removeAllListeners('plotly_click'); }
+        plot.on('plotly_click', function (event) {
+            var point = event.points && event.points[0];
+            var entry = point && split.slices[point.pointNumber];
+            if (entry && entry.searchable) { searchProject(data, view.params(entry)); }
+        });
+    }
+
+    function renderCancerTypes(data, view) {
+        var section = document.getElementById('ms-chart-section');
+        section.style.display = view.hasType ? '' : 'none';
+        if (!view.hasType) { return; }
+        document.getElementById('ms-chart-sub').textContent =
+            view.untyped ? fmt(view.untyped) + ' of ' + fmt(view.denominator) + ' samples have none' : '';
+
+        var split = buildSlices(view.types);
+        var list = document.getElementById('ms-type-list');
+        var more = document.getElementById('ms-type-more');
+        function fill(types) {
+            list.textContent = '';
+            types.forEach(function (entry, index) {
+                list.appendChild(valueRow(data, {
+                    label: entry.name, count: entry.count, params: entry.searchable ? view.params(entry) : null
+                }, view.denominator, color(index, split)));
+            });
+        }
+        var all = view.types.length <= LISTED_TYPES;
+        fill(all ? view.types : view.types.slice(0, LISTED_TYPES));
+        more.style.display = all ? 'none' : '';
+        more.textContent = 'Show all ' + fmt(view.types.length);
+        more.onclick = function () { fill(view.types); more.style.display = 'none'; };
+        renderPie(data, view);
+    }
+
+    function renderCard(data, card) {
+        var box = el('section', 'ms-card');
+        var head = el('div', 'ms-card-head');
+        var title = el('h3', 'ms-card-title', card.label);
+        if (card.help) { title.title = card.help; }
+        head.appendChild(title);
+        if (card.stated < card.of) {
+            var sub = el('span', 'ms-card-sub');
+            sub.title = fmt(card.stated) + ' of ' + fmt(card.of) + ' samples have a value';
+            sub.appendChild(searchable(data, fmt(card.of - card.stated) + ' not stated', card.absent_params));
+            head.appendChild(sub);
+        }
+        box.appendChild(head);
+
+        // One row past the limit is shown rather than put behind a button.
+        var limit = card.rows.length > CARD_ROWS + 1 ? CARD_ROWS : card.rows.length;
+        card.rows.slice(0, limit).forEach(function (row) { box.appendChild(valueRow(data, row, card.of)); });
+        if (card.note) { box.appendChild(el('div', 'ms-card-foot', card.note)); }
+        if (limit < card.rows.length) {
+            var more = el('button', 'ms-more', 'Show all ' + fmt(card.rows.length));
+            more.type = 'button';
+            more.addEventListener('click', function () {
+                card.rows.slice(limit).forEach(function (row) {
+                    box.insertBefore(valueRow(data, row, card.of), more);
+                });
+                more.remove();
+            });
+            box.appendChild(more);
+        }
+        return box;
+    }
+
+    function renderNotes(data, view) {
+        var notes = [];
+        if (view.unstated.length) {
+            notes.push('Not stated for any sample: ' + view.unstated.join(', ').toLowerCase() + '.');
+        }
+        if (view.truncated) {
+            notes.push('Only the ' + fmt(view.types.length) + ' largest of ' + fmt(view.total) + ' cancer types are listed.');
+        }
+        if (view.uncovered > 0) { notes.push(fmt(view.uncovered) + view.uncoveredText); }
+        if (data.search_project_name) { notes.push(view.clickText); }
+        document.getElementById('ms-note').textContent = notes.join(' ');
+    }
+
+    function showView(data, name) {
+        var all = views(data);
+        var current = all[name] ? name : (all.standard ? 'standard' : 'uploaded');
+        var view = all[current];
+        var toggle = document.getElementById('ms-view');
+        toggle.style.display = (all.standard && all.uploaded) ? '' : 'none';
+        Array.prototype.forEach.call(toggle.querySelectorAll('.ms-view-btn'), function (button) {
+            button.setAttribute('aria-pressed', String(button.getAttribute('data-view') === current));
+        });
+        renderTotals(data, view);
+        renderFacts(data, view);
+        renderCancerTypes(data, view);
+        var cards = document.getElementById('ms-cards');
+        cards.textContent = '';
+        view.breakdowns.forEach(function (card) { cards.appendChild(renderCard(data, card)); });
+        renderNotes(data, view);
+    }
+
+    window.showMetadataSummary = function () {
+        var data = summaryData();
+        if (!data) { return; }
+        document.getElementById('metadata-summary-overlay').style.display = 'flex';
+        if (rendered) { return; }
+        rendered = true;
+        showView(data, 'standard');
+        Array.prototype.forEach.call(document.querySelectorAll('#ms-view .ms-view-btn'), function (button) {
+            button.addEventListener('click', function () {
+                showView(data, button.getAttribute('data-view'));
+            });
+        });
+    };
+
+    window.hideMetadataSummary = function () {
+        document.getElementById('metadata-summary-overlay').style.display = 'none';
+    };
+
+    document.addEventListener('DOMContentLoaded', function () {
+        var overlay = document.getElementById('metadata-summary-overlay');
+        overlay.addEventListener('click', function (event) {
+            if (event.target === overlay) { hideMetadataSummary(); }
+        });
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && overlay.style.display !== 'none') { hideMetadataSummary(); }
+        });
+    });
+})();
+</script>
