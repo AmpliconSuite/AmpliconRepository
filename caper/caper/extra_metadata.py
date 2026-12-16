@@ -6,6 +6,7 @@ from collections import Counter
 import pandas as pd
 
 from .utils import *
+from .project_summary import uploaded_breakdowns
 from .sample_metadata_rows import METADATA_KEY, sample_metadata_of
 
 # Columns that carry sample identity rather than a metadata value. They are
@@ -596,21 +597,24 @@ def summarize_project_metadata(project):
 
     The unit is the sample, not the amplicon feature. Only counts are returned —
     never per-sample rows — so the payload stays small enough to embed in the
-    page regardless of project size.
+    page regardless of project size. ``uploaded_breakdowns`` and
+    ``uploaded_facts`` are described in ``project_summary``.
     """
     total = 0
-    covered = 0
     cancer_counts = Counter()
+    described = []
 
     for _, metadata in _sample_metadata_rows(project):
         total += 1
         if not metadata:
             continue
-        covered += 1
+        described.append(metadata)
         cancer_counts[
             _clean_display_value(_metadata_value(metadata, 'cancer_type'))
             or UNSPECIFIED_CATEGORY
         ] += 1
+    covered = len(described)
+    breakdowns, facts = uploaded_breakdowns(described)
 
     # Largest first, then alphabetically so equal-sized categories have a stable
     # order across page loads.
@@ -629,6 +633,8 @@ def summarize_project_metadata(project):
         ],
         'cancer_types_truncated': truncated,
         'cancer_types_total': len(ordered),
+        'uploaded_breakdowns': breakdowns,
+        'uploaded_facts': facts,
     }
 
 
