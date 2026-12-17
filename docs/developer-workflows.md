@@ -138,6 +138,29 @@ On prod the container is `amplicon-prod` and the database `caper`; `on` and
 `off` there are prod writes. Its docstring explains why "no running tasks" means
 no task younger than about an hour.
 
+While the flag is on, `caper/caper/shutdown_guard.py` refuses, on the server:
+
+- uploads: creating a project, editing one, and the upload, add-samples and
+  replace APIs;
+- deletes: a whole project, one version, and the admins' delete page (permanent
+  delete, bulk delete, un-delete);
+- the data-QC tools that write project documents: applying schema repairs,
+  rewriting sample counts or dates, making a version current;
+- deleting an account, from Settings, the admins' page or Django's `/admin/`,
+  since that deletes or hands over the account's projects;
+- a batch sample download that would be emailed (`batch_sample_download` refuses
+  that one itself).
+
+A browser gets the banner's message; a JSON caller gets a 503 with `Retry-After`.
+Matching buttons are greyed out. Still allowed: reading pages and downloads (the
+view and download counters keep counting, and a project page still stores its
+cached fields on first view), signing in, previewing schema repairs or a user
+deletion, this toggle, and the per-project settings that don't touch samples,
+status or versions (featured flag, publication tag, project key, subscriptions,
+and the member-list rewrite when someone changes their email address).
+Management commands and maintenance scripts don't go through the web server; the
+operator lock covers those.
+
 ## Running manage.py on a server
 
 Every `manage.py` start, a read-only `shell` or `--check` included, runs the

@@ -1,14 +1,19 @@
 """
-Shutdown mode refuses new uploads on the server, not only in the page's JavaScript.
+Shutdown mode refuses requests that change project data on the server, not only
+in the page's JavaScript.
 
 Before caper/shutdown_guard.py the flag reached the templates alone: on dev,
 2026-11-02, with it on, a /create-project/ POST and three run_uploader.py calls
-to /add_samples_to_project_api/ were all accepted and aggregated.
+to /add_samples_to_project_api/ were all accepted and aggregated.  #808 added
+project and version deletes, the data-QC repairs and account deletion.
 """
 
 import json
+import uuid
 
 import pytest
+from bson import ObjectId
+from django.contrib.auth import get_user_model
 from django.test import Client
 
 from caper.shutdown_guard import SHUTDOWN_MESSAGE
@@ -72,6 +77,12 @@ def test_other_requests_never_read_the_flag(flag, client):
     client.get('/create-project/')
     client.get('/add_samples_to_project_api/')
     client.post('/search_results/', data={})
+    # Pages that change nothing when loaded, and POSTs that only preview.
+    client.get('/project/000000000000000000000000/delete')
+    client.get('/accounts/delete/')
+    client.post('/data-qc/fix-schema', data={'action': 'preview'})
+    client.post('/admin-delete-user/', data={'action': 'select_user'})
+    client.post('/admin/auth/user/', data={'action': 'something_else'})
 
     assert flag['reads'] == 0
 
@@ -130,3 +141,426 @@ def test_a_batch_streamed_in_the_request_is_still_served(flag, logged_in):
         # The zip is written to the working directory and removed when the
         # response is closed, as the server closes it after streaming.
         response.close()
+
+
+# ---------------------------------------------------------------------------
+# Routes that delete projects, change which version is current, run a data
+# repair over project documents, or delete an account (which deletes or hands
+# over that account's projects).  #808: with the flag on, each is refused and
+# writes nothing; with it off, each still works.
+# ---------------------------------------------------------------------------
+
+_RUNS = {'run1': [{
+    'Sample_name': 'Sample_001', 'Feature_ID': 'Sample_001_amplicon1_ecDNA_1',
+    'Feature_BED_file': 'Not Provided', 'Classification': 'ecDNA', 'Oncogenes': [],
+    'AA_amplicon_number': 1, 'Location': ['chr1:1-2'], 'Reference_version': 'GRCh38',
+    'CNV_BED_file': 'Not Provided', 'AA_PNG_file': 'Not Provided',
+    'AA_PDF_file': 'Not Provided', 'Feature_maximum_copy_number': 12.5,
+    'Feature_median_copy_number': 8.0}]}
+
+
+def _make_user(**extra):
+    suffix = uuid.uuid4().hex[:12]
+    return get_user_model().objects.create_user(
+        username=f'shutdown_{suffix}', email=f'shutdown_{suffix}@example.com', **extra)
+
+
+@pytest.fixture
+def users():
+    """Make users on demand; delete whichever are left at the end."""
+    made = []
+
+    def make(**extra):
+        user = _make_user(**extra)
+        made.append(user.pk)
+        return user
+
+    yield make
+    get_user_model().objects.filter(pk__in=made).delete()
+
+
+def _signed_in(user):
+    client = Client(SERVER_NAME='localhost')
+    client.force_login(user)
+    return client
+
+
+@pytest.fixture(autouse=True)
+def _uncounted(monkeypatch):
+    """The fixture projects were never counted into site_statistics or the
+    feature index, so a delete, restore or make-current must not touch either."""
+    from caper import views, views_admin
+    monkeypatch.setattr(views, 'project_removed', lambda project, visibility: None)
+    monkeypatch.setattr(views_admin, 'project_changed', lambda project, visibility: None)
+
+
+@pytest.fixture
+def chain(mongo_collection):
+    """A two-version project owned by *owner*: returns (old id, head id) as strings."""
+    from caper.utils import audit_log_handle, deleted_urls_handle
+    made = []
+
+    def make(owner, **head_fields):
+        old, head = ObjectId(), ObjectId()
+        name = f'ShutdownGuard_{uuid.uuid4().hex[:8]}'
+        base = {'project_name': name, 'private': 'private',
+                'project_members': [owner.username], 'runs': _RUNS, 'sample_count': 1,
+                'views': 0, 'downloads': 0, 'date': '2024-01-01',
+                'date_created': '2024-01-01', 'FINISHED?': True,
+                'version_chain_id': old, 'previous_version_id': None, 'next_version_id': None}
+        mongo_collection.insert_many([
+            {**base, '_id': old, 'linkid': str(old), 'delete': False, 'current': False,
+             'status': 'SUPERSEDED', 'version_ordinal': 1, 'is_latest': False,
+             'next_version_id': head, 'previous_versions': []},
+            {**base, '_id': head, 'linkid': str(head), 'delete': False, 'current': True,
+             'status': 'LIVE', 'version_ordinal': 2, 'is_latest': True,
+             'previous_version_id': old,
+             'previous_versions': [{'linkid': str(old), 'date': '2024-01-01'}],
+             **head_fields}])
+        made.extend([old, head])
+        return str(old), str(head)
+
+    yield make
+    mongo_collection.delete_many({'_id': {'$in': made}})
+    deleted_urls_handle.delete_many({'_id': {'$in': made}})
+    audit_log_handle.delete_many({'project_uuid': {'$in': [str(i) for i in made]}})
+
+
+def _doc(mongo_collection, project_id):
+    return mongo_collection.find_one({'_id': ObjectId(project_id)})
+
+
+def _sent_back(response, to):
+    assert response.status_code == 302
+    assert response['Location'] == to
+    assert [str(m) for m in response.wsgi_request._messages] == [SHUTDOWN_MESSAGE]
+
+
+@pytest.fixture
+def only_this_project(monkeypatch):
+    """update_sample_counts and change_database_dates walk every live project.
+    Other suites share this database, so point them at the fixture's head only."""
+    from caper import views
+
+    def narrow(project_id):
+        monkeypatch.setattr(views, 'NOT_DELETED_QUERY',
+                            {'delete': False, '_id': ObjectId(project_id)})
+    return narrow
+
+
+# --- delete the whole project ---------------------------------------------
+
+@pytest.mark.integration
+def test_deleting_a_project_is_refused(flag, users, chain, mongo_collection):
+    flag['on'] = True
+    owner = users()
+    _old, head = chain(owner)
+    url = f'/project/{head}/delete'
+
+    # Back to the page the button was on: the edit page or the profile.
+    _sent_back(_signed_in(owner).post(url, HTTP_REFERER=f'/project/{head}/edit'),
+               f'/project/{head}/edit')
+    _sent_back(_signed_in(owner).post(url), '/accounts/profile/')
+    # Somewhere else's page is not a place to send them back to.
+    _sent_back(_signed_in(owner).post(url, HTTP_REFERER='https://example.org/x'),
+               '/accounts/profile/')
+    assert _doc(mongo_collection, head)['delete'] is False
+
+
+@pytest.mark.integration
+def test_deleting_a_project_works_when_the_flag_is_off(flag, users, chain, mongo_collection):
+    owner = users()
+    _old, head = chain(owner)
+
+    response = _signed_in(owner).post(f'/project/{head}/delete')
+
+    assert response.status_code == 302
+    assert _doc(mongo_collection, head)['delete'] is True
+
+
+@pytest.mark.integration
+def test_a_get_does_not_delete_a_project(flag, users, chain, mongo_collection):
+    """Until #808 the view had no method check, so following a link deleted the project."""
+    owner = users()
+    _old, head = chain(owner)
+
+    response = _signed_in(owner).get(f'/project/{head}/delete')
+
+    assert _doc(mongo_collection, head)['delete'] is False
+    assert response.status_code == 302
+    assert response['Location'] == f'/project/{head}/edit'
+
+
+@pytest.mark.integration
+def test_the_profile_page_deletes_by_post(flag, users, chain, monkeypatch):
+    monkeypatch.setattr('caper.context_processor.get_shutdown_pending', lambda: True)
+    owner = users()
+    _old, head = chain(owner)
+
+    html = _signed_in(owner).get('/accounts/profile/').content.decode()
+
+    form_start = html.index(f'action="/project/{head}/delete"')
+    form = html[html.rindex('<form', 0, form_start):html.index('</form>', form_start)]
+    assert 'method="post"' in form
+    assert 'csrfmiddlewaretoken' in form
+    assert 'data-shutdown-blocked' in form
+    assert f'href="/project/{head}/delete"' not in html
+
+
+# --- delete one version ---------------------------------------------------
+
+@pytest.mark.integration
+def test_deleting_a_version_is_refused_in_json(flag, users, chain, mongo_collection):
+    flag['on'] = True
+    owner = users()
+    old, head = chain(owner)
+    before = [_doc(mongo_collection, old), _doc(mongo_collection, head)]
+
+    response = _signed_in(owner).post(f'/project/{head}/delete_version/{old}',
+                                      data='{}', content_type='application/json')
+
+    assert response.status_code == 503
+    assert response['Retry-After']
+    assert json.loads(response.content) == {'error': SHUTDOWN_MESSAGE}
+    assert [_doc(mongo_collection, old), _doc(mongo_collection, head)] == before
+
+
+@pytest.mark.integration
+def test_deleting_a_version_reaches_the_view_when_the_flag_is_off(flag, users, chain):
+    owner, outsider = users(), users()
+    old, head = chain(owner)
+
+    response = _signed_in(outsider).post(f'/project/{head}/delete_version/{old}',
+                                         data='{}', content_type='application/json')
+
+    assert flag['reads'] == 1
+    assert response.status_code == 403, 'The view did not answer'
+
+
+# --- the admins' delete page: permanent delete, bulk delete, un-delete ----
+
+@pytest.mark.integration
+@pytest.mark.parametrize('form', [
+    {'action': 'un-delete'},
+    {'action': 'delete', 'delete': 'on'},
+    {'action': 'delete-selected'},
+])
+def test_the_admin_delete_page_is_refused(flag, users, chain, mongo_collection, form):
+    flag['on'] = True
+    admin = users(is_staff=True)
+    _old, head = chain(users(), delete=True, status='SOFT_DELETED')
+    data = {'project_name': 'x', 'project_id': head, 'project_ids': [head], **form}
+
+    response = _signed_in(admin).post('/admin-delete-project/', data)
+
+    _sent_back(response, '/admin-delete-project/')
+    assert _doc(mongo_collection, head)['delete'] is True
+
+
+@pytest.mark.integration
+def test_the_admin_delete_page_restores_when_the_flag_is_off(flag, users, chain, mongo_collection):
+    admin = users(is_staff=True)
+    _old, head = chain(users(), delete=True, status='SOFT_DELETED')
+
+    response = _signed_in(admin).post('/admin-delete-project/', {
+        'project_name': 'x', 'project_id': head, 'action': 'un-delete'})
+
+    assert response.status_code == 200
+    assert _doc(mongo_collection, head)['delete'] is False
+
+
+# --- the data-QC repairs ----------------------------------------------------
+
+@pytest.fixture
+def fix_schema_calls(monkeypatch):
+    """Never let fix_schema run for real here: it repairs every document in the
+    shared database."""
+    calls = []
+
+    def run_fix_schema(**kwargs):
+        calls.append(kwargs['apply_changes'])
+        return 'report'
+    monkeypatch.setattr('caper.schema_validate.run_fix_schema', run_fix_schema)
+    return calls
+
+
+@pytest.mark.integration
+def test_applying_schema_repairs_is_refused(flag, users, fix_schema_calls):
+    flag['on'] = True
+
+    response = _signed_in(users(is_staff=True)).post('/data-qc/fix-schema', {'action': 'apply'})
+
+    _sent_back(response, '/data-qc/')
+    assert fix_schema_calls == []
+
+
+@pytest.mark.integration
+def test_schema_repairs_still_preview_and_apply_when_allowed(flag, users, fix_schema_calls):
+    client = _signed_in(users(is_staff=True))
+    flag['on'] = True
+    assert client.post('/data-qc/fix-schema', {'action': 'preview'}).status_code == 200
+    assert flag['reads'] == 0, 'A preview writes nothing, so the flag is not asked'
+
+    flag['on'] = False
+    assert client.post('/data-qc/fix-schema', {'action': 'apply'}).status_code == 200
+    assert fix_schema_calls == [False, True]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize('path, field, stale', [
+    ('/data-qc/update_sample_counts', 'sample_count', 99),
+    ('/data-qc/change-database-dates', 'date', 'March 1, 2024'),
+])
+def test_a_data_qc_repair_is_refused(flag, users, chain, mongo_collection, only_this_project,
+                                     path, field, stale):
+    flag['on'] = True
+    _old, head = chain(users(), **{field: stale})
+    only_this_project(head)
+
+    response = _signed_in(users(is_staff=True)).post(path)
+
+    _sent_back(response, '/data-qc/')
+    assert _doc(mongo_collection, head)[field] == stale
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize('path, field, stale, repaired', [
+    ('/data-qc/update_sample_counts', 'sample_count', 99, 1),
+    ('/data-qc/change-database-dates', 'date', 'March 1, 2024', '2024-03-01T00:00:00'),
+])
+def test_a_data_qc_repair_writes_only_on_post(flag, users, chain, mongo_collection,
+                                              only_this_project, path, field, stale, repaired):
+    """Both used to run from a plain link. A GET now changes nothing."""
+    _old, head = chain(users(), **{field: stale})
+    only_this_project(head)
+    client = _signed_in(users(is_staff=True))
+
+    response = client.get(path)
+    assert _doc(mongo_collection, head)[field] == stale
+    assert response.status_code == 302 and response['Location'] == '/data-qc/'
+
+    assert client.post(path).status_code == 302
+    assert _doc(mongo_collection, head)[field] == repaired
+
+
+@pytest.mark.integration
+def test_making_a_project_current_is_refused(flag, users, chain, mongo_collection):
+    flag['on'] = True
+    old, _head = chain(users())
+
+    response = _signed_in(users(is_staff=True)).post(f'/data-qc/make-project-current/{old}/')
+
+    _sent_back(response, '/data-qc/')
+    assert _doc(mongo_collection, old)['current'] is False
+
+
+@pytest.mark.integration
+def test_making_a_project_current_works_when_the_flag_is_off(flag, users, chain, mongo_collection):
+    old, _head = chain(users())
+
+    response = _signed_in(users(is_staff=True)).post(f'/data-qc/make-project-current/{old}/')
+
+    assert response.status_code == 302
+    assert _doc(mongo_collection, old)['current'] is True
+
+
+# --- deleting an account ----------------------------------------------------
+
+def _exists(user):
+    return get_user_model().objects.filter(pk=user.pk).exists()
+
+
+@pytest.mark.integration
+def test_closing_your_own_account_is_refused(flag, users):
+    flag['on'] = True
+    person = users()
+
+    response = _signed_in(person).post('/accounts/delete/',
+                                       {'confirm_username': person.username})
+
+    _sent_back(response, '/accounts/delete/')
+    assert _exists(person)
+
+
+@pytest.mark.integration
+def test_closing_your_own_account_works_when_the_flag_is_off(flag, users):
+    person = users()
+
+    _signed_in(person).post('/accounts/delete/', {'confirm_username': person.username})
+
+    assert not _exists(person)
+
+
+@pytest.mark.integration
+def test_the_admin_delete_user_page_is_refused_but_still_previews(flag, users):
+    flag['on'] = True
+    admin, victim = users(is_staff=True), users()
+    client = _signed_in(admin)
+
+    preview = client.post('/admin-delete-user/',
+                          {'user_name': victim.username, 'action': 'select_user'})
+    assert preview.status_code == 200
+    assert flag['reads'] == 0
+
+    response = client.post('/admin-delete-user/',
+                           {'user_name': victim.username, 'action': 'delete_user'})
+    _sent_back(response, '/admin-delete-user/')
+    assert _exists(victim)
+
+
+@pytest.mark.integration
+def test_the_admin_delete_user_page_deletes_when_the_flag_is_off(flag, users):
+    admin, victim = users(is_staff=True), users()
+
+    _signed_in(admin).post('/admin-delete-user/',
+                           {'user_name': victim.username, 'action': 'delete_user'})
+
+    assert not _exists(victim)
+
+
+def _django_admin_deletes(victim):
+    """Both ways Django's own /admin/ deletes a user: its delete page, and the
+    changelist's bulk action once confirmed."""
+    return [
+        (f'/admin/auth/user/{victim.pk}/delete/', {'post': 'yes'}),
+        ('/admin/auth/user/', {'action': 'delete_selected', '_selected_action': [victim.pk],
+                               'post': 'yes'}),
+    ]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize('which', [0, 1])
+def test_deleting_a_user_from_django_admin_is_refused(flag, users, which):
+    flag['on'] = True
+    admin, victim = users(is_staff=True, is_superuser=True), users()
+    path, data = _django_admin_deletes(victim)[which]
+
+    response = _signed_in(admin).post(path, data)
+
+    _sent_back(response, '/admin/auth/user/')
+    assert _exists(victim)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize('which', [0, 1])
+def test_deleting_a_user_from_django_admin_works_when_the_flag_is_off(flag, users, which):
+    admin, victim = users(is_staff=True, is_superuser=True), users()
+    path, data = _django_admin_deletes(victim)[which]
+
+    response = _signed_in(admin).post(path, data)
+
+    assert response.status_code == 302
+    assert not _exists(victim)
+
+
+@pytest.mark.integration
+def test_the_data_qc_page_runs_its_repairs_by_post(flag, users, monkeypatch):
+    monkeypatch.setattr('caper.schema_validate.run_validation', lambda **kwargs: 'report')
+
+    html = _signed_in(users(is_staff=True)).get('/data-qc/').content.decode()
+
+    for path in ('/data-qc/change-database-dates', '/data-qc/update_sample_counts'):
+        form_start = html.index(f'action="{path}"')
+        form = html[html.rindex('<form', 0, form_start):html.index('</form>', form_start)]
+        assert 'method="post"' in form and 'csrfmiddlewaretoken' in form
+        assert f'href="{path}"' not in html

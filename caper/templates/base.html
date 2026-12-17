@@ -168,7 +168,38 @@
                 }
             });
         });
+
+        // Controls that delete projects or accounts, or repair project data, carry
+        // data-shutdown-blocked; the server refuses them too (shutdown_guard.py).
+        // Listened for on the document, in the capture phase, so the alert comes
+        // before the control's own confirm() and covers table rows drawn later.
+        (function () {
+            function blockedTarget(e) {
+                return e.target.closest ? e.target.closest('[data-shutdown-blocked]') : null;
+            }
+            function refuse(e) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                alert('That feature is not available currently, server shutdown is pending. Please try again later.');
+            }
+            document.addEventListener('click', function (e) {
+                var el = blockedTarget(e);
+                // A click inside a blocked form only matters if it would submit it.
+                if (el && (el.tagName !== 'FORM' || e.target.closest('button, input[type="submit"]'))) {
+                    refuse(e);
+                }
+            }, true);
+            document.addEventListener('submit', function (e) {
+                if (blockedTarget(e)) { refuse(e); }
+            }, true);
+        })();
     </script>
+    <style>
+        [data-shutdown-blocked], form[data-shutdown-blocked] button, form[data-shutdown-blocked] input[type="submit"] {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+    </style>
     {% endif %}
 
     <!--

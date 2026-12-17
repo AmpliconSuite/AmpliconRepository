@@ -2169,7 +2169,7 @@ paged.
                                 </td>
                                 <td scope="row" class="version-delete-col" style="display: none;">
                                     {% if not version.version_deleted_from_history %}
-                                        <button class="btn btn-danger btn-sm" onclick="deleteProjectVersion('{{ version.linkid }}')" title="Delete this version">
+                                        <button class="btn btn-danger btn-sm" data-shutdown-blocked onclick="deleteProjectVersion('{{ version.linkid }}')" title="Delete this version">
                                             <i class="fas fa-times"></i>
                                         </button>
                                     {% endif %}
