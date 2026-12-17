@@ -1352,7 +1352,7 @@
                  }
                },
                error: function(xhr, status, error) {
-                 alert("Error: " + error);
+                 alert((xhr.responseJSON && xhr.responseJSON.error) || ("Error: " + error));
                }
              });
            }
