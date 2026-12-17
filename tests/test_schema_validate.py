@@ -307,3 +307,162 @@ def test_admin_schema_repair_template_requires_preview_before_apply():
 
     assert 'name="action" value="apply"' in template
     assert '{% if can_apply %}' in template
+
+
+# ---------------------------------------------------------------------------
+# The project schema against the shapes the site writes (fitted to prod,
+# 2026-12-17: every live document there validated except seven holding NaN)
+# ---------------------------------------------------------------------------
+
+def _project_validator():
+    return Draft7Validator(json.loads(SCHEMA_PATH.read_text()))
+
+
+def _feature(**changes):
+    """A feature as aggregator 8.x (AmpliconClassifier 2.0) writes it."""
+    feature = {
+        'AA_PDF_file': ObjectId(), 'AA_PNG_file': ObjectId(), 'AA_amplicon_number': 1,
+        'AA_directory': ObjectId(), 'All_genes': ['MYC'], 'CNV_BED_file': ObjectId(),
+        'Captured_interval_length': 1000.0, 'Classification': 'ecDNA',
+        'Complexity_score': 0.5, 'Feature_BED_file': ObjectId(),
+        'Feature_ID': 'S1_amplicon1_ecDNA_1', 'Feature_maximum_copy_number': 20.0,
+        'Feature_median_copy_number': 10.0, 'Filter_flag': '',
+        'Location': ['chr8:127000000-128000000'], 'Oncogenes': ['MYC'],
+        'Reference_version': 'GRCh38', 'Run_metadata_JSON': ObjectId(),
+        'Sample_metadata_JSON': ObjectId(), 'Sample_name': 'S1', 'Sample_type': 'cell line',
+        'Tissue_of_origin': None, 'cnvkit_directory': 'Not Provided',
+        'Graph_file': ObjectId(), 'Cycles_file': ObjectId(), 'Cancer_type': 'Breast',
+    }
+    feature.update(changes)
+    return {k: v for k, v in feature.items() if v is not _ABSENT}
+
+
+_ABSENT = object()
+
+
+def _project(**changes):
+    """A project with results, as stored once its page has been built."""
+    project = {
+        'FINISHED?': True, 'current': True, 'delete': False, 'status': 'LIVE',
+        'date': '2026-12-17T00:00:00', 'date_created': '2026-12-17T00:00:00',
+        'private': 'public', 'project_members': ['owner'], 'project_name': 'P',
+        'sample_count': 1, 'runs': {'sample_1': [_feature()]},
+        'Classification': ['ecDNA'], 'Oncogenes': ['MYC'], 'creator': 'owner',
+        'description': '', 'views': 0, 'alias_name': None, 'downloads': 0,
+        'previous_versions': [], 'publication_link': '', 'tarfile': ObjectId(),
+        'update_date': '2026-12-17T00:00:00', 'metadata_stored': 'Yes',
+        'aggregate_df': 'tmp/x.csv', 'reference_genome': 'GRCh38',
+        'sample_data': [{'Sample_name': 'S1', 'Oncogenes': ['MYC'], 'Classifications': ['ecDNA'],
+                         'Features': 1, 'Sample_type': 'cell line', 'Tissue_of_origin': None,
+                         'Cancer_type': None}],
+    }
+    project.update(changes)
+    return {k: v for k, v in project.items() if v is not _ABSENT}
+
+
+def _errors(document):
+    return sorted(error.message for error in _project_validator().iter_errors(document))
+
+
+def test_a_project_with_results_validates():
+    assert _errors(_project()) == []
+
+
+def test_both_generations_of_graph_and_cycles_keys_validate():
+    """Aggregator 8.x renamed AA_graph_file / AA_cycles_file (aggregator commit
+    cf16a2a, AC 2.0); 37 of 92 live projects on prod had only the new names."""
+    old = _feature(Graph_file=_ABSENT, Cycles_file=_ABSENT,
+                   AA_graph_file=ObjectId(), AA_cycles_file='Not Provided')
+    assert _errors(_project(runs={'sample_1': [old], 'sample_2': [_feature()]})) == []
+
+    neither = _feature(Graph_file=_ABSENT)
+    assert _errors(_project(runs={'sample_1': [neither]})) != []
+
+
+def test_a_project_nobody_has_opened_validates_without_its_page_fields():
+    """store_page_fields writes these four together on the first page view."""
+    unopened = _project(metadata_stored=_ABSENT, aggregate_df=_ABSENT,
+                        reference_genome=_ABSENT, sample_data=_ABSENT)
+    assert _errors(unopened) == []
+
+    half_built = _project(sample_data=_ABSENT)
+    assert _errors(half_built) == ["'sample_data' is a dependency of 'metadata_stored'"]
+
+
+def test_an_empty_project_validates():
+    empty = {
+        'FINISHED?': True, 'current': True, 'delete': False, 'status': 'LIVE',
+        'date': '2026-12-09T19:14:41', 'date_created': '2026-12-09T19:14:41',
+        'private': 'private', 'project_members': ['owner'], 'project_name': 'empty',
+        'sample_count': 0, 'runs': {}, 'EMPTY?': True, 'empty': True,
+        'Classification': [], 'Oncogenes': [], 'creator': 'owner', 'description': '',
+        'views': 0, 'metadata_stored': True,
+    }
+    assert _errors(empty) == []
+    assert _errors(dict(empty, **{'EMPTY?': False})) != []
+
+
+def test_an_upload_placeholder_validates():
+    placeholder = {
+        'FINISHED?': False, 'current': False, 'delete': False, 'status': 'DETACHED',
+        'date': '2026-11-25T00:31:02', 'date_created': '2026-11-25T00:31:02',
+        'private': 'hidden_public', 'project_members': ['owner'],
+        'project_name': 'P (Processing...)', 'sample_count': 0, 'runs': {},
+        'aggregation_in_progress': False, 'aggregation_failed': True,
+        'error_message': 'aggregation failed', 'owner': 'owner',
+    }
+    assert _errors(placeholder) == []
+
+
+@pytest.mark.parametrize('field', ['Cancer_type', 'Tissue_of_origin'])
+def test_a_stored_nan_is_reported(field):
+    in_feature = _project(runs={'sample_1': [_feature(**{field: float('nan')})]})
+    assert any('is not of type' in message for message in _errors(in_feature))
+
+    sample = dict(_project()['sample_data'][0], **{field: float('nan')})
+    assert _errors(_project(sample_data=[sample])) != []
+
+
+def test_legacy_integer_download_counts_validate():
+    assert _errors(_project(project_downloads=3, sample_downloads=0)) == []
+    assert _errors(_project(project_downloads={'2026-12-17': 3})) == []
+
+
+def test_repair_only_adds_fields_every_shape_requires():
+    """Apply fills the top-level 'required' list; it must never add a page field
+    to an unopened project or an old graph key to a new feature."""
+    schema = json.loads(SCHEMA_PATH.read_text())
+    unopened = _project(metadata_stored=_ABSENT, aggregate_df=_ABSENT,
+                        reference_genome=_ABSENT, sample_data=_ABSENT, status=_ABSENT)
+    changes = []
+    schema_validate._add_missing_fields_recursive(unopened, schema, changes, [])
+
+    assert [change['path'] for change in changes] == ['status']
+    assert 'AA_graph_file' not in unopened['runs']['sample_1'][0]
+
+
+def test_the_same_error_in_every_feature_is_reported_once(capsys):
+    runs = {f'sample_{i}': [_feature(Cancer_type=float('nan'))] for i in range(1, 51)}
+    collection = FakeCollection([dict(_project(runs=runs), _id=ObjectId())])
+
+    schema_validate.validate_collection(
+        json.loads(SCHEMA_PATH.read_text()), db_handle=FakeDatabase(collection),
+        collection_name='projects')
+
+    output = capsys.readouterr().out
+    assert output.count('  Error ') == 1
+    assert 'Occurrences: 50, at /runs/*/*/Cancer_type' in output
+    assert "nan is not of type ['string', 'null']" in output
+
+
+def test_an_either_key_error_names_the_keys(capsys):
+    collection = FakeCollection([dict(_project(runs={'sample_1': [_feature(Graph_file=_ABSENT)]}),
+                                      _id=ObjectId())])
+
+    schema_validate.validate_collection(
+        json.loads(SCHEMA_PATH.read_text()), db_handle=FakeDatabase(collection),
+        collection_name='projects')
+
+    output = capsys.readouterr().out
+    assert "needs one of 'Graph_file' or 'AA_graph_file'" in output
+    assert 'ObjectId(' not in output

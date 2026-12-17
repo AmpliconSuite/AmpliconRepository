@@ -149,6 +149,50 @@ def load_schema(schema_path):
         sys.exit(1)
 
 
+def _path_text(path_parts):
+    return "/".join(map(str, path_parts))
+
+
+def _path_pattern(path_parts):
+    """The path with sample keys and list positions starred, so the same error in
+    every feature of a project reads as one: runs/*/*/Cancer_type."""
+    parts = []
+    for part in path_parts:
+        if isinstance(part, int) or (isinstance(part, str) and re.fullmatch(r"sample_\d+", part)):
+            parts.append("*")
+        else:
+            parts.append(str(part))
+    return "/".join(parts)
+
+
+def _error_reason(error):
+    """error.message, except where jsonschema prints the whole failing value: an
+    anyOf of required keys says which keys it wanted instead."""
+    if error.validator == "anyOf":
+        wanted = [alternative.get("required") for alternative in error.validator_value
+                  if isinstance(alternative, dict)]
+        if wanted and all(wanted):
+            keys = " or ".join(repr(k) for group in wanted for k in group)
+            return f"needs one of {keys}"
+    if error.validator == "type":
+        value = repr(error.instance)
+        if len(value) > 60:
+            value = value[:57] + "..."
+        return f"{value} is not of type {error.validator_value!r}"
+    return error.message
+
+
+def _group_errors(errors):
+    """[(reason, path pattern, [errors])], one entry per distinct reason and
+    pattern, in the order the first of each was found."""
+    groups = {}
+    for error in errors:
+        reason = _error_reason(error)
+        key = (reason, _path_pattern(error.absolute_path))
+        groups.setdefault(key, []).append(error)
+    return [(reason, pattern, group) for (reason, pattern), group in groups.items()]
+
+
 def validate_collection(
         schema: Dict[str, Any],
         collection_name: str = "projects",
@@ -225,14 +269,14 @@ def validate_collection(
 
                 invalid_count += 1
                 print(f"- '{identifier}' ({creator}): NOT VALID")
-                for error_number, error in enumerate(validation_errors, start=1):
+                for error_number, (reason, pattern, errors) in enumerate(
+                        _group_errors(validation_errors), start=1):
+                    error = errors[0]
                     print(f"  Error {error_number}:")
-                    print(f"    Reason: {error.message}")
-                    if error.absolute_path:
-                        path = "/".join(map(str, error.absolute_path))
-                        print(f"    Path: /{path}")
-                    else:
-                        print("    Path: /")
+                    print(f"    Reason: {reason}")
+                    print(f"    Path: /{_path_text(error.absolute_path)}")
+                    if len(errors) > 1:
+                        print(f"    Occurrences: {len(errors)}, at /{pattern}")
                     if error.validator:
                         print(f"    Schema Keyword: '{error.validator}'")
             except Exception as e:  # Catch unexpected errors during validation for *this* doc
@@ -555,7 +599,7 @@ def _validation_error_summary(error):
     path = "/" + "/".join(map(str, error.absolute_path))
     return {
         "path": path,
-        "reason": error.message,
+        "reason": _error_reason(error),
         "validator": error.validator,
     }
 
@@ -660,8 +704,9 @@ def run_fix_schema(
                 "changes": current_doc_changes_log,
                 "issues": current_doc_issues_log,
                 "remaining_errors": [
-                    _validation_error_summary(error)
-                    for error in remaining_errors
+                    dict(_validation_error_summary(group[0]), occurrences=len(group),
+                         pattern="/" + pattern)
+                    for _reason, pattern, group in _group_errors(remaining_errors)
                 ],
             }
 
@@ -703,6 +748,9 @@ def run_fix_schema(
                         f"\n    - Path: {error['path']}, "
                         f"Reason: {error['reason']}"
                     )
+                    if error["occurrences"] > 1:
+                        fix_schema_report += (
+                            f" ({error['occurrences']} occurrences, at {error['pattern']})")
 
     fix_schema_report += (
         f"\nSummary:"
