@@ -316,9 +316,21 @@ def change_to_standard_date(date):
     return date
 
 
+def _data_qc_repair_refused_on_get(request):
+    """The data-QC repairs write every live project, so they run only from the
+    page's POST forms. Until #808 they ran on any GET, a followed link included."""
+    if request.method == 'POST':
+        return None
+    messages.info(request, 'Nothing was changed. Run this repair from its button on this page.')
+    return redirect('data_qc')
+
+
 def change_database_dates(request):
     if not request.user.is_staff:
         return redirect('/accounts/logout')
+    refused = _data_qc_repair_refused_on_get(request)
+    if refused:
+        return refused
 
     logging.debug('Starting to update timestamps...')
     projects = list(collection_handle.find(NOT_DELETED_QUERY))
@@ -354,6 +366,9 @@ def change_database_dates(request):
 def update_sample_counts(request):
     if not request.user.is_staff:
         return redirect('/accounts/logout')
+    refused = _data_qc_repair_refused_on_get(request)
+    if refused:
+        return refused
 
     logging.debug('Starting to update sample count for each project...')
     projects = get_projects_close_cursor(NOT_DELETED_QUERY)
@@ -3443,7 +3458,12 @@ def delete_whole_project(request, project_name):
     deletion by the button also closes the older versions -- the resolver stops
     serving them once their project's head is deleted -- and records each
     version's URL, under the name it had, in deleted_project_urls.
+
+    Only a POST deletes. Until #808 a GET did too, so a followed link was enough;
+    a GET now goes to the edit page, whose delete section asks first.
     """
+    if request.method != 'POST':
+        return redirect('edit_project_page', project_name=project_name)
     project = get_one_project(project_name)
     # Asked only here, not in project_delete(), which is also a step of every edit.
     # Read from the primary: a tag written a moment ago must not be missed.

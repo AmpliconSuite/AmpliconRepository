@@ -25,7 +25,7 @@
                     Review the proposed changes above. Applying repairs will normalize legacy
                     visibility booleans and add missing required fields.
                 </p>
-                <form method="POST" action="{% url 'fix_schema' %}">
+                <form method="POST" action="{% url 'fix_schema' %}" data-shutdown-blocked>
                     {% csrf_token %}
                     <button type="submit" name="action" value="apply" class="btn btn-danger">
                         Apply Schema Repairs
