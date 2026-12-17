@@ -858,6 +858,18 @@ _SAMPLE_DATA_COLUMNS = ['Sample_name', 'Oncogenes', 'Classification', 'Feature_I
 _INVALID_CLASSIFICATIONS = {None, 'NA', 'None', 'Not Provided', ''}
 
 
+def is_nan(value):
+    """True for a float NaN, the value a blank spreadsheet cell becomes in pandas."""
+    return isinstance(value, float) and value != value
+
+
+def nan_to_none(constant):
+    """``json.load(..., parse_constant=nan_to_none)``: Python's json reads the
+    non-standard NaN and Infinity literals as floats, and the site would store
+    them; a run.json written from a table with blank cells carries them."""
+    return None
+
+
 def sample_data_from_feature_list(features_list, present_keys=None):
     """
     extracts sample data from a list of features
@@ -875,12 +887,15 @@ def sample_data_from_feature_list(features_list, present_keys=None):
     2026-09-06) the output is identical and the cost falls from 23.2 to 5.9 us per
     feature row, a factor of 3.9.
 
-    Two details are load-bearing for that "identical", and both are easy to lose:
+    A missing value is ``None``.  It used to be ``float('nan')``, which is what
+    ``pd.DataFrame`` filled in for an absent key, kept on purpose so the output
+    stayed identical to the pandas version.  But NaN is not JSON, pages printed it
+    as "nan", and the schema rejects it: on prod, 2026-12-17, seven live projects
+    held it in ``sample_data``.  A NaN a feature row itself carries (metadata
+    sheets stored blank cells that way before 2026-12-08) is read as missing too.
 
-    - A row missing an optional key yields ``float('nan')``, not ``None``.  That is
-      what ``pd.DataFrame`` filled in for an absent key, so it is what the stored
-      ``project['sample_data']`` documents already contain (views.py writes this
-      function's output to the database).
+    One detail is load-bearing, and easy to lose:
+
     - ``present_keys`` is the set of keys to treat as available columns.  pandas
       took the column list from the whole DataFrame, so which optional fields
       appear in the result depended on *every* row passed in.  A caller that passes
@@ -902,7 +917,7 @@ def sample_data_from_feature_list(features_list, present_keys=None):
     for row in features_list:
         grouped[row.get('Sample_name')].append(row)
 
-    missing = float('nan')  # what pd.DataFrame put in the gaps; see the docstring
+    missing = None  # see the docstring
     sample_data = []
     for sample_name in sorted(grouped):   # pandas groupby sorts its keys
         rows = grouped[sample_name]
@@ -926,7 +941,8 @@ def sample_data_from_feature_list(features_list, present_keys=None):
         for key in ('Sample_type', 'Cancer_type', 'Tissue_of_origin'):
             if key in cols:
                 # pandas read .values[0]: the first row of the group in input order.
-                sample_dict[key] = rows[0].get(key, missing)
+                value = rows[0].get(key, missing)
+                sample_dict[key] = missing if is_nan(value) else value
         sample_data.append(sample_dict)
     return sample_data
 

@@ -111,7 +111,7 @@ from .utils import (
     get_one_deleted_project,
     prepare_project_linkid, check_if_db_field_exists,
     get_date, get_date_short, previous_versions, form_to_dict,
-    replace_space_to_underscore, sample_data_from_feature_list,
+    replace_space_to_underscore, sample_data_from_feature_list, nan_to_none,
     get_all_alias, get_projects_close_cursor, create_user_list,
     preprocess_sample_data, validate_project, replace_underscore_keys,
     get_latest_project_version, flatten, classify_ac_version, project_members_of,
@@ -243,7 +243,8 @@ def check_project_exists(project_id):
 
 
 def samples_to_dict(form_file):
-    runs = json.load(form_file)['runs']
+    # NaN in run.json would be stored as a float NaN; see utils.nan_to_none.
+    runs = json.load(form_file, parse_constant=nan_to_none)['runs']
     # Ensure all sample names (keys) are strings, not integers
     return {str(sample_name): features for sample_name, features in runs.items()}
 
@@ -1741,7 +1742,8 @@ def project_summary_download(request, project_name):
     
     try:
         with open(run_json_path, 'r') as run_json_file:
-            run_json_data = json.load(run_json_file)
+            # A stored archive's run.json can hold NaN, which is not JSON.
+            run_json_data = json.load(run_json_file, parse_constant=nan_to_none)
         
         # Ensure sample names are strings when extracting runs data
         if 'runs' in run_json_data:

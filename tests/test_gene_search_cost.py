@@ -22,7 +22,6 @@ was the same read amplification in the download path: a full project document
 per *selected sample*.
 """
 
-import math
 
 import pytest
 
@@ -88,16 +87,17 @@ class TestSampleDataRollup:
         rows = [_row('S1', Cancer_type='Breast'), _row('S1', Cancer_type='Lung')]
         assert sample_data_from_feature_list(rows)[0]['Cancer_type'] == 'Breast'
 
-    def test_missing_optional_field_is_nan_not_none(self):
-        """pd.DataFrame filled absent keys with NaN, so stored documents hold NaN.
-
-        Returning None instead would change ``project['sample_data']`` for every
-        project re-saved after the change.
-        """
+    def test_missing_optional_field_is_none(self):
+        """pd.DataFrame filled absent keys with NaN, and this kept NaN to match it
+        until 2026-12-17. NaN is not JSON; the schema now rejects it."""
         rows = [_row('S1', Cancer_type='Breast'), _row('S2')]
         out = {d['Sample_name']: d for d in sample_data_from_feature_list(rows)}
-        value = out['S2']['Cancer_type']
-        assert isinstance(value, float) and math.isnan(value)
+        assert out['S2']['Cancer_type'] is None
+
+    def test_a_nan_in_a_feature_row_is_read_as_missing(self):
+        """Metadata sheets stored blank cells as NaN in feature rows before 2026-12-08."""
+        out = sample_data_from_feature_list([_row('S1', Cancer_type=float('nan'))])[0]
+        assert out['Cancer_type'] is None
 
     def test_column_absent_from_every_row_is_absent_from_the_result(self):
         out = sample_data_from_feature_list([_row('S1')])[0]
@@ -126,7 +126,7 @@ class TestSampleDataRollup:
 
         guarded = sample_data_from_feature_list(subset, present_keys=every_key)[0]
         assert 'Cancer_type' in guarded
-        assert math.isnan(guarded['Cancer_type'])
+        assert guarded['Cancer_type'] is None
 
     def test_empty_input(self):
         assert sample_data_from_feature_list([]) == []
