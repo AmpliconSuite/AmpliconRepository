@@ -238,8 +238,12 @@ def iter_backlinks(document):
     sample_rows = rows(document)
 
     def backlinks():
-        for run_key, features in sample_rows.items():
-            yield from walk(features, RUNS, run_key)
+        if not isinstance(sample_rows, dict):
+            # As version_file_ids does: find what can be found.
+            yield from walk(sample_rows, RUNS, None)
+        else:
+            for run_key, features in sample_rows.items():
+                yield from walk(features, RUNS, run_key)
         for key, value in document.items():
             if key == RUNS:
                 continue

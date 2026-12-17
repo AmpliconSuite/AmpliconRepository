@@ -334,3 +334,68 @@ def test_insert_version_refuses_a_document_without_rows():
     with pytest.raises(MissingSampleRows):
         project_samples.insert_version(collection, {'_id': ObjectId(), 'project_name': 'p'})
     assert collection.calls == []
+
+
+def test_rows_that_are_not_a_mapping_still_give_up_their_files():
+    """On no database (2026-12-17); if met, a file walker finds what it can,
+    as the generic walk did, rather than failing or seeing nothing."""
+    bed = ObjectId()
+    doc = {'_id': ObjectId(), 'runs': [{'Feature BED file': bed}]}
+    assert list(version_file_ids(doc)) == [bed]
+    assert [file_id for file_id, _s, _k in iter_backlinks(doc)] == [bed]
+
+
+# ---------------------------------------------------------------------------
+# Readers converted in PR 4
+# ---------------------------------------------------------------------------
+
+def test_the_digest_still_hashes_the_rows_under_runs():
+    """Every stored digest was taken with the rows under the key 'runs'.
+    Recomputed here the way it was computed before the accessor: a project
+    whose digest moved would read as stale to --check."""
+    import hashlib
+    import json
+    from caper import feature_index
+    from caper.visibility import normalize_visibility_field
+
+    doc, _ids = _whole_document()
+    doc.update(private='public', project_members=['b', 'a'])
+    old_source = {
+        'schema_version': feature_index.SCHEMA_VERSION,
+        'gene_map': feature_index.gene_map_version(),
+        'project_name': doc.get('project_name'),
+        'visibility': normalize_visibility_field(doc.get('private')),
+        'project_members': sorted(str(m) for m in (doc.get('project_members') or [])),
+        'runs': doc.get('runs') or {},
+        'sample_data': doc.get('sample_data') or [],
+        'harmonization': feature_index.harmonization_inputs(doc),
+    }
+    expected = hashlib.sha1(json.dumps(old_source, sort_keys=True, default=str)
+                            .encode('utf-8')).hexdigest()
+    assert feature_index.project_digest(doc) == expected
+
+
+def test_the_index_projection_carries_what_rows_needs():
+    from caper.feature_index import INDEX_SOURCE_PROJECTION
+    for field in project_samples.ROW_FIELDS:
+        assert INDEX_SOURCE_PROJECTION.get(field) == 1
+
+
+def test_the_empty_coamp_summary_is_the_summary_of_no_rows():
+    from caper.feature_index import coamp_summary_for_project, coamp_summary_of_rows
+    assert coamp_summary_of_rows({}) == {
+        'reference_genome': 'Unknown', 'sample_count': 0, 'ecdna_sample_count': 0}
+    assert coamp_summary_for_project(_tombstone()) == coamp_summary_of_rows({})
+    with pytest.raises(MissingSampleRows):
+        coamp_summary_for_project({'_id': ObjectId()})
+
+
+def test_the_admin_audit_reports_rows_it_was_not_given_as_missing():
+    """Its callers may project the rows away; a confident 0 would be wrong."""
+    from caper.views_admin import _run_audit_checks
+    entry = {'sample_count': 3}
+    without = _run_audit_checks({'_id': ObjectId()}, entry)
+    with_rows = _run_audit_checks({'_id': ObjectId(), 'runs': {'a': [], 'b': [], 'c': []}}, entry)
+    count = lambda result: next(c for c in result['checks'] if c['field'] == 'Sample Count')
+    assert count(without)['missing']
+    assert count(with_rows)['match']

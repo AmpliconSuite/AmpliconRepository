@@ -43,6 +43,18 @@ The rows alone are not enough: a tombstone has none, and without its markers
 in the projection it cannot be told from a document whose rows were left out,
 so ``rows()`` raises for it.  Include these, never ``RUNS`` by itself."""
 
+WITH_ROWS = {field: 1 for field in ROW_FIELDS}
+"""An inclusion projection that loads the rows; add the caller's own fields."""
+
+WITHOUT_ROWS = {RUNS: 0}
+"""An exclusion projection that leaves the rows out.  A document loaded with it
+must never reach ``rows()``: it raises, which is the point."""
+
+RUN_FILE_KEY = 'runs'
+"""The key the aggregator's run file (``*_result_data.json``) and the site's
+own JSON export keep rows under.  A file format, not storage: it does not move
+when the rows do, so it is named apart from ``RUNS``."""
+
 COLLECTION = 'project_samples'
 """The collection the rows move to.  Nothing writes it yet; it is named here
 so that code dropping the project data wholesale drops it too."""
@@ -93,6 +105,11 @@ def run_keys(doc):
 def sample_count(doc):
     """How many samples *doc* holds, including samples with no feature rows."""
     return len(rows(doc))
+
+
+def feature_count(doc):
+    """How many feature rows *doc*'s samples hold, all samples together."""
+    return sum(len(features or ()) for features in rows(doc).values())
 
 
 def is_empty(doc):
@@ -167,6 +184,12 @@ def _row_file_ids(sample_rows):
     # generic walker walks a document, a sample stored under a key that is
     # also a slot name ('tarfile') is read as a slot holding a list, and its
     # files are not found; iter_backlinks never made that mistake.
+    if not isinstance(sample_rows, dict):
+        # Rows that are not a mapping are on no database (2026-12-17), but a
+        # file walker that meets them finds what it can rather than failing:
+        # the ids it finds are the ones a deleter must not mistake for unused.
+        yield from iter_gridfs_file_ids(sample_rows)
+        return
     for features in sample_rows.values():
         yield from iter_gridfs_file_ids(features)
 

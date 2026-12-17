@@ -58,16 +58,6 @@ WALKER = 'iter_gridfs_file_ids'
 # Remaining uses, by file.  Each line names what is left there and which part
 # of the step-1 plan (docs/project-samples-design.md, section 10) converts it.
 ALLOWED = {
-    # PR 4: whole-set readers.
-    'caper/caper/extra_metadata.py': 7,
-    'caper/caper/feature_index.py': 6,        # includes project_digest
-    'caper/caper/harmonize/indexing.py': 1,
-    'caper/caper/project_record_size.py': 6,
-    'caper/caper/project_replace.py': 1,
-    'caper/caper/publication_versions.py': 1,  # a projection excluding the rows
-    'caper/caper/views_admin.py': 3,
-    'caper/caper/views_apis.py': 5,
-    'caper/caper/views.py': 19,
     # PR 5: server-side queries.
     'caper/caper/cnv_coverage.py': 1,         # $objectToArray over $runs
     'caper/caper/search.py': 3,

@@ -243,7 +243,7 @@ def check_project_exists(project_id):
 
 def samples_to_dict(form_file):
     # NaN in run.json would be stored as a float NaN; see utils.nan_to_none.
-    runs = json.load(form_file, parse_constant=nan_to_none)['runs']
+    runs = json.load(form_file, parse_constant=nan_to_none)[project_samples.RUN_FILE_KEY]
     # Ensure all sample names (keys) are strings, not integers
     return {str(sample_name): features for sample_name, features in runs.items()}
 
@@ -389,7 +389,7 @@ def update_sample_counts(request):
 def index(request):
     # Exclude large fields that aren't needed for the index page
     projection = {
-        'runs': 0,
+        **project_samples.WITHOUT_ROWS,
         'Oncogenes': 0,
         'Classification': 0,
         'sample_data': 0,
@@ -531,7 +531,7 @@ def profile(request, message_to_user=None):
         prepare_project_linkid(proj)
         test = get_extra_metadata_from_project(proj)
         proj['sample_metadata_available'] = has_sample_metadata(proj)
-        proj['sample_count'] = len(proj.get('runs', {}))
+        proj['sample_count'] = project_samples.sample_count(proj)
         # Format visibility for display
         proj['visibility_display'] = format_visibility_for_display(proj.get('private', True))
         # How many versions this project's chain holds, the one on screen
@@ -1056,7 +1056,7 @@ def store_page_fields(project, fs=None):
     """
     initialize_ecDNA_context(project, fs)
 
-    samples = project['runs'].copy()
+    samples = project_samples.rows(project).copy()
     features_list = replace_space_to_underscore(samples)
     reference_genome = reference_genome_from_project(samples)
     sample_data = sample_data_from_feature_list(features_list)
@@ -1226,7 +1226,7 @@ def project_page(request, project_name, message=''):
         )
     else:
         logging.info('Already have the necessary lists in DB')
-        samples = project['runs']
+        samples = project_samples.rows(project)
         reference_genome = project['reference_genome']
         sample_data = project['sample_data']
         aggregate_df_fp = project['aggregate_df']
@@ -1745,9 +1745,10 @@ def project_summary_download(request, project_name):
             run_json_data = json.load(run_json_file, parse_constant=nan_to_none)
         
         # Ensure sample names are strings when extracting runs data
-        if 'runs' in run_json_data:
-            runs_data = {str(sample_name): features for sample_name, features in run_json_data['runs'].items()}
-            run_json_data['runs'] = runs_data
+        run_key = project_samples.RUN_FILE_KEY
+        if run_key in run_json_data:
+            runs_data = {str(sample_name): features for sample_name, features in run_json_data[run_key].items()}
+            run_json_data[run_key] = runs_data
         
         # Get the project name for the filename
         real_project_name = project.get('project_name', project_name)
@@ -1755,7 +1756,7 @@ def project_summary_download(request, project_name):
         
         if output_format == 'csv':
             # Convert run.json to CSV format
-            csv_content = convert_runs_to_csv(run_json_data.get('runs', {}))
+            csv_content = convert_runs_to_csv(run_json_data.get(run_key, {}))
             
             response = HttpResponse(
                 csv_content,
@@ -1836,7 +1837,7 @@ def project_metadata_download(request, project_name):
         messages.error(request, "You do not have permission to access this project.")
         return redirect(request.META.get('HTTP_REFERER', '/'))
 
-    runs = project.get('runs', {})
+    runs = project_samples.rows(project)
 
     # Fields to promote to the front of the TSV (in order)
     FIXED_COLS = [
@@ -4496,7 +4497,9 @@ def _process_edit_and_notify(file_fps, placeholder_project_id, project_data_path
             # Check if aggregation was successful by looking at the project status
             result_project = collection_handle.find_one({'_id': ObjectId(placeholder_project_id)})
             aggregation_failed = (not result_project) or result_project.get('aggregation_failed', False)
-            new_sample_count = 0 if aggregation_failed else result_project.get('sample_count', len(result_project.get('runs', {})))
+            new_sample_count = (0 if aggregation_failed
+                                else result_project['sample_count'] if 'sample_count' in result_project
+                                else project_samples.sample_count(result_project))
 
             if not aggregation_failed:
                 # Aggregation succeeded - notify subscribers
@@ -4920,7 +4923,7 @@ def edit_old_version(request, project, head):
         asp_version=updated.get('ASP_version', 'NA'),
         s3_uri=_get_project_s3_uri(linkid),
         event_type=AUDIT_EVENT_EDIT_NO_VERSION,
-        sample_count=len(project.get('runs') or {}),
+        sample_count=project_samples.sample_count(project),
     )
     logging.info(f"Edited old version {linkid} of project {head['_id']}: {sorted(changes)}")
     messages.success(request, "Saved. Only this version was changed.")
@@ -5017,7 +5020,7 @@ def edit_project_page(request, project_name):
         # Also before anything is written. A sheet with no new archive applies to
         # these samples, so its size can be known exactly and refused right away.
         if (metadata_file and not request.FILES.getlist('document')
-                and not samples_to_remove and project.get('runs')):
+                and not samples_to_remove and project_samples.rows(project)):
             try:
                 record_size = size_after_metadata_edit(project, metadata_file)
             except Exception:
@@ -5183,7 +5186,7 @@ def _render_edit_project_page(request, project, form, status=200, alert_message=
     """The edit page for *project*, around *form* -- unbound on GET, or the
     bound one a POST failed to validate, so its errors and entries show."""
     sample_names = set()
-    for features in project.get('runs', {}).values():
+    for features in project_samples.rows(project).values():
         if features and isinstance(features, list):
             for feature in features:
                 if isinstance(feature, dict) and 'Sample_name' in feature:
@@ -5890,12 +5893,11 @@ def _finalize_empty_version(form_data, user, temp_proj_id, previous_versions,
     project['_id'] = project_id
     project['linkid'] = str(project_id)
 
-    collection_handle.update_one(
-        {'_id': project_id},
-        {"$set": {key: value for key, value in project.items() if key != '_id'},
-         "$unset": {'aggregation_in_progress': '',
-                    'original_project_name': '',
-                    'owner': ''}})
+    # Rows included: build_project_document set them, to {}.
+    project_samples.update_version(
+        collection_handle, {'_id': project_id},
+        {key: value for key, value in project.items() if key != '_id'},
+        unset_fields=('aggregation_in_progress', 'original_project_name', 'owner'))
 
     # Same ordering as the aggregated path: the document is complete before it
     # is put in the chain, so nothing can observe a head that is still a
@@ -6708,7 +6710,8 @@ def _create_project(form, request, extra_metadata_file_fp = None, old_extra_meta
                 try:
                     _proj = collection_handle.find_one({'_id': ObjectId(str(_pid))})
                     _sample_count = (
-                        _proj.get('sample_count', len(_proj.get('runs', {})))
+                        (_proj['sample_count'] if 'sample_count' in _proj
+                         else project_samples.sample_count(_proj))
                         if _proj else 0
                     )
                 except Exception:
@@ -6743,7 +6746,8 @@ def _create_project(form, request, extra_metadata_file_fp = None, old_extra_meta
         try:
             _proj = collection_handle.find_one({'_id': ObjectId(str(project_id))})
             _sample_count = (
-                _proj.get('sample_count', len(_proj.get('runs', {})))
+                (_proj['sample_count'] if 'sample_count' in _proj
+                         else project_samples.sample_count(_proj))
                 if _proj else 0
             )
         except Exception:
@@ -7273,17 +7277,17 @@ def _coamp_summaries_for(projects):
     and only for those projects, so a fully indexed deployment never reads a
     payload here, and a partially indexed one reads exactly the shortfall.
     """
-    from .feature_index import coamp_summaries, coamp_summary_for_project
+    from .feature_index import coamp_summaries, coamp_summary_for_project, coamp_summary_of_rows
     ids = [proj['_id'] for proj in projects]
     summaries = coamp_summaries(ids)
     missing = [pid for pid in ids if pid not in summaries]
     if missing:
         logging.info("[PERF] co-amplification summary read from runs for %d of %d projects",
                      len(missing), len(ids))
-        for doc in collection_handle.find({'_id': {'$in': missing}}, {'runs': 1}):
+        for doc in collection_handle.find({'_id': {'$in': missing}}, project_samples.WITH_ROWS):
             summaries[doc['_id']] = coamp_summary_for_project(doc)
         for pid in missing:
-            summaries.setdefault(pid, coamp_summary_for_project({}))
+            summaries.setdefault(pid, coamp_summary_of_rows({}))
     return summaries
 
 
@@ -7322,7 +7326,7 @@ def _coamp_projects_by_name(project_list):
     # Not through validate_project: it respells the whole runs in memory, which
     # needs the payload and which a summary built from the manifest does not.
     # The concat path still runs it on a cache miss.
-    from .feature_index import coamp_summary_for_project
+    from .feature_index import coamp_summary_of_rows
     resolved = {}
     for selected in project_list:
         try:
@@ -7332,7 +7336,7 @@ def _coamp_projects_by_name(project_list):
             project = None
         resolved[selected] = project
     summaries = _coamp_summaries_for([p for p in resolved.values() if p is not None])
-    empty = coamp_summary_for_project({})
+    empty = coamp_summary_of_rows({})
     return {selected: (project, summaries.get(project['_id'], empty) if project is not None else empty)
             for selected, project in resolved.items()}
 
@@ -7363,7 +7367,7 @@ def concat_projects(project_list):
         project = validate_project(get_one_project(project_name), project_name)
 
         # Get reference genome for this project - do this once per project
-        ref_genome = reference_genome_from_project(project['runs'])
+        ref_genome = reference_genome_from_project(project_samples.rows(project))
 
         # Get the project ID once
         project_id = project['_id']
@@ -7372,7 +7376,7 @@ def concat_projects(project_list):
         sample_frames = []
         samples_per_project[project_name] = [0, 0]
 
-        for sample_data in project['runs'].values():
+        for sample_data in project_samples.rows(project).values():
             # Convert to DataFrame once for each sample
             sample_df = pd.DataFrame(sample_data)
 

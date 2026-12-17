@@ -507,6 +507,24 @@ edit pages, statistics, feature index and digest, harmonization, coamp, admin
 pages, API sample endpoints. Mechanical once PR 1 exists, but large; it can be
 split by module (views, admin/API, index/statistics).
 
+Done on the branch (2026-12-17). Every reader in `extra_metadata`,
+`feature_index`, `harmonize/indexing`, `project_record_size`, `project_replace`,
+`publication_versions`, `views_admin`, `views_apis` and `views` reads through
+`rows()`, `sample_count()` or the new `feature_count()`. Each site's document
+was traced to its load: all are whole documents (`get_one_project`, an
+unprojected `find`) or loaded with `WITH_ROWS`, the rows plus the tombstone
+markers; `INDEX_SOURCE_PROJECTION` now includes the markers. Exclusion
+projections use `WITHOUT_ROWS`. The run file's own `runs` key is
+`RUN_FILE_KEY`. Three places that relied on missing reading as empty were
+made explicit instead: the admin audit reports rows it was not given as
+missing (as it meant to); the co-amplification fallback's "no project"
+summary is `coamp_summary_of_rows({})`; and the two API sample endpoints
+return not-found when the project disappears between the access check and
+the read, where they returned an empty list. `project_digest` still hashes the
+rows under the key `runs`, so no stored digest moves; a test recomputes one
+the old way. Also from the PR 3 review: `_finalize_empty_version` wrote rows
+with a plain `update_one` and now uses `update_version`.
+
 **PR 5: server-side queries.** C3–C7, C18, C26: the `$objectToArray`
 aggregations and the search slow path. These cannot be wrapped; they need the
 accessor's query methods (one sample, many samples by name, the name index,

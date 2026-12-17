@@ -25,6 +25,7 @@ import hashlib
 import json
 from collections import Counter, namedtuple
 
+from .. import project_samples
 from ..sample_metadata_rows import METADATA_KEY, sample_metadata_of
 from ..visibility import normalize_visibility_field
 from .evidence import FIELDS as EVIDENCE_FIELDS, ROW_FIELD_COLUMNS, extract, sample_columns
@@ -80,7 +81,7 @@ def samples_of_project(project):
     """``{sample name: {'metadata': {...}, <row field>: value}}``, as ``sample_columns`` reads it."""
     from ..feature_index import sample_name_of
 
-    runs = project.get('runs') or {}
+    runs = project_samples.rows(project)
     if not isinstance(runs, dict):
         return {}
     cached = {row.get('Sample_name'): row for row in project.get('sample_data') or []

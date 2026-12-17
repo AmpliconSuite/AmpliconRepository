@@ -51,6 +51,7 @@ from .utils import (
 from .project_version_cleanup import (
     delete_gridfs_payload_for_project, delete_payload_within_deadline,
 )
+from . import project_samples
 from .project_samples import version_file_ids
 from .version_file_sharing import still_needed_here
 from . import publication_versions
@@ -319,8 +320,11 @@ def _run_audit_checks(project, latest_entry):
     # answer. Falling through to len({}) would report a confident 0 for a
     # project whose samples simply were not fetched.
     live_sample_count = project.get('sample_count')
-    if live_sample_count is None and 'runs' in project:
-        live_sample_count = len(project['runs'] or {})
+    if live_sample_count is None:
+        try:
+            live_sample_count = project_samples.sample_count(project)
+        except project_samples.MissingSampleRows:
+            pass
 
     checks = [
         _make_check('AA Version',          latest_entry.get('AA_version'),          project.get('AA_version'),  versioned=True),
@@ -1738,7 +1742,7 @@ def data_qc(request):
         prepare_project_linkid(proj)
         proj['visibility_display'] = format_visibility_for_display(proj.get('private', True))
         public_proj_count = public_proj_count + 1
-        public_sample_count = public_sample_count + len(proj['runs'])
+        public_sample_count = public_sample_count + project_samples.sample_count(proj)
 
     datetime_status = check_datetime(public_projects) + check_datetime(private_projects)
     sample_count_status = check_sample_count_status(private_projects) + check_sample_count_status(public_projects)

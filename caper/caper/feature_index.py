@@ -90,6 +90,7 @@ from django.core.cache import cache
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+from . import project_samples
 from .classifications import is_no_amplicon
 from .harmonize import indexing as harmonize_indexing
 from .harmonize import store as harmonize_store
@@ -370,7 +371,7 @@ def feature_rows_for_project(project, harmonized=None):
     # from reading it raw.
     visibility = normalize_visibility_field(project.get('private'))
     members = list(project.get('project_members') or [])
-    runs = project.get('runs') or {}
+    runs = project_samples.rows(project)
     if not isinstance(runs, dict):
         return []
     # One row per feature here, each carrying its sample's metadata.
@@ -528,7 +529,7 @@ def sample_documents_for_project(project, harmonized=None):
     search row for it says too.
     """
     project_id = project.get('_id')
-    runs = project.get('runs') or {}
+    runs = project_samples.rows(project)
     if not isinstance(runs, dict):
         return []
     documents = []
@@ -758,7 +759,12 @@ def coamp_summary_for_project(project):
       holds the one spelling (8,204 rows, all ``ecDNA``, measured 2026-09-19),
       so the two agree on the data.
     """
-    runs = project.get('runs') or {}
+    return coamp_summary_of_rows(project_samples.rows(project))
+
+
+def coamp_summary_of_rows(runs):
+    """``coamp_summary_for_project`` for rows already in hand; ``{}`` gives
+    the summary of a project with no samples."""
     if not isinstance(runs, dict):
         runs = {}
     references = set()
@@ -942,7 +948,9 @@ def project_digest(project):
         # reported as drift.
         'visibility': normalize_visibility_field(project.get('private')),
         'project_members': sorted(str(member) for member in (project.get('project_members') or [])),
-        'runs': project.get('runs') or {},
+        # Keyed 'runs' because every stored digest was taken with that key:
+        # spelled any other way, every project would read as stale.
+        project_samples.RUNS: project_samples.rows(project),
         'sample_data': project.get('sample_data') or [],
         'harmonization': harmonization_inputs(project),
     }
@@ -957,7 +965,9 @@ INDEX_SOURCE_PROJECTION = {
     'project_name': 1,
     'private': 1,
     'project_members': 1,
-    'runs': 1,
+    # The rows, and the tombstone markers rows() needs to tell a tombstone
+    # from a document loaded without them.
+    **project_samples.WITH_ROWS,
     'sample_data': 1,
     # Read by harmonization only: the lineage its groups are keyed by, and the
     # project's build for a sample whose rows do not name one.
