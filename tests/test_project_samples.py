@@ -1,0 +1,203 @@
+"""The sample-row accessor (#735 step 1): what it returns, and when it refuses.
+
+No database: every function here takes a document the caller already holds.
+"""
+
+import pytest
+from bson.objectid import ObjectId
+
+from caper import project_samples
+from caper.gridfs_backlinks import iter_backlinks
+from caper.project_samples import (
+    MissingSampleRows, is_empty, rows, run_keys, sample_count, version_file_ids,
+)
+from caper.project_status import LIVE, SUPERSEDED, status_flags
+from caper.project_version_cleanup import (
+    delete_payload_within_deadline, iter_gridfs_file_ids,
+)
+
+
+def _tombstone():
+    return {'_id': ObjectId(), 'project_name': 'p',
+            **status_flags(SUPERSEDED),
+            'version_deleted_from_history': True, 'payload_purged': True}
+
+
+def _whole_document():
+    """A document whose file ids sit in every shape the walkers handle."""
+    ids = [ObjectId() for _ in range(8)]
+    doc = {
+        '_id': ObjectId(),
+        'project_name': 'p',
+        **status_flags(LIVE),
+        'tarfile': ids[0],
+        'runs': {
+            'sample_1': [
+                {'Sample_name': 'S1', 'Feature_ID': 'S1_amplicon1_ecDNA_1',
+                 'Feature BED file': ids[1], 'AA_PNG_file': str(ids[2]),
+                 'Reconstruction directory': 'Not Provided'},
+                {'Sample_name': 'S1', 'Feature_ID': 'S1_amplicon2_BFB_1',
+                 'AA directory': ids[3], 'Feature_ID_extra': 'not a file'},
+            ],
+            'sample_2': [],
+            'r': [{'Sample_name': 'S3', 'cnvkit_directory': ids[4]}],
+        },
+        'sample_data': [{'Sample_name': 'S1'}],
+        'Oncogenes': ['MYC'],
+    }
+    return doc, ids[:5]
+
+
+# ---------------------------------------------------------------------------
+# rows(): missing is never empty
+# ---------------------------------------------------------------------------
+
+def test_rows_are_the_documents_own():
+    doc, _ = _whole_document()
+    assert rows(doc) is doc['runs']
+    assert run_keys(doc) == ['sample_1', 'sample_2', 'r']
+    assert sample_count(doc) == 3
+
+
+def test_a_sample_with_no_feature_rows_is_still_a_sample():
+    assert sample_count({'runs': {'sample_1': []}}) == 1
+
+
+@pytest.mark.parametrize('stored', [{}, None])
+def test_a_version_with_no_samples_reads_as_empty(stored):
+    """`runs: {}` is common (empty versions, failed aggregations, upload
+    placeholders); None was accepted by the old `or {}` and stays accepted."""
+    assert rows({'_id': ObjectId(), 'runs': stored}) == {}
+
+
+def test_a_tombstone_has_no_rows():
+    assert rows(_tombstone()) == {}
+    assert sample_count(_tombstone()) == 0
+
+
+@pytest.mark.parametrize('doc', [
+    {'_id': ObjectId(), 'project_name': 'p', **status_flags(LIVE)},
+    {'_id': ObjectId(), **status_flags(SUPERSEDED), 'version_deleted_from_history': True},
+    {},
+])
+def test_a_document_loaded_without_its_rows_raises(doc):
+    """The case `doc.get('runs') or {}` read as "no samples": a projection
+    that left the rows out, or a partial tombstone that still has its files."""
+    with pytest.raises(MissingSampleRows):
+        rows(doc)
+
+
+def test_no_document_at_all_raises():
+    with pytest.raises(MissingSampleRows):
+        rows(None)
+
+
+# ---------------------------------------------------------------------------
+# is_empty(): the one emptiness predicate
+# ---------------------------------------------------------------------------
+
+def test_emptiness():
+    assert is_empty(_tombstone()) is True
+    assert is_empty({'runs': {}}) is True
+    assert is_empty({'runs': {'s': [{}]}}) is False
+    assert is_empty({'EMPTY?': True, 'runs': {'s': [{}]}}) is True
+
+
+def test_the_empty_flag_is_believed_without_reading_rows():
+    assert is_empty({'_id': ObjectId(), 'EMPTY?': True}) is True
+
+
+def test_emptiness_of_a_document_without_rows_raises():
+    with pytest.raises(MissingSampleRows):
+        is_empty({'_id': ObjectId(), **status_flags(LIVE)})
+
+
+# ---------------------------------------------------------------------------
+# version_file_ids(): the same answer as the generic walk, or a refusal
+# ---------------------------------------------------------------------------
+
+def test_file_ids_match_the_generic_walk_in_order():
+    """Step 1 changes no behaviour: for a whole document the accessor gives
+    exactly what iter_gridfs_file_ids gave, in the same order, which is the
+    order a deadline-bounded delete works through."""
+    doc, ids = _whole_document()
+    assert list(version_file_ids(doc)) == list(iter_gridfs_file_ids(doc))
+    assert set(version_file_ids(doc)) == set(ids)
+
+
+def test_file_ids_with_the_rows_stored_after_the_project_fields():
+    doc, _ = _whole_document()
+    reordered = {key: value for key, value in doc.items() if key != 'runs'}
+    reordered['runs'] = doc['runs']
+    assert list(version_file_ids(reordered)) == list(iter_gridfs_file_ids(reordered))
+
+
+def test_a_tombstone_names_only_its_project_level_files():
+    tombstone = _tombstone()
+    assert list(version_file_ids(tombstone)) == []
+    tombstone['tarfile'] = ObjectId()
+    assert list(version_file_ids(tombstone)) == [tombstone['tarfile']]
+
+
+def test_file_ids_refuse_before_the_first_id_is_read():
+    """The check runs at the call, not lazily, so a deleter cannot have
+    started on the project-level files before finding the rows missing."""
+    projected = {'_id': ObjectId(), **status_flags(LIVE), 'tarfile': ObjectId()}
+    with pytest.raises(MissingSampleRows):
+        version_file_ids(projected)
+
+
+def test_backlinks_agree_with_file_ids():
+    doc, _ = _whole_document()
+    assert ({file_id for file_id, _, _ in iter_backlinks(doc)}
+            == set(version_file_ids(doc)))
+
+
+def test_backlinks_carry_the_sample_name():
+    doc, ids = _whole_document()
+    by_id = {file_id: (sample, key) for file_id, sample, key in iter_backlinks(doc)}
+    assert by_id[ids[1]] == ('S1', 'Feature BED file')
+    assert by_id[ids[4]] == ('S3', 'cnvkit_directory')
+    assert by_id[ids[0]] == (None, 'tarfile')
+
+
+def test_backlinks_refuse_before_the_first_link_is_read():
+    with pytest.raises(MissingSampleRows):
+        iter_backlinks({'_id': ObjectId(), **status_flags(LIVE)})
+
+
+# ---------------------------------------------------------------------------
+# The deleters
+# ---------------------------------------------------------------------------
+
+def test_a_payload_delete_of_a_document_without_rows_deletes_nothing():
+    """The hazard the accessor exists for: a projected document handed to the
+    payload deleter used to delete its tarfile and report success, leaving
+    every sample file it could not see either stranded or, for a protection
+    set, unprotected."""
+    deleted = []
+    projected = {'_id': ObjectId(), **status_flags(LIVE), 'tarfile': ObjectId()}
+    with pytest.raises(MissingSampleRows):
+        delete_payload_within_deadline(deleted.append, projected,
+                                       protected_file_ids=set())
+    assert deleted == []
+
+
+def test_a_payload_delete_of_a_whole_document_is_unchanged():
+    doc, ids = _whole_document()
+    deleted = []
+    outcome = delete_payload_within_deadline(deleted.append, doc,
+                                             protected_file_ids={str(ids[1])})
+    assert deleted == [i for i in iter_gridfs_file_ids(doc) if i != ids[1]]
+    assert outcome.remaining == []
+
+
+def test_failed_upload_cleanup_treats_a_missing_document_as_naming_nothing():
+    from caper.upload_cleanup import _named_by
+    assert _named_by(None) == set()
+    doc, ids = _whole_document()
+    assert _named_by(doc) == {str(i) for i in ids}
+
+
+def test_the_field_name_is_spelled_once():
+    assert project_samples.RUNS == 'runs'

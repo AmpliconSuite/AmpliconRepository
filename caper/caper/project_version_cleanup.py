@@ -221,8 +221,10 @@ def delete_payload_within_deadline(delete_file, project, protected_file_ids,
     fully gone; a failed delete is logged, counted as reached, and left out of
     it, because retrying it is not what unblocks the project.
     """
+    # Imported here: project_samples builds on this module's walker.
+    from .project_samples import version_file_ids
     protected_file_ids = protected_id_strings(protected_file_ids)
-    wanted = (file_id for file_id in iter_gridfs_file_ids(project)
+    wanted = (file_id for file_id in version_file_ids(project)
               if str(file_id) not in protected_file_ids)
     return delete_payload_file_ids(delete_file, wanted, deadline=deadline,
                                    now=now, owner=project.get('_id'))

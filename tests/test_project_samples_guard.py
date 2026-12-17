@@ -1,0 +1,173 @@
+"""
+The guard for #735 step 1: sample rows are read through ``project_samples``.
+
+Feature rows are moving out of the project document (``runs``) into their own
+collection.  Before any data moves, every reader and writer has to go through
+``caper/caper/project_samples.py``, so that the move changes one module.  This
+test reads the source and counts, per file, the two ways code reaches the rows
+without the accessor:
+
+  * a string constant that names the field: ``'runs'``, a dotted path
+    ``'runs.<...>'``, or an aggregation reference containing ``'$runs'``;
+  * a call to ``iter_gridfs_file_ids``, the generic walker, which finds the
+    rows' file ids only while the rows sit inside the document it is handed.
+    For a project document the accessor's ``version_file_ids`` is the call.
+
+Docstrings are not counted; comments are invisible to the AST.
+
+The allowlist below is the step-1 work list, in counts per file.  A file over
+its count has gained a new way around the accessor: route it through
+``project_samples`` instead.  A file under its count has had one converted:
+lower the number in the same commit, so the list only ever shrinks.  Step 1 is
+done when the list is empty.
+
+What this cannot see, and is tracked by ``docs/project-samples-design.md``
+instead:
+
+  * paths built from pieces, as ``schema_validate`` builds ``runs.<key>...``
+    from the schema's own node names;
+  * whole-document copies and recursive walks that never name the field
+    (``purge-local-db``'s three collectors, ``clear_stale_uploads``'s
+    ``gridfs_ids_anywhere``);
+  * rows handed on in a variable under another name.
+"""
+
+import ast
+import os
+import subprocess
+import sys
+
+import pytest
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+ACCESSOR = 'caper/caper/project_samples.py'
+
+# Where the generic walker is defined, and may call itself.
+WALKER_HOME = 'caper/caper/project_version_cleanup.py'
+
+# Remaining uses, by file.  Each line names what is left there and which part
+# of the step-1 plan (docs/project-samples-design.md, section 10) converts it.
+ALLOWED = {
+    # PR 2: maintenance and diagnostic scripts.
+    'scripts/diagnostics/validate_project_lineage.py': 2,   # projection + walker
+    'scripts/maintenance/cleanup_orphaned_projects.py': 2,  # walker, twice
+    'scripts/maintenance/clear_stale_uploads.py': 1,        # "holds N samples"
+    'scripts/maintenance/recover_deleted_version.py': 1,    # walker, for a report
+    'scripts/memory_auditing/leak_repro.py': 3,
+    # PR 3: writers.
+    'caper/caper/management/commands/repair_nan_metadata.py': 4,  # dotted row writes
+    'caper/caper/management/commands/refresh_sample_data.py': 2,
+    'caper/caper/project_fields.py': 1,       # names the field as version-level
+    # PR 4: whole-set readers.
+    'caper/caper/extra_metadata.py': 7,
+    'caper/caper/feature_index.py': 6,        # includes project_digest
+    'caper/caper/gridfs_backlinks.py': 1,     # skips the rows when walking the rest
+    'caper/caper/harmonize/indexing.py': 1,
+    'caper/caper/project_record_size.py': 6,
+    'caper/caper/project_replace.py': 1,
+    'caper/caper/publication_versions.py': 1,  # a projection excluding the rows
+    'caper/caper/views_admin.py': 3,
+    'caper/caper/views_apis.py': 5,
+    'caper/caper/views.py': 30,
+    # PR 5: server-side queries.
+    'caper/caper/cnv_coverage.py': 1,         # $objectToArray over $runs
+    'caper/caper/search.py': 3,
+    'caper/caper/utils.py': 10,
+}
+
+
+def _python_files():
+    listed = subprocess.run(
+        ['git', 'ls-files', 'caper/caper/*.py', 'scripts/*.py'],
+        cwd=REPO_ROOT, capture_output=True, text=True, check=True).stdout.split()
+    return sorted(path for path in listed
+                  if '/tests/' not in path and '/migrations/' not in path)
+
+
+def _docstrings(tree):
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef,
+                             ast.ClassDef)) and node.body:
+            first = node.body[0]
+            if (isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant)
+                    and isinstance(first.value.value, str)):
+                found.add(id(first.value))
+    return found
+
+
+def _names_the_rows(value):
+    return value == 'runs' or value.startswith('runs.') or '$runs' in value
+
+
+def uses_outside_the_accessor(path):
+    """``[(line, what)]`` for each way *path* reaches rows around the accessor."""
+    with open(os.path.join(REPO_ROOT, path)) as handle:
+        tree = ast.parse(handle.read(), filename=path)
+    docstrings = _docstrings(tree)
+    uses = []
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Constant) and isinstance(node.value, str)
+                and id(node) not in docstrings and _names_the_rows(node.value)):
+            uses.append((node.lineno, f'names the field: {node.value[:40]!r}'))
+        elif isinstance(node, ast.Call):
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, 'id', None)
+            if name == 'iter_gridfs_file_ids' and path != WALKER_HOME:
+                uses.append((node.lineno, 'calls iter_gridfs_file_ids'))
+    return sorted(uses)
+
+
+def _measured():
+    measured = {}
+    for path in _python_files():
+        if path == ACCESSOR:
+            continue
+        uses = uses_outside_the_accessor(path)
+        if uses:
+            measured[path] = uses
+    return measured
+
+
+def test_no_new_way_around_the_accessor():
+    over = []
+    for path, uses in _measured().items():
+        allowed = ALLOWED.get(path, 0)
+        if len(uses) > allowed:
+            lines = ', '.join(f'{line} ({what})' for line, what in uses)
+            over.append(f'{path}: {len(uses)} uses, {allowed} allowed: {lines}')
+    assert not over, (
+        'Sample rows reached without caper/caper/project_samples.py. Read them '
+        'with project_samples.rows() and a project document\'s file ids with '
+        'project_samples.version_file_ids():\n  ' + '\n  '.join(over))
+
+
+def test_the_allowlist_only_shrinks():
+    measured = _measured()
+    stale = [f'{path}: allowed {allowed}, found {len(measured.get(path, []))}'
+             for path, allowed in ALLOWED.items()
+             if len(measured.get(path, [])) < allowed]
+    assert not stale, (
+        'Uses were converted; lower their counts in ALLOWED (delete the line at '
+        'zero) so they cannot come back unnoticed:\n  ' + '\n  '.join(stale))
+
+
+@pytest.mark.parametrize('source, expected', [
+    ("doc.get('runs')", 1),
+    ("doc['runs']", 1),
+    ("{'runs': 1}", 1),
+    ("f'runs.{key}.0'", 1),
+    ("{'$objectToArray': '$runs'}", 1),
+    ("iter_gridfs_file_ids(doc)", 1),
+    ("x.iter_gridfs_file_ids(doc)", 1),
+    ("'reruns'", 0),
+    ("'runs of the pipeline'", 0),
+    ('def f():\n    """runs"""\n', 0),
+    ("# 'runs'", 0),
+])
+def test_the_scan_sees_each_spelling(tmp_path, monkeypatch, source, expected):
+    """The scan finds what it claims to, and leaves prose alone."""
+    monkeypatch.setattr(sys.modules[__name__], 'REPO_ROOT', str(tmp_path))
+    (tmp_path / 'sample.py').write_text(source + '\n')
+    assert len(uses_outside_the_accessor('sample.py')) == expected

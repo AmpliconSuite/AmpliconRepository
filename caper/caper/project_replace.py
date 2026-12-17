@@ -374,7 +374,8 @@ def _stored_files(version):
         (archive_ids if key == _ARCHIVE_KEY else file_ids).add(file_id)
     previous_id = version.get('previous_version_id')
     previous = collection_handle_primary.find_one({'_id': previous_id}) if previous_id else None
-    shared = file_ids & {file_id for file_id, _sample, _key in iter_backlinks(previous or {})}
+    shared = (file_ids & {file_id for file_id, _sample, _key in iter_backlinks(previous)}
+              if previous is not None else set())
 
     lengths = {}
     ordered = list(file_ids | archive_ids)

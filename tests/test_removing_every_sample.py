@@ -17,6 +17,7 @@ the only route an ordinary user has to an empty project.
 """
 
 import pytest
+from caper.project_samples import MissingSampleRows
 from bson.objectid import ObjectId
 
 from conftest import (
@@ -245,4 +246,7 @@ def test_removes_every_sample_predicate():
     assert removes_every_sample(one, ['sample_1'], []) is False
     # Already empty: there is nothing to remove, so this is not the transition.
     assert removes_every_sample({'runs': {}}, ['GBM39'], []) is False
-    assert removes_every_sample({}, ['GBM39'], []) is False
+    # A document loaded without its rows is refused, not read as having no
+    # samples (project_samples, #735).
+    with pytest.raises(MissingSampleRows):
+        removes_every_sample({}, ['GBM39'], [])

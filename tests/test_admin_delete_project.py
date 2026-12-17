@@ -41,7 +41,7 @@ def projects(request):
         doc = {
             'project_name': f'{marker}{suffix}',
             'description': '', 'private': True, 'project_members': [],
-            'delete': delete, 'current': True,
+            'delete': delete, 'current': True, 'runs': {},
         }
         if previous_versions is not None:
             doc['previous_versions'] = previous_versions

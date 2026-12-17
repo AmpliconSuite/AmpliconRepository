@@ -45,7 +45,7 @@ def test_it_deletes_what_the_failed_upload_stored():
     deleted = []
 
     n = discard_failed_upload_payload(
-        _Projects([{'_id': pid, 'aggregation_failed': True}]),
+        _Projects([{'_id': pid, 'aggregation_failed': True, 'runs': {}}]),
         _Files(rows), deleted.append, pid)
 
     assert n == 4
@@ -79,8 +79,8 @@ def test_the_rollback_target_never_loses_payload():
     deleted = []
 
     n = discard_failed_upload_payload(
-        _Projects([{'_id': failed, 'aggregation_failed': True},
-                   {'_id': old, 'tarfile': shared['_id']}]),
+        _Projects([{'_id': failed, 'aggregation_failed': True, 'runs': {}},
+                   {'_id': old, 'runs': {}, 'tarfile': shared['_id']}]),
         _Files(rows), deleted.append, failed, rollback_project_id=old)
 
     assert n == 2
@@ -93,7 +93,7 @@ def test_another_uploads_files_are_never_touched():
     deleted = []
 
     discard_failed_upload_payload(
-        _Projects([{'_id': mine}]), _Files(rows), deleted.append, mine)
+        _Projects([{'_id': mine, 'runs': {}}]), _Files(rows), deleted.append, mine)
 
     assert deleted == [rows[0]['_id']]
 
@@ -106,7 +106,7 @@ def test_an_unlabelled_file_is_never_touched():
     deleted = []
 
     assert discard_failed_upload_payload(
-        _Projects([{'_id': pid}]), _Files(rows), deleted.append, pid) == 0
+        _Projects([{'_id': pid, 'runs': {}}]), _Files(rows), deleted.append, pid) == 0
     assert deleted == []
 
 
@@ -123,7 +123,7 @@ def test_a_delete_that_raises_costs_one_file_not_the_handler():
         deleted.append(file_id)
 
     n = discard_failed_upload_payload(
-        _Projects([{'_id': pid}]), _Files(rows), flaky, pid)
+        _Projects([{'_id': pid, 'runs': {}}]), _Files(rows), flaky, pid)
 
     assert n == 2
     assert len(deleted) == 2

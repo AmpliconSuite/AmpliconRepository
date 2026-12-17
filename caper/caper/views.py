@@ -124,14 +124,14 @@ from .aggregation_failure import aggregation_error_message
 from .gridfs_backlinks import put_with_backlink
 from .version_file_sharing import PredecessorFiles, file_digest, still_needed_here
 from .upload_cleanup import discard_failed_upload_payload
+from . import project_samples
+from .project_samples import is_empty as project_is_empty, version_file_ids
 from .project_status import (
     DELETE_FLAG_QUERY,
     LIVE,
     NOT_DELETED_QUERY,
     OPENABLE_WITH_PAYLOAD_QUERY,
     SOFT_DELETED,
-    is_empty_project as project_is_empty,
-    project_runs,
     STATUS_FLAG_FIELDS,
     STATUS_QUERIES,
     TOMBSTONE_MARKER_FIELDS,
@@ -149,7 +149,6 @@ from .project_version_cleanup import (
     NOT_A_FILE,
     build_deleted_version_tombstone,
     discard_unrecorded_gridfs_files,
-    iter_gridfs_file_ids,
     not_a_file,
     retarget_deleted_version_tombstones,
 )
@@ -3542,7 +3541,7 @@ def _files_others_need(victim):
     (version_file_sharing). If the answer cannot be read, every id is returned:
     nothing is purged, and a leaked file is recoverable where a lost one is not.
     """
-    file_ids = set(iter_gridfs_file_ids(victim))
+    file_ids = set(version_file_ids(victim))
     try:
         return still_needed_here(victim, file_ids)
     except Exception:
@@ -3733,11 +3732,17 @@ def delete_project_version(request, project_name, version_id):
             )
             provenance.confirm(audit_log_handle, promote_event)
 
-            promoted_project = collection_handle.find_one({'_id': ObjectId(prev_linkid)}) or {
+            promoted_found = collection_handle.find_one({'_id': ObjectId(prev_linkid)})
+            promoted_project = promoted_found or {
                 '_id': ObjectId(prev_linkid),
                 **update_fields,
             }
-            promoted_file_ids = set(iter_gridfs_file_ids(promoted_project))
+            # A promoted version that cannot be read names no files of its own
+            # here; the stand-in above carries only the fields just set, none
+            # of them a file. What other documents still need comes from
+            # _files_others_need, which reads the primary.
+            promoted_file_ids = (set(version_file_ids(promoted_found))
+                                 if promoted_found is not None else set())
             # Read before the tombstone replaces the document: a tombstone does
             # not carry the payload keys, so this is the last moment the ids
             # exist anywhere. See version_purge.
@@ -3857,7 +3862,7 @@ def delete_project_version(request, project_name, version_id):
             {'$set': {'previous_versions': new_prev_versions}}
         )
 
-        latest_file_ids = set(iter_gridfs_file_ids(latest_project))
+        latest_file_ids = set(version_file_ids(latest_project))
         pending_ids = version_purge.payload_ids_to_purge(
             old_version, latest_file_ids | _files_others_need(old_version))
         tombstone = build_deleted_version_tombstone(
@@ -5811,7 +5816,7 @@ def removes_every_sample(old_project, samples_to_remove, new_files):
     if not samples_to_remove or new_files:
         return False
     remaining = set()
-    for features in project_runs(old_project).values():
+    for features in project_samples.rows(old_project).values():
         for feature in features or []:
             name = feature.get('Sample_name')
             if name:

@@ -50,8 +50,8 @@ from .utils import (
 )
 from .project_version_cleanup import (
     delete_gridfs_payload_for_project, delete_payload_within_deadline,
-    iter_gridfs_file_ids,
 )
+from .project_samples import version_file_ids
 from .version_file_sharing import still_needed_here
 from . import publication_versions
 from .background_tasks import get_background_task_status
@@ -1061,7 +1061,7 @@ def admin_permanent_delete_project(project_id, project, project_name):
     # (version_file_sharing), and this deletes one document of the chain at a
     # time, so what another document still names is kept. If that cannot be
     # read nothing is deleted: the protected set would be a guess.
-    others_need = still_needed_here(project, iter_gridfs_file_ids(project))
+    others_need = still_needed_here(project, version_file_ids(project))
     outcome = delete_payload_within_deadline(
         delete_gridfs_file, project, protected_file_ids=others_need,
         deadline=current_delete_deadline())
@@ -1342,7 +1342,7 @@ def permanent_delete_size(project, lengths=None):
 
     file_ids = set()
     for _target_id, document in targets:
-        file_ids.update(iter_gridfs_file_ids(document))
+        file_ids.update(version_file_ids(document))
 
     # A version that survives this delete keeps the files it shares with these
     # (version_file_sharing), so they are not freed. If that cannot be read this

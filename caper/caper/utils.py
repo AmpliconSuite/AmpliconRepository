@@ -21,6 +21,7 @@ import tarfile
 # One authority for what a project document is.  Every query below that used to
 # spell out 'delete'/'current' by hand now names the predicate it means, so the
 # resolver and the tools that must agree with it read from the same table.
+from . import project_samples
 from .project_status import (
     HEAD_VERSION_QUERY,
     NOT_DELETED_QUERY,
@@ -29,7 +30,6 @@ from .project_status import (
     DELETE_FLAG_QUERY,
     STATUS_QUERIES,
     STATUS_FLAG_FIELDS,
-    project_runs,
     LIVE,
     SUPERSEDED,
     TOMBSTONE,
@@ -1620,11 +1620,11 @@ def validate_project(project, project_name):
         logging.error(f"Cannot validate project: project is None for {project_name}")
         return None
 
-    # project_runs() rather than a subscript: this runs on every project page
-    # load, before the empty-project branch, and an emptied project carries no
-    # 'runs' at all.  Subscripting it turned "every version of this project was
-    # deleted" into a 500 -- measured on dev, 2026-08-28.
-    existing_runs = project_runs(project)
+    # project_samples.rows() rather than a subscript: this runs on every
+    # project page load, before the empty-project branch, and an emptied
+    # project carries no 'runs' at all.  Subscripting it turned "every version
+    # of this project was deleted" into a 500 -- measured on dev, 2026-08-28.
+    existing_runs = project_samples.rows(project)
     if any(_has_old_spelling(feature)
            for features in existing_runs.values() for feature in features):
         # Handed back in memory, which is what #181 needed (a sample opened

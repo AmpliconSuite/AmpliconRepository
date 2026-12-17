@@ -879,7 +879,8 @@ def test_site_statistics_read_a_tombstone_without_raising():
                  'delete': True, 'current': False,
                  'version_deleted_from_history': True, 'payload_purged': True}
 
-    assert site_stats.project_runs(tombstone) == {}
+    from caper import project_samples
+    assert project_samples.rows(tombstone) == {}
     assert site_stats.count_ecdna_positive_samples(tombstone) == 0
     # The amplicon counter always emits its 'otherfscna' roll-up, so an empty
     # project is {'otherfscna': 0} rather than {} -- zero either way.
@@ -890,7 +891,7 @@ def test_site_statistics_read_a_tombstone_without_raising():
     assert site_stats.get_project_cancer_type_counts(tombstone) == {}
 
 
-def test_project_runs_is_the_only_reader_of_the_field():
+def test_site_stats_reads_rows_only_through_the_accessor():
     """Nothing in site_stats may reach for 'runs' directly again.
 
     The grep guard for this module, in the same spirit as the one that keeps
@@ -905,8 +906,8 @@ def test_project_runs_is_the_only_reader_of_the_field():
     body = source.split('def count_ecdna_positive_samples', 1)[1]
     for spelling in ("['runs']", '["runs"]', "get('runs'", 'get("runs"'):
         assert spelling not in body, (
-            f'{spelling} is spelled outside project_runs(); route it through '
-            f'the helper so a document without the field reaches one place')
+            f'{spelling} is spelled in site_stats; read rows through '
+            f'project_samples.rows() so a document without them reaches one place')
 
 
 def test_one_emptiness_predicate_and_both_pages_use_it():
@@ -917,7 +918,7 @@ def test_one_emptiness_predicate_and_both_pages_use_it():
     into the empty branch while the edit page carried on and read a field the
     document does not carry.
     """
-    from caper.project_status import is_empty_project
+    from caper.project_samples import is_empty as is_empty_project
 
     tombstone = {'_id': ObjectId(), 'project_name': 'p',
                  'delete': True, 'current': False,
@@ -1116,19 +1117,6 @@ def test_validate_project_hands_back_the_runs_it_respelled_and_writes_nothing(mo
 
     assert result['runs'] == {'sample_1': [{'Sample_name': '12', 'AA_directory': 'x'}]}
     assert writes == []
-
-
-def test_project_runs_is_one_accessor_shared_by_its_readers():
-    """site_stats and utils must not grow a second spelling between them."""
-    from caper.project_status import project_runs
-    from caper import site_stats
-
-    assert site_stats.project_runs is project_runs, \
-        'site_stats defined its own again; import the canonical one'
-    assert project_runs({}) == {}
-    assert project_runs({'runs': None}) == {}
-    assert project_runs({'runs': {}}) == {}
-    assert project_runs({'runs': {'s': [1]}}) == {'s': [1]}
 
 
 # ---------------------------------------------------------------------------

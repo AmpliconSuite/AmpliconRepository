@@ -44,11 +44,13 @@ import logging
 from bson import ObjectId
 
 from .gridfs_backlinks import METADATA_FIELD, PROJECT_ID, as_object_id
-from .project_version_cleanup import iter_gridfs_file_ids
+from .project_samples import version_file_ids
 
 
 def _named_by(document):
-    return {str(file_id) for file_id in iter_gridfs_file_ids(document or {})}
+    if document is None:
+        return set()
+    return {str(file_id) for file_id in version_file_ids(document)}
 
 
 def discard_failed_upload_payload(projects, files, delete_file, project_id,
