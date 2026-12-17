@@ -56,15 +56,14 @@ EVENT_NAMES = {
 EXEMPT_MODULES = {'feature_index.py', 'project_events.py'}
 
 
-# Writes that change an indexed field and fire no event.  Both were invisible
-# to this test until it read variables (2026-11-24).  Measured that day: 30 of
+# Writes that change an indexed field and fire no event.  Two were invisible
+# to this test until it read variables (2026-11-24); validate_project, one of
+# them, no longer writes (#809).  Measured that day: 30 of
 # 89 projects on prod and 7 of 54 on dev had a digest taken before the project's
 # sample_data was stored, so --check calls them stale, and every one had rows
 # identical to freshly built ones.  Not proof for a project with a sample that
 # has no features, whose metadata columns come from sample_data.
 KNOWN_UNHOOKED = {
-    ('utils.py', 'validate_project'):
-        'respells runs keys with underscores; the builder reads both spellings',
     ('views.py', 'store_page_fields'):
         'stores sample_data, normally at the first page view after indexing',
 }

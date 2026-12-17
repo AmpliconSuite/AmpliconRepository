@@ -1584,61 +1584,50 @@ def flatten(nested, lst=True, sort=True):
 
 def validate_project(project, project_name):
     """
-    Checks the following for a project:
-    1. if keys in project[runs] all contain underscores, if not, replace them with underscores, insert into db
-    2. Checks if Cancer_type exists. if not, initialize to None
+    Normalises a project's ``runs`` in memory, and stores nothing.
+
+    1. Keys that contain spaces are respelled with underscores, and numeric
+       ``Sample_name`` values become strings.  The caller gets the corrected
+       rows in ``project['runs']``; the stored document is left as it is.
+    2. A project with no ``runs`` at all (an emptied one) is returned as it is.
+
+    This is a read path -- every project page load runs it -- so it must not
+    write: saving the ``runs`` read here back as a whole can overwrite an
+    edit stored in between (#809).  The readers of stored ``runs`` accept both
+    spellings, and the paths that store newly uploaded or aggregated rows write
+    the underscored form.  Measured 2026-12-16: 0 of 258 project documents on
+    prod held an old spelling.
     """
-    
+
     # Handle case where project is None
     if project is None:
         logging.error(f"Cannot validate project: project is None for {project_name}")
         return None
 
-    ## check for 1 and numeric Sample_name values
-    #
     # project_runs() rather than a subscript: this runs on every project page
     # load, before the empty-project branch, and an emptied project carries no
     # 'runs' at all.  Subscripting it turned "every version of this project was
     # deleted" into a 500 -- measured on dev, 2026-08-28.
-    update = False
-    runs = None
     existing_runs = project_runs(project)
-    for sample in existing_runs.keys():
-        for feature in existing_runs[sample]:
-            # Check for spaces in keys (original check)
-            for key in feature.keys():
-                if ' ' in key:
-                    runs = replace_underscore_keys(existing_runs)
-                    update = True
-                    break
-            
-            # Check for numeric Sample_name values
-            if not update and 'Sample_name' in feature:
-                if isinstance(feature['Sample_name'], (int, float)):
-                    runs = replace_underscore_keys(existing_runs)
-                    update = True
-                    break
-            
-            if update:
-                break
-        if update:
-            break
-    # Hand back the rewritten runs, which is what #181 needed (a sample opened
-    # right after creation looked up underscore keys in the space-keyed copy
-    # still in memory).  Not by re-reading the document: that fetched it a
-    # second time on every page load whether or not anything was rewritten --
-    # 0.6-0.7 s for HMF's 15 MB document, measured on dev 2026-10-16, when 6
-    # of 213 documents on prod would be rewritten at all -- and a re-read can
-    # be served by a replica that has not yet seen this write.
-    if update and runs is not None:
-        new_values = {"$set": {
-            'runs': runs
-        }}
-        query = combine(NOT_DELETED_QUERY, _id=project['_id'])
-        collection_handle.update_one(query, new_values)
-        project['runs'] = runs
+    if any(_has_old_spelling(feature)
+           for features in existing_runs.values() for feature in features):
+        # Handed back in memory, which is what #181 needed (a sample opened
+        # right after creation looked up underscore keys in the space-keyed
+        # copy still in memory).  Not by re-reading the document: that fetched
+        # it a second time on every page load whether or not anything was
+        # rewritten (0.6-0.7 s for HMF's 15 MB document, measured on dev
+        # 2026-10-16), and a re-read can be served by a replica that has not
+        # yet seen a write.
+        project['runs'] = replace_underscore_keys(existing_runs)
 
     return project
+
+
+def _has_old_spelling(feature):
+    """True for a feature row with a space in a key or a numeric Sample_name."""
+    if any(' ' in key for key in feature.keys()):
+        return True
+    return isinstance(feature.get('Sample_name'), (int, float))
 
 
 def prepare_project_linkid(project):
