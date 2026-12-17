@@ -518,9 +518,14 @@ projections use `WITHOUT_ROWS`. The run file's own `runs` key is
 `RUN_FILE_KEY`. Three places that relied on missing reading as empty were
 made explicit instead: the admin audit reports rows it was not given as
 missing (as it meant to); the co-amplification fallback's "no project"
-summary is `coamp_summary_of_rows({})`; and the two API sample endpoints
-return not-found when the project disappears between the access check and
-the read, where they returned an empty list. `project_digest` still hashes the
+summary is `coamp_summary_of_rows({})`; and the API sample list endpoint
+returns not-found when the project disappears between the access check and
+the read, where it returned an empty list (the detail endpoint already
+returned 404, now project-not-found rather than sample-not-found). After
+review, two tombstone cases keep their old outcome explicitly: the admin
+audit reports a tombstone's sample count as missing, not 0, and
+`concat_projects` refuses a selected project deleted since selection, which
+it used to do by failing on the missing field. `project_digest` still hashes the
 rows under the key `runs`, so no stored digest moves; a test recomputes one
 the old way. Also from the PR 3 review: `_finalize_empty_version` wrote rows
 with a plain `update_one` and now uses `update_version`.

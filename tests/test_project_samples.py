@@ -399,3 +399,19 @@ def test_the_admin_audit_reports_rows_it_was_not_given_as_missing():
     count = lambda result: next(c for c in result['checks'] if c['field'] == 'Sample Count')
     assert count(without)['missing']
     assert count(with_rows)['match']
+
+
+def test_the_admin_audit_reports_a_tombstones_sample_count_as_missing():
+    """Its payload was purged on purpose; 0 against the log's count would be
+    a mismatch that means nothing."""
+    from caper.views_admin import _run_audit_checks
+    result = _run_audit_checks(_tombstone(), {'sample_count': 3})
+    count = next(c for c in result['checks'] if c['field'] == 'Sample Count')
+    assert count['missing'] and not count['match']
+
+
+def test_a_graph_is_not_drawn_without_a_project_deleted_since_selection(monkeypatch):
+    from caper import views
+    monkeypatch.setattr(views, 'get_one_project', lambda name: _tombstone())
+    with pytest.raises(LookupError):
+        views.concat_projects(['gone'])

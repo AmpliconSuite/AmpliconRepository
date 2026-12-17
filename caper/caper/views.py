@@ -133,6 +133,7 @@ from .project_status import (
     OPENABLE_WITH_PAYLOAD_QUERY,
     SOFT_DELETED,
     STATUS_FLAG_FIELDS,
+    is_tombstone,
     STATUS_QUERIES,
     TOMBSTONE_MARKER_FIELDS,
     SUPERSEDED,
@@ -7365,6 +7366,11 @@ def concat_projects(project_list):
 
     for project_name in project_list:
         project = validate_project(get_one_project(project_name), project_name)
+        if is_tombstone(project):
+            # Deleted since it was selected.  Its rows are gone, not empty: a
+            # graph drawn without it would be cached as the graph of the
+            # selection.  This used to fail on the missing field; now it says so.
+            raise LookupError(f'project {project_name} was deleted')
 
         # Get reference genome for this project - do this once per project
         ref_genome = reference_genome_from_project(project_samples.rows(project))

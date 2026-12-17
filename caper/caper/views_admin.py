@@ -320,7 +320,9 @@ def _run_audit_checks(project, latest_entry):
     # answer. Falling through to len({}) would report a confident 0 for a
     # project whose samples simply were not fetched.
     live_sample_count = project.get('sample_count')
-    if live_sample_count is None:
+    # A tombstone's payload was purged on purpose: nothing to compare, which
+    # is "missing", not a count of 0 that every log entry would disagree with.
+    if live_sample_count is None and not is_tombstone(project):
         try:
             live_sample_count = project_samples.sample_count(project)
         except project_samples.MissingSampleRows:
