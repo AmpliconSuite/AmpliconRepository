@@ -48,7 +48,7 @@
         </a>
 
         {% if project.current_user_may_edit %}
-        <form method="post" action="{% url 'project_delete' proj_id %}"
+        <form method="post" action="{% url 'project_delete' proj_id %}" data-shutdown-blocked
               onsubmit="return confirm('Are you sure you want to permanently delete this failed project?');">
             {% csrf_token %}
             <button type="submit" class="btn btn-danger">

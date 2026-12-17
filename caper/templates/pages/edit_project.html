@@ -539,7 +539,7 @@
              versions &mdash; in papers, emails or bookmarks &mdash; stop working, and lead to a notice that
              the project was deleted. A site admin can restore it until it is permanently deleted.</p>
           <p>To delete just one version, use the Project History table on the project page.</p>
-          <form method="post" action="{% url 'project_delete' project_name=project_linkid %}" id="delete-project-form"
+          <form method="post" action="{% url 'project_delete' project_name=project_linkid %}" id="delete-project-form" data-shutdown-blocked
                 onsubmit="return confirm('Delete \'{{ project.project_name|escapejs }}\' and all of its versions?\n\nLinks to any version of this project will stop working.\n\nTo delete a single version instead, cancel and use the Project History table on the project page.');">
             {% csrf_token %}
             {% if tagged_version_count %}
