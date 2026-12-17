@@ -1,6 +1,8 @@
 # Project samples: one document per sample (#735)
 
-Status: design, nothing implemented. The shape and rollout were agreed on
+Status: step 1 under way (branch `project-samples-accessor`, 2026-12-17): the
+accessor `caper/caper/project_samples.py` exists and the file-in-use deciders
+read through it. No data has changed. The shape and rollout were agreed on
 [#735](https://github.com/AmpliconSuite/AmpliconRepository/issues/735#issuecomment-7794870845);
 this document restates them as a standalone design and adds the inventory of
 code that has to change. Where the agreed design looks incomplete, the point is
@@ -281,6 +283,7 @@ and one fallback dict in `delete_project_version` (A9).
 | B11 | `caper/caper/management/commands/refresh_sample_data.py:83` `handle` (projection with `runs` :100, write :123), `:36` `rebuilt_sample_data` | R+W | reads `runs`; writes `sample_data`, then reindexes | any | Easy. |
 | B12 | `views.py:354` `update_sample_counts` (`len(project['runs'])` :363, write :366) | R+W | writes `sample_count` from `len(runs)`, on GET (#808) | every non-deleted | Easy; or retire it. |
 | B13 | In-memory helpers used by B1–B3: `extra_metadata.py:349` `process_metadata_no_request`, `:240` `_apply_metadata_to_runs`; `views.py:3916` `remove_samples_from_runs`; `utils.py:1648` `replace_underscore_keys`, `:353` `replace_space_to_underscore`; `views.py:245` `samples_to_dict`; `views.py:254` `get_project_oncogenes`, `:265` `get_project_classifications` | — | a `runs` dict passed in | — | No change: they take and return a dict. Callers change. |
+| B15 | `caper/caper/management/commands/repair_nan_metadata.py` `nan_paths` (#816, merged 2026-12-17, after the inventory) | R+W | dotted `$set` of `runs.<key>.<i>.<field>` to null | any | As B8: dotted writes into rows become writes to sample documents. |
 | B14 | `views_apis.py:312` `ProjectFileAddView.process_file_in_background` | R+W | reads metadata via `get_extra_metadata_from_project`; writes through `_process_and_aggregate_files` → B1/B2 | live | Follows B1/B2. |
 
 Checked and found not to write `runs`: the rollback branches of
@@ -506,8 +509,12 @@ projected fields), implemented against `runs` now and against
 6. **States with no marker.** Tombstones, upload placeholders (`FINISHED?:
    False`), failed aggregations and empty versions legitimately have no
    samples. The accessor's test for each needs to come from `project_status`,
-   not be re-derived. How many non-tombstone documents lack `runs` today is
-   unmeasured.
+   not be re-derived. *Answered for today's shape:* measured read-only on the
+   primary 2026-12-17, every project document without a `runs` key is a
+   tombstone (prod 16 of 258, dev 14 of 187, local 3 of 18). Empty versions,
+   failed aggregations and placeholders all carry `runs: {}` (13 on prod). So
+   `rows()` raises for a non-tombstone without the key from the start, with
+   no log-only phase.
 7. **Feature index digest.** `project_digest` hashes `runs` as stored. The
    accessor has to give back rows that serialize identically, or the switch
    makes every project read as stale and needs a full reindex. Best paired with

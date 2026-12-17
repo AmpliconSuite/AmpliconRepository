@@ -61,9 +61,10 @@ def rows(doc):
         raise MissingSampleRows('no project document')
     if RUNS in doc:
         runs = doc[RUNS]
-        if runs is None:
-            # Not seen on any database (2026-12-17), but `or {}` accepted it,
-            # and None is a stored value rather than a missing one.
+        if not runs:
+            # None or an empty list: neither is on any database (every stored
+            # `runs` was an object, 2026-12-17), but `or {}` read both as no
+            # samples, and both are stored values rather than missing ones.
             return {}
         return runs
     if is_tombstone(doc):

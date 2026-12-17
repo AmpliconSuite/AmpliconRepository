@@ -202,3 +202,27 @@ def test_the_discard_helper_uses_the_primary_and_the_batched_deleter():
 
     assert 'collection_handle_primary' in body, 'reads must come from the primary'
     assert 'delete_gridfs_file' in body, 'must use the batched deleter'
+
+
+def test_a_rollback_lookup_that_fails_keeps_every_file():
+    """A failed read of the rollback version is not "no rollback version".
+
+    Read that way, the files the rollback version names were released and
+    deleted with the failed upload's own (Astra review of #735 step 1,
+    2026-12-17; a hazard in the code, not seen in any log).
+    """
+    failed, rollback = ObjectId(), ObjectId()
+    shared = _file(failed)
+    deleted = []
+
+    class _RollbackUnreadable(_Projects):
+        def find_one(self, query, *a, **k):
+            if query.get('_id') == rollback:
+                raise RuntimeError('replica went away')
+            return super().find_one(query, *a, **k)
+
+    assert discard_failed_upload_payload(
+        _RollbackUnreadable([{'_id': failed, 'aggregation_failed': True, 'runs': {}},
+                             {'_id': rollback, 'runs': {}, 'tarfile': shared['_id']}]),
+        _Files([shared]), deleted.append, failed, rollback_project_id=rollback) == 0
+    assert deleted == []

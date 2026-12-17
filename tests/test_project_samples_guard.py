@@ -9,11 +9,19 @@ without the accessor:
 
   * a string constant that names the field: ``'runs'``, a dotted path
     ``'runs.<...>'``, or an aggregation reference containing ``'$runs'``;
-  * a call to ``iter_gridfs_file_ids``, the generic walker, which finds the
-    rows' file ids only while the rows sit inside the document it is handed.
-    For a project document the accessor's ``version_file_ids`` is the call.
+  * ``iter_gridfs_file_ids``, the generic walker, which finds the rows' file
+    ids only while the rows sit inside the document it is handed.  For a
+    project document the accessor's ``version_file_ids`` is the call.  Counted:
+    a call on one value (a whole document), the function passed on as a value,
+    and an import that renames it.  Not counted: a call that names the key the
+    value sits under (``iter_gridfs_file_ids(value, key)``), which walks part
+    of a document, and the walker's own recursion.
 
 Docstrings are not counted; comments are invisible to the AST.
+
+The allowlist holds counts, so a file that converts one use and adds a
+different one in the same commit passes.  Review catches that; the counts
+catch the common case, a new use added beside the old ones.
 
 The allowlist below is the step-1 work list, in counts per file.  A file over
 its count has gained a new way around the accessor: route it through
@@ -43,8 +51,8 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 ACCESSOR = 'caper/caper/project_samples.py'
 
-# Where the generic walker is defined, and may call itself.
-WALKER_HOME = 'caper/caper/project_version_cleanup.py'
+# The walker itself, which may recurse.
+WALKER = 'iter_gridfs_file_ids'
 
 # Remaining uses, by file.  Each line names what is left there and which part
 # of the step-1 plan (docs/project-samples-design.md, section 10) converts it.
@@ -62,7 +70,6 @@ ALLOWED = {
     # PR 4: whole-set readers.
     'caper/caper/extra_metadata.py': 7,
     'caper/caper/feature_index.py': 6,        # includes project_digest
-    'caper/caper/gridfs_backlinks.py': 1,     # skips the rows when walking the rest
     'caper/caper/harmonize/indexing.py': 1,
     'caper/caper/project_record_size.py': 6,
     'caper/caper/project_replace.py': 1,
@@ -101,21 +108,41 @@ def _names_the_rows(value):
     return value == 'runs' or value.startswith('runs.') or '$runs' in value
 
 
+def _walks_part_of_a_document(call):
+    """``iter_gridfs_file_ids(value, key)`` with a key that is not None."""
+    second = (call.args[1] if len(call.args) > 1 else
+              next((k.value for k in call.keywords if k.arg == 'parent_key'), None))
+    return second is not None and not (isinstance(second, ast.Constant)
+                                       and second.value is None)
+
+
 def uses_outside_the_accessor(path):
     """``[(line, what)]`` for each way *path* reaches rows around the accessor."""
     with open(os.path.join(REPO_ROOT, path)) as handle:
         tree = ast.parse(handle.read(), filename=path)
     docstrings = _docstrings(tree)
+
+    exempt = set()        # ids of walker references that are not uses
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == WALKER:
+            exempt |= {id(inner) for inner in ast.walk(node)}
+        elif (isinstance(node, ast.Call) and _walks_part_of_a_document(node)):
+            exempt.add(id(node.func))
+
     uses = []
     for node in ast.walk(tree):
         if (isinstance(node, ast.Constant) and isinstance(node.value, str)
                 and id(node) not in docstrings and _names_the_rows(node.value)):
             uses.append((node.lineno, f'names the field: {node.value[:40]!r}'))
-        elif isinstance(node, ast.Call):
-            func = node.func
-            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, 'id', None)
-            if name == 'iter_gridfs_file_ids' and path != WALKER_HOME:
-                uses.append((node.lineno, 'calls iter_gridfs_file_ids'))
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name == WALKER and alias.asname not in (None, WALKER):
+                    uses.append((node.lineno, f'imports {WALKER} as {alias.asname}'))
+        elif id(node) in exempt:
+            continue
+        elif ((isinstance(node, ast.Name) and node.id == WALKER)
+              or (isinstance(node, ast.Attribute) and node.attr == WALKER)):
+            uses.append((node.lineno, f'uses {WALKER} on a whole value'))
     return sorted(uses)
 
 
@@ -161,6 +188,13 @@ def test_the_allowlist_only_shrinks():
     ("{'$objectToArray': '$runs'}", 1),
     ("iter_gridfs_file_ids(doc)", 1),
     ("x.iter_gridfs_file_ids(doc)", 1),
+    ("iter_gridfs_file_ids(doc, None)", 1),
+    ("map(iter_gridfs_file_ids, docs)", 1),
+    ("from m import iter_gridfs_file_ids as walk", 1),
+    ("from m import iter_gridfs_file_ids", 0),
+    ("iter_gridfs_file_ids(value, key)", 0),
+    ("iter_gridfs_file_ids(value, parent_key=key)", 0),
+    ("def iter_gridfs_file_ids(v, k=None):\n    yield from iter_gridfs_file_ids(v, None)", 0),
     ("'reruns'", 0),
     ("'runs of the pipeline'", 0),
     ('def f():\n    """runs"""\n', 0),

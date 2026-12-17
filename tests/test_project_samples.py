@@ -201,3 +201,12 @@ def test_failed_upload_cleanup_treats_a_missing_document_as_naming_nothing():
 
 def test_the_field_name_is_spelled_once():
     assert project_samples.RUNS == 'runs'
+
+
+def test_an_empty_list_reads_as_no_samples_as_before():
+    """`or {}` read every empty stored value as no samples; so does rows()."""
+    tarfile = ObjectId()
+    doc = {'_id': ObjectId(), 'runs': [], 'tarfile': tarfile}
+    assert rows(doc) == {}
+    assert list(version_file_ids(doc)) == [tarfile]
+    assert [link for link in iter_backlinks(doc)] == [(tarfile, None, 'tarfile')]

@@ -3634,6 +3634,12 @@ def delete_project_version(request, project_name, version_id):
     # victim document is fetched for the snapshot because latest_project is the
     # head, which for an old-version delete is a different document.
     victim = collection_handle.find_one({'_id': ObjectId(version_id)}) or latest_project
+    # Both documents' file ids are read further down, after the chain has
+    # started to change. A document without its rows makes that read raise
+    # (project_samples), so ask now, while refusing still leaves nothing
+    # half-done.
+    project_samples.rows(victim)
+    project_samples.rows(latest_project)
     delete_event = provenance.record(
         audit_log_handle, provenance.DELETE_VERSION, request.user, victim,
         intended={'status': TOMBSTONE,
@@ -3719,6 +3725,10 @@ def delete_project_version(request, project_name, version_id):
             # 2026-08 chain repairs needed to know which version had been
             # promoted, not merely that something had been deleted.
             promoted_before = collection_handle.find_one({'_id': ObjectId(prev_linkid)})
+            if promoted_before is not None:
+                # Its file ids are read after the promotion below; refuse a
+                # document without its rows before anything is written.
+                project_samples.rows(promoted_before)
             promote_event = provenance.record(
                 audit_log_handle, provenance.PROMOTE_VERSION, request.user,
                 promoted_before,

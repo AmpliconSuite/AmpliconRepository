@@ -73,9 +73,15 @@ def discard_failed_upload_payload(projects, files, delete_file, project_id,
             if not candidate_id:
                 continue
             try:
-                document = projects.find_one({'_id': ObjectId(str(candidate_id))})
+                candidate_oid = ObjectId(str(candidate_id))
             except Exception:
-                document = None
+                # Not an ObjectId, so no document can have it as _id.
+                continue
+            # A lookup that fails is not a lookup that found nothing: it
+            # raises to the handler below, which keeps the whole payload. Read
+            # as "no such document", it would release the files the rollback
+            # version still names.
+            document = projects.find_one({'_id': candidate_oid})
             if document is not None:
                 keep |= _named_by(document)
 
