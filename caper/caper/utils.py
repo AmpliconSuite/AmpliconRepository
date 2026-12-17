@@ -117,17 +117,6 @@ def get_collection_handle(db_handle,collection_name):
     return db_handle[collection_name]
 
 
-def create_run_display(project):
-    """
-    Creates a flattened list of samples with underscores replacing spaces in keys.
-    """
-    return [
-        {key.replace(" ", "_"): value for key, value in sample.items()}
-        for run in project['runs']
-        for sample in project['runs'][run]
-    ]
-
-
 # since we use email and/or username to control project visibility,
 # we don't want a new, unknown user to come in and register an account
 # where the 'username' matches an existing account's email address.
@@ -435,41 +424,21 @@ def _fetch_sample_slice(match, sample_name):
     Sample_name}`` index (a few bytes per sample), instead of transferring the
     whole ``runs`` dict.  Returns ``(rows, prev_name, next_name)``.
     """
-    pipeline = [
-        {'$match': match},
-        {'$limit': 1},
-        {'$project': {
-            '_sample_index': {'$map': {
-                'input': {'$objectToArray': '$runs'},
-                'as': 'r',
-                'in': {'k': '$$r.k',
-                       's': {'$arrayElemAt': ['$$r.v.Sample_name', 0]}},
-            }},
-            '_matched': {'$filter': {
-                'input': {'$objectToArray': '$runs'},
-                'as': 'r',
-                'cond': {'$eq': [{'$arrayElemAt': ['$$r.v.Sample_name', 0]},
-                                 sample_name]},
-            }},
-        }},
-    ]
-    doc = next(iter(collection_handle.aggregate(pipeline)), None)
-    if doc is None:
+    found = project_samples.sample_index_and_match(collection_handle, match, sample_name)
+    if found is None:
         return None, None, None
+    sample_index, matched = found
 
     # Sorted by run key so prev/next ordering matches the previous implementation.
-    index = sorted(
-        ((entry.get('k'), entry.get('s')) for entry in doc.get('_sample_index') or []),
-        key=lambda kv: kv[0],
-    )
+    index = sorted(sample_index, key=lambda kv: kv[0])
     position = next(
         (i for i, (_, name) in enumerate(index) if name == sample_name), None)
     if position is None:
         return None, None, None
 
     matched_key = index[position][0]
-    rows = next((entry.get('v') for entry in doc.get('_matched') or []
-                 if entry.get('k') == matched_key), None)
+    rows = next((sample_rows for run_key, sample_rows in matched
+                 if run_key == matched_key), None)
 
     prev_name = index[position - 1][1] if position > 0 else None
     next_name = index[position + 1][1] if position < len(index) - 1 else None
@@ -486,7 +455,7 @@ def _fetch_sample_slice(match, sample_name):
 # largest thing a sample page fetched.  Everything else stays: ``ecDNA_context``
 # (the page reads it), ``sample_downloads`` (the download route increments it),
 # and the lookup-chain fields get_one_project_sans_runs needs.
-SAMPLE_ROUTE_PROJECTION = {'runs': 0, 'sample_data': 0}
+SAMPLE_ROUTE_PROJECTION = {**project_samples.WITHOUT_ROWS, 'sample_data': 0}
 
 
 def _sample_slice_from_index(project_id, sample_name, neighbours=True):
@@ -537,20 +506,8 @@ def get_one_sample_rows(project_name, sample_name):
             if indexed is not None:
                 return project, replace_space_to_underscore(indexed[0])
 
-            pipeline = [
-                {'$match': {'_id': project['_id']}},
-                {'$limit': 1},
-                {'$project': {
-                    '_matched': {'$filter': {
-                        'input': {'$objectToArray': '$runs'},
-                        'as': 'r',
-                        'cond': {'$eq': [
-                            {'$arrayElemAt': ['$$r.v.Sample_name', 0]},
-                            sample_name]},
-                    }},
-                }},
-            ]
-            doc = next(iter(collection_handle.aggregate(pipeline)), None)
+            matched = project_samples.samples_named(
+                collection_handle, {'_id': project['_id']}, [sample_name])
     except PyMongoError as exc:
         if getattr(exc, 'timeout', False):
             logging.warning(
@@ -563,11 +520,10 @@ def get_one_sample_rows(project_name, sample_name):
         project, rows, _, _ = get_one_sample(project_name, sample_name)
         return project, rows
 
-    if doc is None:
+    if matched is None:
         return project, None
 
-    matched = doc.get('_matched') or []
-    rows = matched[0].get('v') if matched else None
+    rows = matched[0][1] if matched else None
     if rows:
         rows = replace_space_to_underscore(rows)
     return project, rows
@@ -598,28 +554,15 @@ def fetch_sample_rows_by_name(project_id, sample_names, chunk_size=250):
 
     for start in range(0, len(wanted_all), chunk_size):
         wanted = wanted_all[start:start + chunk_size]
-        pipeline = [
-            {'$match': {'_id': project_id}},
-            {'$limit': 1},
-            {'$project': {
-                '_matched': {'$filter': {
-                    'input': {'$objectToArray': '$runs'},
-                    'as': 'r',
-                    'cond': {'$in': [
-                        {'$arrayElemAt': ['$$r.v.Sample_name', 0]}, wanted]},
-                }},
-            }},
-        ]
         with pymongo.timeout(page_query_timeout()):
-            doc = next(iter(collection_handle.aggregate(pipeline)), None)
-        if doc is None:
+            matched = project_samples.samples_named(
+                collection_handle, {'_id': project_id}, wanted)
+        if matched is None:
             continue
 
         # Sorted by run key, so a duplicated Sample_name resolves the same way
         # _fetch_sample_slice() resolves it.
-        for entry in sorted(doc.get('_matched') or [],
-                            key=lambda e: e.get('k') or ''):
-            rows = entry.get('v')
+        for _run_key, rows in sorted(matched, key=lambda entry: entry[0] or ''):
             if not rows:
                 continue
             name = rows[0].get('Sample_name')
@@ -640,7 +583,7 @@ def _get_one_sample_full_scan(project_name, sample_name):
     project = validate_project(get_one_project(project_name), project_name)
     prepare_project_linkid(project)
 
-    runs = project['runs']
+    runs = project_samples.rows(project)
     sample_keys = sorted(runs.keys())
 
     sample_out = None
@@ -1492,7 +1435,7 @@ def get_one_project_sans_runs(project_name_or_uuid, projection=None):
 
     # Projection to exclude the runs field
     if projection is None:
-        projection = {'runs': 0}
+        projection = project_samples.WITHOUT_ROWS
 
     try:
         project = collection_handle.find(

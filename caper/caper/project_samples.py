@@ -272,3 +272,105 @@ def save_rows(collection, query, sample_rows, set_fields=None, unset_fields=()):
         raise ValueError('set_fields writes rows as well; pass them as sample_rows')
     fields[RUNS] = sample_rows
     return update_version(collection, query, fields, unset_fields)
+
+
+# ---------------------------------------------------------------------------
+# Server-side reads
+#
+# Some readers ask the database for part of the rows rather than loading them
+# all: one sample, a few by name, the name of every sample, a few fields of
+# every row.  While the rows sit in the project document those are
+# aggregations over ``$objectToArray`` of it; after the move they are queries
+# on the rows' own collection.  Either way the callers see the same results.
+#
+# On the server, a document without rows reads as one with none (``$map`` and
+# ``$filter`` over a missing field give nothing), which is right for a
+# tombstone and the only answer an aggregation can give; ``rows()``'s refusal
+# applies to rows a caller holds.
+# ---------------------------------------------------------------------------
+
+def _samples_as_array(missing_as_empty=False):
+    rows_field = '$' + RUNS
+    if missing_as_empty:
+        return {'$objectToArray': {'$ifNull': [rows_field, {}]}}
+    return {'$objectToArray': rows_field}
+
+
+# The name a sample goes by on the server: its first feature row's.
+_FIRST_SAMPLE_NAME = {'$arrayElemAt': ['$$r.v.Sample_name', 0]}
+
+
+def sample_index_and_match(collection, match, sample_name):
+    """``(index, matched)`` for the first project *match* selects, in one round trip.
+
+    *index* is ``[(run key, first Sample_name)]`` for every sample, in stored
+    order: a few bytes a sample, for prev/next navigation.  *matched* is
+    ``[(run key, rows)]`` for the samples whose first row is named
+    *sample_name*, in stored order.  None when no project matches.
+    """
+    pipeline = [
+        {'$match': match},
+        {'$limit': 1},
+        {'$project': {
+            '_sample_index': {'$map': {
+                'input': _samples_as_array(),
+                'as': 'r',
+                'in': {'k': '$$r.k', 's': _FIRST_SAMPLE_NAME},
+            }},
+            '_matched': {'$filter': {
+                'input': _samples_as_array(),
+                'as': 'r',
+                'cond': {'$eq': [_FIRST_SAMPLE_NAME, sample_name]},
+            }},
+        }},
+    ]
+    doc = next(iter(collection.aggregate(pipeline)), None)
+    if doc is None:
+        return None
+    return ([(entry.get('k'), entry.get('s')) for entry in doc.get('_sample_index') or []],
+            [(entry.get('k'), entry.get('v')) for entry in doc.get('_matched') or []])
+
+
+def samples_named(collection, match, sample_names):
+    """``[(run key, rows)]``, in stored order, of the samples of the first
+    project *match* selects whose first row's ``Sample_name`` is one of
+    *sample_names*.  None when no project matches."""
+    pipeline = [
+        {'$match': match},
+        {'$limit': 1},
+        {'$project': {
+            '_matched': {'$filter': {
+                'input': _samples_as_array(),
+                'as': 'r',
+                'cond': {'$in': [_FIRST_SAMPLE_NAME, list(sample_names)]},
+            }},
+        }},
+    ]
+    doc = next(iter(collection.aggregate(pipeline)), None)
+    if doc is None:
+        return None
+    return [(entry.get('k'), entry.get('v')) for entry in doc.get('_matched') or []]
+
+
+def row_fields_by_sample(collection, match, fields, project_fields=(), **aggregate_options):
+    """A cursor over the projects *match* selects, carrying a few fields of every row.
+
+    Each result holds *project_fields* and ``samples``: one list per sample,
+    of one ``{alias: value}`` per feature row, where *fields* maps each alias
+    to the row field it reads.  Nothing else of a row leaves the database.
+    """
+    return collection.aggregate([
+        {'$match': match},
+        {'$project': {
+            **{field: 1 for field in project_fields},
+            'samples': {'$map': {
+                'input': _samples_as_array(missing_as_empty=True),
+                'as': 'run',
+                'in': {'$map': {
+                    'input': {'$ifNull': ['$$run.v', []]},
+                    'as': 'row',
+                    'in': {alias: f'$$row.{field}' for alias, field in fields.items()},
+                }},
+            }},
+        }},
+    ], **aggregate_options)

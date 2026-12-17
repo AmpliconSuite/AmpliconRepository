@@ -23,11 +23,9 @@ The allowlist holds counts, so a file that converts one use and adds a
 different one in the same commit passes.  Review catches that; the counts
 catch the common case, a new use added beside the old ones.
 
-The allowlist below is the step-1 work list, in counts per file.  A file over
-its count has gained a new way around the accessor: route it through
-``project_samples`` instead.  A file under its count has had one converted:
-lower the number in the same commit, so the list only ever shrinks.  Step 1 is
-done when the list is empty.
+The allowlist below was the step-1 work list, in counts per file, and is now
+empty: any use outside the accessor fails.  Route it through
+``project_samples`` instead, adding a function there if none fits.
 
 What this cannot see, and is tracked by ``docs/project-samples-design.md``
 instead:
@@ -55,14 +53,10 @@ ACCESSOR = 'caper/caper/project_samples.py'
 # The walker itself, which may recurse.
 WALKER = 'iter_gridfs_file_ids'
 
-# Remaining uses, by file.  Each line names what is left there and which part
-# of the step-1 plan (docs/project-samples-design.md, section 10) converts it.
-ALLOWED = {
-    # PR 5: server-side queries.
-    'caper/caper/cnv_coverage.py': 1,         # $objectToArray over $runs
-    'caper/caper/search.py': 3,
-    'caper/caper/utils.py': 9,
-}
+# Remaining uses, by file.  Empty since 2026-12-17: every reader and writer
+# that names the rows goes through the accessor.  Keep it empty; a use that
+# cannot go through it needs an accessor function, not a line here.
+ALLOWED = {}
 
 
 def _python_files():

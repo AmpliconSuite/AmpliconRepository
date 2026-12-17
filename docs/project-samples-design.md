@@ -1,9 +1,9 @@
 # Project samples: one document per sample (#735)
 
 Status: step 1 under way (branch `project-samples-accessor`, 2026-12-17): the
-accessor `caper/caper/project_samples.py` exists, and the file-in-use deciders
-and the maintenance scripts read through it (PR 1 and PR 2 below). No data has
-changed. The shape and rollout were agreed on
+accessor `caper/caper/project_samples.py` exists, and every reader and writer
+of the rows goes through it (PRs 1–5 below; step 1 is complete on the branch).
+No data has changed. The shape and rollout were agreed on
 [#735](https://github.com/AmpliconSuite/AmpliconRepository/issues/735#issuecomment-7794870845);
 this document restates them as a standalone design and adds the inventory of
 code that has to change. Where the agreed design looks incomplete, the point is
@@ -530,6 +530,23 @@ aggregations and the search slow path. These cannot be wrapped; they need the
 accessor's query methods (one sample, many samples by name, the name index,
 projected fields), implemented against `runs` now and against
 `project_samples` at the switch.
+
+Done on the branch (2026-12-17). The accessor's server-side reads are
+`sample_index_and_match` (the name index and one sample's rows, one round
+trip), `samples_named` (one or many samples by first-row name) and
+`row_fields_by_sample` (a few fields of every row, for the CNV report). Each
+builds the pipeline it replaced; `tests/test_project_samples_queries.py` runs
+the old pipelines beside them on the same documents and compares results. The
+one-sample route now asks `$in` of a one-name list where it asked `$eq`; the
+batch download already used `$in` on prod. The search slow path and the
+whole-document fallback read through `rows()`. `create_run_display` (dead,
+9.6) is deleted.
+
+**Step 1 is complete on the branch.** The guard's allowlist is empty: no
+application or script file names the rows outside the accessor. What it cannot
+see is listed in its docstring. Before step 3 writes the first sample
+document, B9's document deletes have to delete sample documents too, and
+open questions 1–5 need answers.
 
 ---
 
