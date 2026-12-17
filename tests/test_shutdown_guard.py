@@ -5,7 +5,10 @@ in the page's JavaScript.
 Before caper/shutdown_guard.py the flag reached the templates alone: on dev,
 2026-11-02, with it on, a /create-project/ POST and three run_uploader.py calls
 to /add_samples_to_project_api/ were all accepted and aggregated.  #808 added
-project and version deletes, the data-QC repairs and account deletion.
+project and version deletes, the data-QC repairs and account deletion.  Since
+2026-12-17 the guard refuses every unsafe request it does not list as allowed:
+the refused-route list had missed featuring a project, clearing caches and
+deleting a saved audit report.
 """
 
 import json
@@ -82,7 +85,12 @@ def test_other_requests_never_read_the_flag(flag, client):
     client.get('/accounts/delete/')
     client.post('/data-qc/fix-schema', data={'action': 'preview'})
     client.post('/admin-delete-user/', data={'action': 'select_user'})
-    client.post('/admin/auth/user/', data={'action': 'something_else'})
+    # Allowed while the flag is on: they only read, or touch the visitor's session.
+    client.post('/accounts/login/', data={})
+    client.post('/coamplification-graph/', data={})
+    client.post('/api/metadata-sheet-check/', data={})
+    client.post('/upload_api/keep-current/', data={})
+    client.post('/admin-prepare-shutdown/', data={})
 
     assert flag['reads'] == 0
 
@@ -564,3 +572,154 @@ def test_the_data_qc_page_runs_its_repairs_by_post(flag, users, monkeypatch):
         form = html[html.rindex('<form', 0, form_start):html.index('</form>', form_start)]
         assert 'method="post"' in form and 'csrfmiddlewaretoken' in form
         assert f'href="{path}"' not in html
+
+
+# ---------------------------------------------------------------------------
+# Refused unless allowed: writes nobody listed are refused too
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize('path, data, back_to', [
+    # The three found on dev 2026-12-17, none of them on the old list.
+    ('/admin-featured-projects/', {'project_id': 'x', 'featured': 'True'}, '/admin-featured-projects/'),
+    ('/admin-clear-cache/', {'clear_charts': 'true'}, '/admin-clear-cache/'),
+    ('/admin-project-files-report/', {'action': 'delete', 'report_id': 'x'},
+     '/admin-project-files-report/'),
+    ('/admin-stats/site_statistics/regenerate/', {}, '/'),
+    ('/admin-harmonization/', {'action': 'x'}, '/admin-harmonization/'),
+    ('/profile-update-notification-preferences/', {}, '/'),
+    ('/admin/auth/user/', {'action': 'something_else'}, '/admin/auth/user/'),
+    ('/accounts/email/', {'email': 'x@example.com'}, '/'),
+    ('/a-route-added-later/', {}, '/'),
+])
+def test_an_unlisted_write_is_refused(flag, client, path, data, back_to):
+    flag['on'] = True
+    response = client.post(path, data=data)
+
+    assert flag['reads'] == 1
+    _sent_back(response, back_to)
+
+
+def test_an_unlisted_write_is_sent_back_to_its_page(flag, client):
+    flag['on'] = True
+    response = client.post('/admin-featured-projects/', data={},
+                           HTTP_REFERER='http://localhost/admin-featured-projects/?page=2')
+
+    _sent_back(response, 'http://localhost/admin-featured-projects/?page=2')
+
+
+@pytest.mark.parametrize('method', ['put', 'patch', 'delete'])
+def test_other_unsafe_methods_are_refused(flag, client, method):
+    flag['on'] = True
+    response = getattr(client, method)('/project/000000000000000000000000/toggle_subscription')
+
+    assert response.status_code == 302
+    assert flag['reads'] == 1
+
+
+def test_a_page_script_is_refused_in_json(flag, client):
+    flag['on'] = True
+    response = client.post('/project/000000000000000000000000/toggle_subscription',
+                           HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+
+    assert response.status_code == 503
+    assert response['Retry-After']
+    assert json.loads(response.content) == {'error': SHUTDOWN_MESSAGE}
+
+
+@pytest.mark.parametrize('path, back_to', [
+    ('/create-project/', '/create-project/'),
+    ('/project/000000000000000000000000/edit', '/project/000000000000000000000000/edit'),
+])
+def test_the_upload_pages_script_is_handed_its_way_back(flag, client, path, back_to):
+    """project_upload_submit.html navigates to {'redirect': url}; a 503 would
+    leave the overlay on an HTTP error instead of the message."""
+    flag['on'] = True
+    response = client.post(path, data={'project_name': 'x'},
+                           HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+
+    assert response.status_code == 200
+    assert json.loads(response.content) == {'redirect': back_to}
+    assert [str(m) for m in response.wsgi_request._messages] == [SHUTDOWN_MESSAGE]
+
+
+def test_an_unlisted_write_reaches_the_view_when_the_flag_is_off(flag, users):
+    response = _signed_in(users()).post('/admin-featured-projects/', data={})
+
+    assert flag['reads'] == 1
+    # Not staff: the view's own decorator answers, not the guard.
+    assert response.status_code == 302 and '/notfound/' in response['Location']
+
+
+# ---------------------------------------------------------------------------
+# Admin tools that wrote on a GET
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def chart_clears(monkeypatch):
+    calls = []
+    monkeypatch.setattr('caper.views.invalidate_project_charts', calls.append)
+    monkeypatch.setattr('caper.neo4j_utils.clear_graph_cache',
+                        lambda project_ids=None: calls.append(('graphs', project_ids)) or 0)
+    return calls
+
+
+@pytest.mark.integration
+def test_a_get_does_not_clear_the_caches(flag, users, chart_clears):
+    response = _signed_in(users(is_staff=True)).get(
+        '/admin-clear-cache/?clear_charts=true&clear_graphs=true')
+
+    assert response.status_code == 302 and response['Location'] == '/admin-clear-cache/'
+    assert chart_clears == []
+
+
+@pytest.mark.integration
+def test_clearing_every_cache_is_a_post(flag, users, chart_clears):
+    response = _signed_in(users(is_staff=True)).post(
+        '/admin-clear-cache/', data={'clear_graphs': 'true'})
+
+    assert response.status_code == 302
+    assert chart_clears == [('graphs', None)]
+
+
+@pytest.mark.integration
+def test_the_cache_page_clears_by_post(flag, users, monkeypatch):
+    monkeypatch.setattr('caper.neo4j_utils.list_cached_graphs',
+                        lambda: [{'cache_key': 'k', 'project_ids': ['p'], 'size_bytes': 1}])
+    monkeypatch.setattr('caper.views.count_chart_caches', lambda: 4)
+
+    html = _signed_in(users(is_staff=True)).get('/admin-clear-cache/').content.decode()
+
+    for field in ('clear_charts', 'clear_graphs'):
+        at = html.index(f'name="{field}"')
+        form = html[html.rindex('<form', 0, at):html.index('</form>', at)]
+        assert 'method="post"' in form and 'csrfmiddlewaretoken' in form
+
+
+@pytest.mark.integration
+def test_site_statistics_regenerate_only_on_post(flag, users, monkeypatch):
+    calls = []
+    monkeypatch.setattr('caper.views_admin.regenerate_site_statistics',
+                        lambda: calls.append(1))
+    staff = _signed_in(users(is_staff=True))
+
+    staff.get('/admin-stats/site_statistics/regenerate/')
+    assert calls == []
+    response = staff.post('/admin-stats/site_statistics/regenerate/')
+    assert calls == [1]
+    assert response['Location'] == '/admin-stats/'
+
+
+# ---------------------------------------------------------------------------
+# The banner
+# ---------------------------------------------------------------------------
+
+BANNER = 'Site undergoing maintenance. Some features may be unavailable for a few minutes.'
+
+
+@pytest.mark.parametrize('on', [True, False])
+def test_every_page_carries_the_banner_while_the_flag_is_on(monkeypatch, client, on):
+    monkeypatch.setattr('caper.context_processor.get_shutdown_pending', lambda: on)
+
+    html = client.get('/privacy/').content.decode()
+
+    assert (BANNER in html) is on
