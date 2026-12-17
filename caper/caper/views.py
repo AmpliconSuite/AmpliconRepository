@@ -4151,7 +4151,8 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
         current_runs = dict(project.get('runs') or {})
 
         if runs != 0:
-            current_runs.update(runs)
+            # Stored in the current spelling: nothing repairs old ones on a read.
+            current_runs.update(replace_underscore_keys(runs))
         query = {'_id': ObjectId(project_name)}
         try:
             alias_name = form_dict['alias']
@@ -4175,11 +4176,14 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
         # while their feature rows had one.  Nothing displayed the stale cells
         # then (prod held no sample with an empty feature list), but every
         # reader of the cache would have.
-        # replace_space_to_underscore renames keys in place, so it gets copies:
-        # the runs written below keep their stored spellings.
+        # replace_underscore_keys returns copies, which replace_space_to_underscore
+        # may rename in place: the runs written below keep their stored spellings.
+        # It also makes a numeric Sample_name a string, which the table needs to
+        # sort the names of a document stored that way.
         sample_data = sample_data_from_feature_list(replace_space_to_underscore(
-            {key: [dict(feature) for feature in features or [] if isinstance(feature, dict)]
-             for key, features in current_runs.items()}))
+            replace_underscore_keys(
+                {key: [feature for feature in features or [] if isinstance(feature, dict)]
+                 for key, features in current_runs.items()})))
 
         # Remove any project members from the subscribers list
         current_subscribers = project.get('subscribers', [])
@@ -7281,9 +7285,9 @@ def _coamp_projects_by_name(project_list):
     to nothing gets ``(None, empty summary)``, which is what the callers
     reported for it before (``[0, 0]``, ``Unknown``).
     """
-    # Not through validate_project: that is the key-spelling repair hook, and
-    # it ends by re-reading the project in full.  The concat path still runs
-    # it on a cache miss, which is where a repair would be needed.
+    # Not through validate_project: it respells the whole runs in memory, which
+    # needs the payload and which a summary built from the manifest does not.
+    # The concat path still runs it on a cache miss.
     from .feature_index import coamp_summary_for_project
     resolved = {}
     for selected in project_list:
