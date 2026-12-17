@@ -19,6 +19,7 @@ from unittest.mock import patch
 
 import pytest
 from bson.objectid import ObjectId
+from django.test import RequestFactory
 from rest_framework.test import APIRequestFactory
 
 from conftest import (DATASET_SMALL_TAR, DATASET_SMALL_XLSX, POLL_TIMEOUT, _cleanup_project,
@@ -27,7 +28,7 @@ from test_version_file_sharing import _build_tar, versions  # noqa: F401 (a fixt
 
 from caper import project_replace, utils
 from caper.project_status import LIVE, SUPERSEDED, classify, status_flags
-from caper.shutdown_guard import _API_UPLOAD_RE
+from caper.shutdown_guard import is_allowed
 
 pytestmark = pytest.mark.integration
 
@@ -184,10 +185,11 @@ def test_an_unknown_project_is_404(admin):
 
 
 def test_shutdown_mode_covers_the_route_but_not_its_status():
-    assert _API_UPLOAD_RE.match('/upload_api/replace/abc/')
-    assert _API_UPLOAD_RE.match('/upload_api/')
+    post = RequestFactory().post
+    assert not is_allowed(post('/upload_api/replace/abc/'))
+    assert not is_allowed(post('/upload_api/'))
     # A deploy waits for these jobs, so a client must still be able to see them end.
-    assert not _API_UPLOAD_RE.match('/upload_api/replace-status/abc/')
+    assert is_allowed(post('/upload_api/replace-status/abc/'))
 
 
 # ---- The dry run ----

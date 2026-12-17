@@ -78,7 +78,7 @@
 
             {% if username %}
             <div id="delete_user_form_container" >
-                <form id="form__delete_user" action="/admin-delete-user/" method="post">
+                <form id="form__delete_user" action="/admin-delete-user/" method="post" data-shutdown-blocked>
                     {% csrf_token %}
                     <p>Are you sure you want to delete the selected user?</p>
                     <input id="delete_user_name" type="hidden" name="user_name" value="{{ username }}"/>
