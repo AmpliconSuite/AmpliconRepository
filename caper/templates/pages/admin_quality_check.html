@@ -64,7 +64,10 @@
                         </div>
                         <div class="modal-footer">
                         <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
-                        <a href="{% url 'change_database_dates' %}"><button type="button" class="btn btn-danger">Yes</button></a>
+                        <form method="post" action="{% url 'change_database_dates' %}" style="display: inline;" data-shutdown-blocked>
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-danger">Yes</button>
+                        </form>
                         </div>
                     </div>
                     </div>
@@ -96,7 +99,10 @@
                         </div>
                         <div class="modal-footer">
                         <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
-                        <a href="{% url 'update_sample_counts' %}"><button type="button" class="btn btn-danger">Yes</button></a>
+                        <form method="post" action="{% url 'update_sample_counts' %}" style="display: inline;" data-shutdown-blocked>
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-danger">Yes</button>
+                        </form>
                         </div>
                     </div>
                     </div>
@@ -150,7 +156,7 @@
                                 <a href="/project/{{ project.linkid }}" target="_blank" class="btn btn-sm btn-primary">
                                     <i class="fa fa-eye"></i> View
                                 </a>
-                                <form method="POST" action="{% url 'make_project_current' project.linkid %}" style="display: inline;">
+                                <form method="POST" action="{% url 'make_project_current' project.linkid %}" style="display: inline;" data-shutdown-blocked>
                                     {% csrf_token %}
                                     <button type="submit" class="btn btn-sm btn-success" onclick="return confirm('Set this project to current=True? This will make it visible in project listings.');">
                                         <i class="fa fa-check"></i> Make Current

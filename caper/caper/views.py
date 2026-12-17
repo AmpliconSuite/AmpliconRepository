@@ -316,9 +316,21 @@ def change_to_standard_date(date):
     return date
 
 
+def _data_qc_repair_refused_on_get(request):
+    """The data-QC repairs write every live project, so they run only from the
+    page's POST forms. Until #808 they ran on any GET, a followed link included."""
+    if request.method == 'POST':
+        return None
+    messages.info(request, 'Nothing was changed. Run this repair from its button on this page.')
+    return redirect('data_qc')
+
+
 def change_database_dates(request):
     if not request.user.is_staff:
         return redirect('/accounts/logout')
+    refused = _data_qc_repair_refused_on_get(request)
+    if refused:
+        return refused
 
     logging.debug('Starting to update timestamps...')
     projects = list(collection_handle.find(NOT_DELETED_QUERY))
@@ -354,6 +366,9 @@ def change_database_dates(request):
 def update_sample_counts(request):
     if not request.user.is_staff:
         return redirect('/accounts/logout')
+    refused = _data_qc_repair_refused_on_get(request)
+    if refused:
+        return refused
 
     logging.debug('Starting to update sample count for each project...')
     projects = get_projects_close_cursor(NOT_DELETED_QUERY)
@@ -3443,7 +3458,12 @@ def delete_whole_project(request, project_name):
     deletion by the button also closes the older versions -- the resolver stops
     serving them once their project's head is deleted -- and records each
     version's URL, under the name it had, in deleted_project_urls.
+
+    Only a POST deletes. Until #808 a GET did too, so a followed link was enough;
+    a GET now goes to the edit page, whose delete section asks first.
     """
+    if request.method != 'POST':
+        return redirect('edit_project_page', project_name=project_name)
     project = get_one_project(project_name)
     # Asked only here, not in project_delete(), which is also a step of every edit.
     # Read from the primary: a tag written a moment ago must not be missed.
@@ -7452,7 +7472,8 @@ def coamp_build_status(request):
 def clear_cache(request):
     """
     Clear the Neo4j graph cache and/or Django chart caches for selected projects or all projects.
-    Can be called via POST with selected_projects, or GET to clear all.
+    Every clear is a POST: selected_projects for some, clear_graphs / clear_charts for all.
+    A GET only shows the page.
     Restricted to administrators only.
     """
     from .neo4j_utils import clear_graph_cache
@@ -7463,10 +7484,10 @@ def clear_cache(request):
         return redirect('index')
     
     if request.method == 'POST':
-        # Clear cache for specific projects
         selected_projects = request.POST.getlist('selected_projects')
         clear_charts = request.POST.get('clear_charts', 'false').lower() == 'true'
-        
+        clear_graphs = request.POST.get('clear_graphs', 'false').lower() == 'true'
+
         if selected_projects:
             # Clear graph cache
             graph_count = clear_graph_cache(project_ids=selected_projects)
@@ -7483,17 +7504,7 @@ def clear_cache(request):
                 msg += f" Also cleared {chart_count} chart cache(s)."
             messages.success(request, msg)
             logging.info(f"User {request.user.username} cleared cache for projects: {selected_projects}, charts: {clear_charts}")
-        else:
-            messages.warning(request, "No projects selected to clear cache.")
-        
-        return redirect('clear_cache')
-    
-    elif request.method == 'GET':
-        # GET request with confirmation - clear_graphs and clear_charts are independent
-        clear_graphs = request.GET.get('clear_graphs', 'false').lower() == 'true'
-        clear_charts = request.GET.get('clear_charts', 'false').lower() == 'true'
-
-        if clear_graphs or clear_charts:
+        elif clear_graphs or clear_charts:
             msgs = []
 
             if clear_graphs:
@@ -7521,48 +7532,56 @@ def clear_cache(request):
                     msgs.append(f"Error clearing chart caches: {e}")
 
             messages.success(request, " ".join(msgs))
-            return redirect('clear_cache')
         else:
-            # Show confirmation page
-            from .neo4j_utils import list_cached_graphs
-            neo4j_error = None
-            cached_graphs = []
-            try:
-                cached_graphs = list_cached_graphs()
-            except Exception as e:
-                logging.warning(f"Could not connect to Neo4j when loading clear_cache page: {e}")
-                neo4j_error = f"Could not connect to Neo4j: {e}"
-            
-            # Count actual chart caches
-            actual_chart_count = count_chart_caches()
-            
-            # If count is -1, it means we couldn't determine exact count, estimate instead
-            if actual_chart_count == -1:
-                try:
-                    projects = list(collection_handle.find({}, {'_id': 1}))
-                    total_chart_caches = len(projects) * 2  # stackedbar + piechart per project
-                    is_estimate = True
-                except Exception as e:
-                    logging.warning(f"Error counting projects: {e}")
-                    total_chart_caches = 0
-                    is_estimate = True
-            else:
-                total_chart_caches = actual_chart_count
-                is_estimate = False
-            
-            return render(request, 'pages/clear_cache_confirm.html', {
-                'cached_graphs': cached_graphs,
-                'total_caches': len(cached_graphs),
-                'total_graph_bytes': sum(g.get('size_bytes') or 0 for g in cached_graphs),
-                'total_graph_nodes': sum(g.get('node_count') or 0 for g in cached_graphs),
-                'total_graph_edges': sum(g.get('edge_count') or 0 for g in cached_graphs),
-                'orphaned_caches': sum(1 for g in cached_graphs if g.get('orphaned')),
-                'total_chart_caches': total_chart_caches,
-                'chart_count_is_estimate': is_estimate,
-                'neo4j_error': neo4j_error,
-            })
+            messages.warning(request, "No projects selected to clear cache.")
+
+        return redirect('clear_cache')
+
+    if request.GET.get('clear_graphs') or request.GET.get('clear_charts'):
+        # Until #808 these query strings cleared every cache on a GET, so a
+        # followed or prefetched link did it. Clearing is now a POST, which
+        # shutdown mode can refuse; an old link only gets this message.
+        messages.info(request, 'Nothing was cleared. Use the buttons on this page.')
+        return redirect('clear_cache')
+
+    # Show confirmation page
+    from .neo4j_utils import list_cached_graphs
+    neo4j_error = None
+    cached_graphs = []
+    try:
+        cached_graphs = list_cached_graphs()
+    except Exception as e:
+        logging.warning(f"Could not connect to Neo4j when loading clear_cache page: {e}")
+        neo4j_error = f"Could not connect to Neo4j: {e}"
     
-    return redirect('index')
+    # Count actual chart caches
+    actual_chart_count = count_chart_caches()
+    
+    # If count is -1, it means we couldn't determine exact count, estimate instead
+    if actual_chart_count == -1:
+        try:
+            projects = list(collection_handle.find({}, {'_id': 1}))
+            total_chart_caches = len(projects) * 2  # stackedbar + piechart per project
+            is_estimate = True
+        except Exception as e:
+            logging.warning(f"Error counting projects: {e}")
+            total_chart_caches = 0
+            is_estimate = True
+    else:
+        total_chart_caches = actual_chart_count
+        is_estimate = False
+    
+    return render(request, 'pages/clear_cache_confirm.html', {
+        'cached_graphs': cached_graphs,
+        'total_caches': len(cached_graphs),
+        'total_graph_bytes': sum(g.get('size_bytes') or 0 for g in cached_graphs),
+        'total_graph_nodes': sum(g.get('node_count') or 0 for g in cached_graphs),
+        'total_graph_edges': sum(g.get('edge_count') or 0 for g in cached_graphs),
+        'orphaned_caches': sum(1 for g in cached_graphs if g.get('orphaned')),
+        'total_chart_caches': total_chart_caches,
+        'chart_count_is_estimate': is_estimate,
+        'neo4j_error': neo4j_error,
+    })
 
 
 def _graph_threshold(value, default):

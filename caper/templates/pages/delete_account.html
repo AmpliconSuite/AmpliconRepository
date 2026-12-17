@@ -120,7 +120,7 @@ project names would be asking for consent to something unread.
 
         <hr>
 
-        <form method="post" action="{% url 'delete_account' %}">
+        <form method="post" action="{% url 'delete_account' %}" data-shutdown-blocked>
             {% csrf_token %}
             <div class="row">
                 <div class="col-md-12">

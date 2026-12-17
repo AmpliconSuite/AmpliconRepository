@@ -913,8 +913,14 @@ def admin_backup_download(request, kind):
 # wrapper in views for site stats to keep the import of site_stats.py out of urls.py
 @user_passes_test(lambda u: u.is_staff, login_url="/notfound/")
 def site_stats_regenerate(request):
-    regenerate_site_statistics()
-    return admin_stats(request)
+    # A POST from the button on /admin-stats/. Until #808 it was a link, so a GET
+    # (a followed or prefetched link) rewrote site_statistics; that is now a no-op.
+    if request.method == 'POST':
+        regenerate_site_statistics()
+        messages.success(request, 'Site statistics regenerated.')
+    else:
+        messages.info(request, 'Nothing was changed. Use the button on this page.')
+    return redirect('admin_stats')
 
 
 @user_passes_test(lambda u: u.is_staff, login_url="/notfound/")
@@ -2095,8 +2101,13 @@ def admin_project_files_report(request):
         'total_projects': len(project_reports)
     }
     
-    saved_reports_collection.insert_one(saved_report)
-    logger.info(f"Auto-saved report for pattern '{file_pattern}' by {request.user.username}")
+    # The search is a read, so it still runs in shutdown mode; only keeping the
+    # report is skipped, as the guard refuses deleting one (shutdown_guard.py).
+    from .context_processor import get_shutdown_pending
+    report_saved = not get_shutdown_pending()
+    if report_saved:
+        saved_reports_collection.insert_one(saved_report)
+        logger.info(f"Auto-saved report for pattern '{file_pattern}' by {request.user.username}")
     
     # Refresh the saved reports list to include the newly saved report
     all_saved_reports = list(saved_reports_collection.find().sort('created_at', -1))
@@ -2117,7 +2128,7 @@ def admin_project_files_report(request):
         'SITE_TITLE': settings.SITE_TITLE,
         'saved_reports': all_saved_reports,
         'is_loaded_report': False,
-        'report_auto_saved': True,
+        'report_auto_saved': report_saved,
         **audit_ctx,
     })
 
