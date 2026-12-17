@@ -263,7 +263,7 @@ They are separate mechanisms that compose:
 
 | | Keeps out | Stored in |
 |---|---|---|
-| Shutdown mode | users (new uploads, with a banner) | `system_settings/system_flags.shutdown_pending` |
+| Shutdown mode | users (uploads, deletes, data repairs and account deletion, with a banner) | `system_settings/system_flags.shutdown_pending` |
 | Operator lock | other operators | `system_settings/ops_lock` |
 
 The deploy runbooks in the wiki become:

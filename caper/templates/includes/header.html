@@ -3,6 +3,14 @@
     {{ SERVER_IDENTIFICATION_BANNER | safe }}
 </div>
 {% endif %}
+{% if SHUTDOWN_PENDING %}
+{# Shutdown mode (Admin > Server > Shutdown & Registration): every page says so. #}
+<div class="shutdown-banner" role="status"
+     style="width: 100%; background-color: #fff3cd; color: #664d03; border-bottom: 1px solid #ffe69c; text-align: center; padding: 8px 10px; font-weight: 500;">
+    <i class="fa fa-wrench" aria-hidden="true"></i>
+    Site undergoing maintenance. Some features may be unavailable for a few minutes.
+</div>
+{% endif %}
 
 <style>
 /* Modal styles */

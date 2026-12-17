@@ -1096,17 +1096,18 @@ def test_validate_project_does_not_fetch_the_document_again(monkeypatch):
     assert utils.validate_project(project, str(project['_id'])) is project
 
 
-def test_validate_project_hands_back_the_runs_it_rewrote(monkeypatch):
+def test_validate_project_hands_back_the_runs_it_respelled_and_writes_nothing(monkeypatch):
     """#181: a sample opened right after creation needs the underscore keys.
 
-    The rewrite goes to the database and must also be what the caller gets,
-    without depending on a re-read that a replica may answer stale.
+    The caller gets the respelled rows in memory, without depending on a
+    re-read that a replica may answer stale, and nothing is stored (#809).
     """
     from caper import utils
 
     writes = []
-    monkeypatch.setattr(utils.collection_handle, 'update_one',
-                        lambda query, update: writes.append(update))
+    for method in ('update_one', 'update_many', 'replace_one'):
+        monkeypatch.setattr(utils.collection_handle, method,
+                            lambda *args, **kwargs: writes.append(args))
     monkeypatch.setattr(utils, 'get_one_project', lambda *a, **k: None)
 
     project = {'_id': ObjectId(), 'runs': {'sample_1': [{'Sample name': 12,
@@ -1114,7 +1115,7 @@ def test_validate_project_hands_back_the_runs_it_rewrote(monkeypatch):
     result = utils.validate_project(project, str(project['_id']))
 
     assert result['runs'] == {'sample_1': [{'Sample_name': '12', 'AA_directory': 'x'}]}
-    assert writes == [{'$set': {'runs': result['runs']}}]
+    assert writes == []
 
 
 def test_project_runs_is_one_accessor_shared_by_its_readers():
