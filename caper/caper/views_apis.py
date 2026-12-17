@@ -27,7 +27,7 @@ from rest_framework import status
 
 from .email_contact import contact_context, reply_to
 from .project_status import LIVE, classify, iter_previous_versions, status_query
-from . import deleted_projects, lineage
+from . import deleted_projects, lineage, project_samples
 
 from threading import Thread
 
@@ -153,7 +153,7 @@ class FileUploadView(APIView):
         if multifile:
             project['project_name'] = actual_proj_name
         logging.info('the project is here: ')
-        new_id = collection_handle.insert_one(project)
+        new_id = project_samples.insert_version(collection_handle, project)
         # A chain of one, as the site's create paths make; without it every
         # later version is left off the chain too (#750).
         lineage.link_new_version(collection_handle, new_id.inserted_id, None)

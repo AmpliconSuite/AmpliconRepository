@@ -481,6 +481,27 @@ runs, derived_fields)`, still as `$set runs`. Lands after #809 has removed
 `validate_project`'s write. A14 (when ingested files count as named) is decided
 here.
 
+Done on the branch (2026-12-17). The accessor's writers are `save_rows`
+(rows and the fields derived from them, one update: B2, B3), `insert_version`
+(a new document with its rows, set in memory by `set_rows`: B1, B4–B6, the API
+upload), `update_version` (an update whose `$set` may reach into rows by
+`row_path`: B1's placeholder `$set`, B8, B15), and `set_rows` for in-memory
+copies (B3's statistics snapshot, `validate_project`). Each is today the one
+pymongo call it replaced. `update_version` refuses to `$unset` rows, and
+`insert_version` refuses a document without them. B11 and B12 read through
+`rows()`/`sample_count()`. A14 is unchanged: uploaded files count as named
+when `save_rows` returns, and the test that pins that ordering now anchors on
+it. `test_index_event_coverage` counts the three writers as writes to the
+projects collection; it found every write it found before, plus `_create_project`'s
+placeholder `$set`, which it had missed.
+
+Notes for PR 4: `feature_index` loads with `INDEX_SOURCE_PROJECTION`, which
+names the rows but not the tombstone markers; once it reads through `rows()`
+that projection needs `ROW_FIELDS`. And `views.py` reads `'runs'` as a key of
+the aggregator's run-file JSON (the uploaded run file, the CSV export), which
+is a file format, not the document field; those uses need a name of their own
+rather than the accessor.
+
 **PR 4: whole-set readers.** C1–C2, C8–C17, C19–C25, D1: page, downloads,
 edit pages, statistics, feature index and digest, harmonization, coamp, admin
 pages, API sample endpoints. Mechanical once PR 1 exists, but large; it can be

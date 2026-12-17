@@ -789,7 +789,8 @@ def test_ingestion_discards_files_it_cannot_record():
 
     # The reset must come AFTER the update that records the ids, otherwise a
     # later failure would delete files the project legitimately references.
-    record_at = source.index('collection_handle.update_one(query, new_val)')
+    # That update is the rows save: the ids are named by the rows.
+    record_at = source.index('project_samples.save_rows(collection_handle, query, runs')
     reset_at = source.index('uploaded_file_ids = []', record_at)
     discard_at = source.index('discard_unrecorded_gridfs_files(delete_gridfs_file, stranded)')
     assert record_at < reset_at < discard_at

@@ -15,8 +15,10 @@ from typing import Any, Dict, List, Optional, Tuple
 # predicate, and the whole point of project_status is that there is one copy.
 try:
     from .project_status import DELETE_FLAG_QUERY, matches
+    from . import project_samples
 except ImportError:  # executed as a standalone script
     from project_status import DELETE_FLAG_QUERY, matches
+    import project_samples
 
 # Import the database utilities from utils module
 # Adjust the import based on your project structure
@@ -687,10 +689,10 @@ def run_fix_schema(
             if apply_changes:
                 set_updates = _build_set_updates(doc, current_doc_changes_log)
                 if set_updates:
-                    collection.update_one(
-                        {"_id": doc["_id"]},
-                        {"$set": set_updates},
-                    )
+                    # Through the accessor: the paths come from the schema's
+                    # node names, and those under the rows write rows.
+                    project_samples.update_version(
+                        collection, {"_id": doc["_id"]}, set_updates)
                     documents_updated += 1
 
         if made_changes_to_this_doc or current_doc_issues_log or remaining_errors:

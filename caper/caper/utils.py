@@ -1634,7 +1634,7 @@ def validate_project(project, project_name):
         # rewritten (0.6-0.7 s for HMF's 15 MB document, measured on dev
         # 2026-10-16), and a re-read can be served by a replica that has not
         # yet seen a write.
-        project['runs'] = replace_underscore_keys(existing_runs)
+        project_samples.set_rows(project, replace_underscore_keys(existing_runs))
 
     return project
 

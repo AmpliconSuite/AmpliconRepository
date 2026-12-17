@@ -34,7 +34,7 @@ from bson import ObjectId, json_util
 from bson.errors import InvalidId
 from django.core.management.base import BaseCommand, CommandError
 
-from caper import ops_lock
+from caper import ops_lock, project_samples
 from caper.project_events import project_changed, project_removed
 from caper.project_status import LIVE, classify, status_query
 from caper.utils import collection_handle_primary, normalize_visibility_field
@@ -61,16 +61,17 @@ def nan_paths(document):
     def note(table, field):
         table[field] = table.get(field, 0) + 1
 
-    for sample_key, features in (document.get('runs') or {}).items():
+    # Counted under 'runs.<field>', as the report has always labelled them.
+    for sample_key, features in project_samples.rows(document).items():
         for index, feature in enumerate(features or []):
             if not isinstance(feature, dict):
                 continue
             for field, value in feature.items():
                 if _is_nan(value):
-                    paths.append(f'runs.{sample_key}.{index}.{field}')
-                    note(counts, f'runs.{field}')
+                    paths.append(project_samples.row_path(sample_key, index, field))
+                    note(counts, f'{project_samples.RUNS}.{field}')
                 elif isinstance(value, (dict, list)) and _has_nested_nan(value):
-                    note(nested, f'runs.{field}')
+                    note(nested, f'{project_samples.RUNS}.{field}')
     for index, row in enumerate(document.get('sample_data') or []):
         if not isinstance(row, dict):
             continue
@@ -148,8 +149,9 @@ class Command(BaseCommand):
             # Read again, whole, for the statistics; the scan kept only ids.
             before = projects.find_one({'_id': document['_id'], 'date': document['date']})
             # Every edit stamps `date`; an unchanged date means nothing rewrote the document since it was read.
-            result = projects.update_one({'_id': document['_id'], 'date': document['date']},
-                                         {'$set': {path: None for path in paths}})
+            result = project_samples.update_version(
+                projects, {'_id': document['_id'], 'date': document['date']},
+                {path: None for path in paths})
             if before is None or result.modified_count != 1:
                 self.stdout.write(f"{document['_id']}: changed since it was read; left alone")
                 continue

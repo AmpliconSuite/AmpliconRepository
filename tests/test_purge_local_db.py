@@ -236,3 +236,14 @@ def test_purging_all_project_data_drops_the_sample_rows_collection(capsys):
     from caper.project_samples import COLLECTION
     purge_local_db.purge_project_data(db_handle=None, execute=False)
     assert COLLECTION in capsys.readouterr().out
+
+
+def test_the_reference_type_report_refuses_a_project_loaded_without_its_rows():
+    import pytest
+    from caper.project_samples import MissingSampleRows
+
+    doc = {'_id': ObjectId(), 'current': True, 'delete': False,
+           'tarfile': ObjectId(), 'previous_versions': []}
+    with pytest.raises(MissingSampleRows):
+        purge_local_db.report_gridfs_usage_by_reference_type(
+            FakeDb([doc], []), scope='all')

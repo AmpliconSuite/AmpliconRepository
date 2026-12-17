@@ -150,13 +150,102 @@ def version_file_ids(doc):
     def walk():
         for key, value in doc.items():
             if key == RUNS:
-                yield from iter_gridfs_file_ids(sample_rows, key)
+                yield from _row_file_ids(sample_rows)
             else:
                 yield from iter_gridfs_file_ids(value, key)
         if RUNS not in doc:
             # A tombstone: rows() returned {} and there is nothing to add.
             # Written out so the step that moves rows out of the document has
             # an obvious place to add them.
-            yield from iter_gridfs_file_ids(sample_rows, RUNS)
+            yield from _row_file_ids(sample_rows)
 
     return walk()
+
+
+def _row_file_ids(sample_rows):
+    # Run keys are sample positions or names, never file slots.  Walked as the
+    # generic walker walks a document, a sample stored under a key that is
+    # also a slot name ('tarfile') is read as a slot holding a list, and its
+    # files are not found; iter_backlinks never made that mistake.
+    for features in sample_rows.values():
+        yield from iter_gridfs_file_ids(features)
+
+
+# ---------------------------------------------------------------------------
+# Writers
+#
+# Every write that puts rows into storage comes through one of these.  Today
+# each is the one pymongo call it replaces, so nothing about a write changes:
+# what they buy is that the step which moves rows into their own collection
+# changes these functions and none of their callers.  That step is also where
+# the save protocol (new revision, count check, marker switch) is added, so
+# each function here is a whole save: rows and every field derived from them
+# go in one call, as they went in one update before.
+# ---------------------------------------------------------------------------
+
+def set_rows(doc, sample_rows):
+    """Put *sample_rows* into *doc* in memory, replacing any it held.
+
+    For a document about to be written whole with ``insert_version``, and for
+    in-memory copies that stand for a document after an edit (statistics are
+    counted from them).  Never followed by a write of the document's own.
+    """
+    doc[RUNS] = sample_rows
+    return doc
+
+
+def insert_version(collection, doc):
+    """Insert a new project document, rows included.  Returns the insert result.
+
+    *doc* carries its rows from ``set_rows``; a placeholder or an empty
+    version carries ``{}``.
+    """
+    rows(doc)
+    return collection.insert_one(doc)
+
+
+def row_path(run_key, index, field):
+    """The update path of one field of one feature row: ``field`` of the
+    *index*-th row of the sample stored under *run_key*."""
+    return f'{RUNS}.{run_key}.{index}.{field}'
+
+
+def is_row_path(path):
+    """True when an update path writes rows: all of them, or part of one."""
+    return path == RUNS or path.startswith(RUNS + '.')
+
+
+def update_version(collection, query, set_fields, unset_fields=()):
+    """One ``update_one`` on a project document whose ``$set`` may write rows.
+
+    *set_fields* maps update paths to values, and may write rows whole (see
+    ``save_rows``) or by ``row_path``; the rest are the document's own fields.
+    *unset_fields* names fields to remove, never rows.  Returns the update
+    result.
+
+    Use this, not ``update_one``, for any update that writes rows.  An update
+    that writes none can go straight to the collection.
+    """
+    unset_fields = list(unset_fields)
+    for path in unset_fields:
+        if is_row_path(path):
+            raise ValueError(f'{path!r} would unset sample rows; '
+                             f'save {{}} with save_rows instead')
+    update = {'$set': dict(set_fields)}
+    if unset_fields:
+        update['$unset'] = {path: '' for path in unset_fields}
+    return collection.update_one(query, update)
+
+
+def save_rows(collection, query, sample_rows, set_fields=None, unset_fields=()):
+    """Replace a version's rows, and set *set_fields* in the same update.
+
+    *set_fields* carries everything derived from the rows (``Oncogenes``,
+    ``Classification``, ``sample_data``, ``sample_count``, ...), so the
+    document never holds rows and derived fields from two different saves.
+    """
+    fields = dict(set_fields or {})
+    if any(is_row_path(path) for path in fields):
+        raise ValueError('set_fields writes rows as well; pass them as sample_rows')
+    fields[RUNS] = sample_rows
+    return update_version(collection, query, fields, unset_fields)

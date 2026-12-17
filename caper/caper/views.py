@@ -375,7 +375,7 @@ def update_sample_counts(request):
 
     for project in projects:
         # Update current project sample count
-        sample_count = len(project['runs'])
+        sample_count = project_samples.sample_count(project)
         new_values = {"$set": {'sample_count': sample_count}}
         query = combine(NOT_DELETED_QUERY, _id=project['_id'])
         collection_handle.update_one(query, new_values)
@@ -4182,10 +4182,11 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
         new_project_name = form_dict['project_name']
 
         logging.info(f"project name: {project_name}  change to {new_project_name}")
-        # Create a deep copy to avoid holding reference to original
-        # .get, because editing an emptied project's metadata reaches here and
-        # a tombstone carries no runs.
-        current_runs = dict(project.get('runs') or {})
+        # A copy, to avoid holding a reference to the original.  An emptied
+        # project's metadata edit reaches here with a tombstone, which has no
+        # rows: rows() reads that as none, and refuses a document loaded
+        # without them.
+        current_runs = dict(project_samples.rows(project))
 
         if runs != 0:
             # Stored in the current spelling: nothing repairs old ones on a read.
@@ -4226,7 +4227,7 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
         current_subscribers = project.get('subscribers', [])
         updated_subscribers = [email for email in current_subscribers if email not in form_dict['project_members']]
 
-        new_val = {"$set": {'project_name': new_project_name, 'runs': current_runs,
+        new_val = {"$set": {'project_name': new_project_name,
                             'description': form_dict['description'], 'date': get_date(),
                             'private': normalize_visibility_field(form_dict['private']),
                             'sample_data': sample_data,
@@ -4255,7 +4256,9 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
                 new_val.setdefault('$set', {})[version_field] = value
 
         if form.is_valid():
-            collection_handle.update_one(query, new_val)
+            project_samples.save_rows(collection_handle, query, current_runs,
+                                      set_fields=new_val['$set'],
+                                      unset_fields=new_val.get('$unset', {}))
             # Visibility is the project's, not this version's: older versions
             # must not keep a setting the owner has just changed.
             lineage.sync_chain_visibility(
@@ -4267,7 +4270,7 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
             samples_were_removed = (
                 samples_to_remove
                 and len(samples_to_remove) > 0
-                and len(current_runs) != len(project.get('runs', {}))
+                and len(current_runs) != project_samples.sample_count(project)
             )
             if samples_were_removed:
                 # Samples were removed (possibly alongside a privacy change).
@@ -4278,15 +4281,15 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
                 new_visibility = normalize_visibility_field(new_privacy)
 
                 # Build an in-memory snapshot of the updated project for adding stats.
-                updated_project_snapshot = dict(project)
-                updated_project_snapshot['runs'] = current_runs
+                updated_project_snapshot = project_samples.set_rows(
+                    dict(project), current_runs)
                 updated_project_snapshot['private'] = normalize_visibility_field(form_dict['private'])
 
                 project_removed(project, old_visibility)
                 project_changed(updated_project_snapshot, new_visibility)
                 logging.debug(
                     f"Site stats updated after sample removal: "
-                    f"{len(project.get('runs', {}))} → {len(current_runs)} samples"
+                    f"{project_samples.sample_count(project)} → {len(current_runs)} samples"
                 )
             else:
                 # No samples removed – only a potential privacy change.
@@ -4575,7 +4578,6 @@ def insert_new_version_placeholder(temp_proj_id, project_name, user, visibility)
         'owner': user.username if authenticated else 'anonymous',
         'private': visibility,
         'sample_count': 0,
-        'runs': {},  # Empty dictionary, not list
         **status_flags(LIVE),  # the new version becomes the chain head
         # Seed project_members with the owner so the profile page query finds this
         # placeholder immediately and access-control lets the owner view/delete it
@@ -4585,7 +4587,8 @@ def insert_new_version_placeholder(temp_proj_id, project_name, user, visibility)
             getattr(user, 'email', None) if authenticated else None,
         })),
     }
-    collection_handle.insert_one(placeholder_project)
+    project_samples.set_rows(placeholder_project, {})
+    project_samples.insert_version(collection_handle, placeholder_project)
     # Index-only, deliberately.  The placeholder is LIVE from this
     # moment, so it is indexable, and an indexable project with no
     # manifest row makes index_coverage() report the index incomplete --
@@ -5533,11 +5536,10 @@ def extract_project_files(tarfile, file_location, project_data_path, project_id,
         else:
             runs = process_metadata_no_request(replace_underscore_keys(runs), old_extra_metadata = old_extra_metadata, remap_name_to_alias=remap_names_to_alias )
 
-        new_val = {"$set": {'runs': runs,
-                            'Oncogenes': get_project_oncogenes(runs),
-                            # See the note at the edit path above: derived from
-                            # runs, so it must be refreshed whenever runs is.
-                            'Classification': get_project_classifications(runs)}}
+        derived = {'Oncogenes': get_project_oncogenes(runs),
+                   # See the note at the edit path above: derived from
+                   # runs, so it must be refreshed whenever runs is.
+                   'Classification': get_project_classifications(runs)}
 
         get_tool_versions(project, runs)
         version_keys = [
@@ -5546,9 +5548,9 @@ def extract_project_files(tarfile, file_location, project_data_path, project_id,
         ]
         tool_versions = {k: project[k] for k in version_keys if k in project}
 
-        new_val["$set"].update(tool_versions)
+        derived.update(tool_versions)
 
-        collection_handle.update_one(query, new_val)
+        project_samples.save_rows(collection_handle, query, runs, set_fields=derived)
 
         # The samples only exist as of this write. The site statistics were
         # taken when the document was inserted and do not change here, but the
@@ -5760,7 +5762,6 @@ def create_empty_project(request):
             'date': current_date,
             'private': 'private',  # Empty projects can only be private
             'project_members': project_members,
-            'runs': {},  # Empty run dictionary
             'Oncogenes': [],
             'Classification': [],
             'linkid': ObjectId(),  # Generate a new linkid
@@ -5781,8 +5782,9 @@ def create_empty_project(request):
         if alias:
             project['alias'] = alias
 
-        # Insert the project into MongoDB
-        result = collection_handle.insert_one(project)
+        # Insert the project into MongoDB, with no samples
+        project_samples.set_rows(project, {})
+        result = project_samples.insert_version(collection_handle, project)
         project_id = str(result.inserted_id)
 
         # Update project with its own ID
@@ -6504,7 +6506,6 @@ def create_project(request):
             'owner': request.user.username if request.user.is_authenticated else 'anonymous',
             'private': normalize_visibility_field(form_dict.get('private', 'private')),
             'sample_count': 0,
-            'runs': {},  # Empty dictionary, not list
             **status_flags(LIVE),  # live head of a new chain
             # Seed project_members with the owner so the profile page query finds this
             # placeholder immediately and access-control lets the owner view/delete it
@@ -6515,7 +6516,8 @@ def create_project(request):
             })),
         }
         
-        collection_handle.insert_one(placeholder_project)
+        project_samples.set_rows(placeholder_project, {})
+        project_samples.insert_version(collection_handle, placeholder_project)
         # Index-only; see the note on the edit path's placeholder for why this
         # must not be project_changed().
         project_content_changed(placeholder_project['_id'])
@@ -6624,7 +6626,7 @@ def _create_project(form, request, extra_metadata_file_fp = None, old_extra_meta
         project_data_path = f"tmp/{tmp_id}"
 
         # Create new project
-        new_id = collection_handle.insert_one(project)
+        new_id = project_samples.insert_version(collection_handle, project)
         project_changed(project, normalize_visibility_field(project['private']))
         project_id = new_id.inserted_id
 
@@ -6662,16 +6664,11 @@ def _create_project(form, request, extra_metadata_file_fp = None, old_extra_meta
         # Remove placeholder-specific fields and ensure project_name doesn't have "(Processing...)"
         update_fields = {k: v for k, v in project.items() if k not in ['_id']}
 
-        # Remove aggregation-specific placeholder fields
-        collection_handle.update_one(
-            {'_id': project_id},
-            {"$set": update_fields,
-             "$unset": {
-                 'aggregation_in_progress': '',
-                 'original_project_name': '',
-                 'owner': ''
-             }}
-        )
+        # Remove aggregation-specific placeholder fields.  update_fields
+        # carries the rows build_project_document put in the document.
+        project_samples.update_version(
+            collection_handle, {'_id': project_id}, update_fields,
+            unset_fields=('aggregation_in_progress', 'original_project_name', 'owner'))
         # The placeholder was inserted as LIVE before aggregation started, but
         # without pointers: until the real document lands there is nothing to
         # append to a chain, and a failed aggregation must not leave a chain
@@ -6917,7 +6914,7 @@ def build_project_document(project, form, form_dict, user, runs, project_tar_id,
     project['update_date'] = get_date()
     user_list = create_user_list(form_dict['project_members'], current_user)
     project['project_members'] = user_list
-    project['runs'] = replace_underscore_keys(runs)
+    project_samples.set_rows(project, replace_underscore_keys(runs))
     project['Oncogenes'] = get_project_oncogenes(runs)
     project['Classification'] = get_project_classifications(runs)
     project['FINISHED?'] = False
@@ -7372,7 +7369,7 @@ def concat_projects(project_list):
         project_id = project['_id']
 
         # Process all samples for this project in one batch
-        project_samples = []
+        sample_frames = []
         samples_per_project[project_name] = [0, 0]
 
         for sample_data in project['runs'].values():
@@ -7386,7 +7383,7 @@ def concat_projects(project_list):
             if 'Reference_version' not in sample_df.columns:
                 sample_df['Reference_version'] = ref_genome
 
-            project_samples.append(sample_df)
+            sample_frames.append(sample_df)
             sample_count += 1
             samples_per_project[project_name][0] += 1
             if 'Classification' in sample_df.columns:
@@ -7394,12 +7391,12 @@ def concat_projects(project_list):
                 samples_per_project[project_name][1] += ecdna_count
 
         # Batch concatenate all samples for this project
-        if project_samples:
-            project_df = pd.concat(project_samples, ignore_index=True)
+        if sample_frames:
+            project_df = pd.concat(sample_frames, ignore_index=True)
             all_samples.append(project_df)
 
         logging.debug(
-            f"Processed project {project_name} with {len(project_samples)} samples")
+            f"Processed project {project_name} with {len(sample_frames)} samples")
 
     # If no valid projects, return empty DataFrame
     if not all_samples:
