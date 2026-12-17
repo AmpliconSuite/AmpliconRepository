@@ -394,6 +394,7 @@ WRITE_TOOLS = [
     'caper/caper/management/commands/harmonization_decision_evidence.py',
     'caper/caper/management/commands/harmonization_mark.py',
     'caper/caper/management/commands/refresh_sample_data.py',
+    'caper/caper/management/commands/repair_nan_metadata.py',
 ]
 
 
