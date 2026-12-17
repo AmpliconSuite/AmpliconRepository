@@ -28,13 +28,24 @@ legitimate and common (empty versions, failed aggregations, upload
 placeholders) and reads as ``{}``.
 """
 
-from .project_status import is_tombstone
+from .project_status import TOMBSTONE_MARKER_FIELDS, is_tombstone
 from .project_version_cleanup import iter_gridfs_file_ids
 
 
 RUNS = 'runs'
 """The field the rows live in until the move.  Spelled here and nowhere else
 in application code; ``tests/test_project_samples_guard.py`` enforces that."""
+
+ROW_FIELDS = (RUNS, *TOMBSTONE_MARKER_FIELDS)
+"""What a projection must include for ``rows()`` to answer.
+
+The rows alone are not enough: a tombstone has none, and without its markers
+in the projection it cannot be told from a document whose rows were left out,
+so ``rows()`` raises for it.  Include these, never ``RUNS`` by itself."""
+
+COLLECTION = 'project_samples'
+"""The collection the rows move to.  Nothing writes it yet; it is named here
+so that code dropping the project data wholesale drops it too."""
 
 
 class MissingSampleRows(LookupError):
@@ -102,6 +113,19 @@ def is_empty(doc):
     without its rows being read.
     """
     return bool(doc.get('EMPTY?')) or not rows(doc)
+
+
+def with_rows(doc):
+    """*doc* as one value that holds its rows, for a walker of its own.
+
+    A few scripts walk a whole project document with a traversal of their own
+    (every ObjectId anywhere, every reference by path).  Such a walk finds the
+    rows only while they sit inside the document; handed this instead, it
+    keeps finding them after they move.  Today it is *doc* itself, once
+    ``rows()`` has confirmed the rows are there.  Do not write it back.
+    """
+    rows(doc)
+    return doc
 
 
 def version_file_ids(doc):

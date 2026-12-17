@@ -272,3 +272,16 @@ def test_build_reference_index_reads_both_lineage_encodings(projects):
     index = build_reference_index(projects)
 
     assert str(legacy_target) in index
+
+
+def test_a_placeholder_whose_rows_cannot_be_read_is_kept():
+    """Not readable is not empty.  No placeholder lacks the field (every
+    document without it was a tombstone, measured 2026-12-17), but if one did,
+    its samples and files are unknown, and a delete would strand the files."""
+    doc = placeholder(old_oid(200), 'Rows left out')
+    del doc['runs']
+
+    reasons = reasons_to_keep(doc, {}, min_age_days=7)
+
+    assert len(reasons) == 1
+    assert 'sample rows could not be read' in reasons[0]

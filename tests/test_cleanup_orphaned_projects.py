@@ -263,8 +263,8 @@ def test_a_file_a_surviving_project_names_is_never_deleted():
     """The guard's whole point: shared payload outlives the orphan."""
     shared_id = ObjectId()
     orphan_only_id = ObjectId()
-    survivor = {'_id': ObjectId(), 'tarfile': shared_id}
-    orphan = {'_id': ObjectId(), 'tarfile': shared_id,
+    survivor = {'_id': ObjectId(), 'runs': {}, 'tarfile': shared_id}
+    orphan = {'_id': ObjectId(), 'runs': {}, 'tarfile': shared_id,
               'Run metadata JSON': orphan_only_id}
 
     retained = collect_retained_file_ids([survivor, orphan],
@@ -280,7 +280,7 @@ def test_a_file_a_surviving_project_names_is_never_deleted():
 
 def test_the_guard_does_not_protect_the_orphans_own_files():
     """A guard that keeps everything would be indistinguishable from a bug."""
-    orphan = {'_id': ObjectId(), 'tarfile': ObjectId()}
+    orphan = {'_id': ObjectId(), 'runs': {}, 'tarfile': ObjectId()}
     retained = collect_retained_file_ids([orphan], {str(orphan['_id'])})
     assert retained == set()
 
@@ -300,10 +300,10 @@ def test_main_passes_the_retained_ids_to_the_deleter(monkeypatch, tmp_path):
     import cleanup_orphaned_projects as cop
 
     shared_id = ObjectId()
-    survivor = {'_id': ObjectId(), 'project_name': 'live', 'tarfile': shared_id,
+    survivor = {'_id': ObjectId(), 'runs': {}, 'project_name': 'live', 'tarfile': shared_id,
                 'delete': False, 'current': True, 'linkid': str(ObjectId())}
     # No 'delete' field at all, so no resolver query can reach it: orphaned.
-    orphan = {'_id': ObjectId(), 'project_name': 'orphan', 'tarfile': shared_id}
+    orphan = {'_id': ObjectId(), 'runs': {}, 'project_name': 'orphan', 'tarfile': shared_id}
 
     projects = _FakeProjects([survivor, orphan])
     handle = _FakeDBHandle({'projects': projects,
@@ -339,11 +339,11 @@ def test_the_script_leaves_a_version_a_publication_used(monkeypatch):
     """Nobody is there to type the name, so it is left for someone to look at."""
     import cleanup_orphaned_projects as cop
 
-    survivor = {'_id': ObjectId(), 'project_name': 'live', 'tarfile': ObjectId(),
+    survivor = {'_id': ObjectId(), 'runs': {}, 'project_name': 'live', 'tarfile': ObjectId(),
                 'delete': False, 'current': True, 'linkid': str(ObjectId())}
-    tagged = {'_id': ObjectId(), 'project_name': 'orphan', 'tarfile': ObjectId(),
+    tagged = {'_id': ObjectId(), 'runs': {}, 'project_name': 'orphan', 'tarfile': ObjectId(),
               'publication_tag': {'publication': 'PMID 1', 'evidence': 'its statement'}}
-    plain = {'_id': ObjectId(), 'project_name': 'orphan too', 'tarfile': ObjectId()}
+    plain = {'_id': ObjectId(), 'runs': {}, 'project_name': 'orphan too', 'tarfile': ObjectId()}
 
     handle = _FakeDBHandle({'projects': _FakeProjects([survivor, tagged, plain]),
                             'fs.files': object(), 'fs.chunks': object()})
@@ -363,3 +363,38 @@ def test_the_script_leaves_a_version_a_publication_used(monkeypatch):
 
     assert plain['_id'] in seen, 'the control: the plain orphan was offered'
     assert tagged['_id'] not in seen
+
+
+def test_an_orphan_without_its_rows_stops_the_run_before_anything_is_deleted(monkeypatch):
+    """Every orphan's rows are read before Phase 2, so the refusal comes
+    before the first delete rather than after the orphans sorted ahead of it."""
+    import pytest
+    import cleanup_orphaned_projects as cop
+    from caper.project_samples import MissingSampleRows
+
+    survivor = {'_id': ObjectId(), 'runs': {}, 'project_name': 'live',
+                'tarfile': ObjectId(), 'delete': False, 'current': True,
+                'linkid': str(ObjectId())}
+    first = ObjectId('000000000000000000000001')     # sorts first, deletable
+    whole = {'_id': first, 'runs': {}, 'project_name': 'orphan', 'tarfile': ObjectId()}
+    rows_left_out = {'_id': ObjectId('ffffffffffffffffffffffff'),
+                     'project_name': 'orphan too', 'tarfile': ObjectId()}
+
+    projects = _FakeProjects([survivor, whole, rows_left_out])
+    handle = _FakeDBHandle({'projects': projects,
+                            'fs.files': object(), 'fs.chunks': object()})
+    monkeypatch.setattr(cop, 'get_db_handle', lambda *a, **k: (handle, _FakeClient()))
+    deleted = []
+    monkeypatch.setattr(cop, 'delete_gridfs_file_in_batches',
+                        lambda _files, _chunks, file_id: deleted.append(file_id) or 0)
+    monkeypatch.setenv('DB_URI_SECRET', 'mongodb://user:pw@localhost/test')
+    monkeypatch.setenv('DB_NAME', 'caper-test')
+    monkeypatch.delenv('S3_FILE_DOWNLOADS', raising=False)
+    monkeypatch.setattr(cop.os.path, 'isdir', lambda path: False)
+    monkeypatch.setattr(cop.sys, 'argv', ['cleanup_orphaned_projects.py', '--execute'])
+
+    with pytest.raises(MissingSampleRows):
+        cop.main()
+
+    assert deleted == []
+    assert len(projects.docs) == 3

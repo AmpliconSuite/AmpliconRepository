@@ -210,3 +210,36 @@ def test_an_empty_list_reads_as_no_samples_as_before():
     assert rows(doc) == {}
     assert list(version_file_ids(doc)) == [tarfile]
     assert [link for link in iter_backlinks(doc)] == [(tarfile, None, 'tarfile')]
+
+
+# ---------------------------------------------------------------------------
+# For scripts: the projection, and the version as one value
+# ---------------------------------------------------------------------------
+
+def _project(doc, fields):
+    return {key: doc[key] for key in ('_id', *fields) if key in doc}
+
+
+def test_a_projection_of_the_row_fields_answers_for_every_document():
+    doc, _ids = _whole_document()
+    assert rows(_project(doc, project_samples.ROW_FIELDS)) == doc['runs']
+    assert rows(_project(_tombstone(), project_samples.ROW_FIELDS)) == {}
+
+
+def test_a_projection_of_the_rows_alone_cannot_answer_for_a_tombstone():
+    """The trap ROW_FIELDS exists for: without its markers a tombstone looks
+    like a document whose rows were left out."""
+    with pytest.raises(MissingSampleRows):
+        rows(_project(_tombstone(), [project_samples.RUNS]))
+
+
+def test_with_rows_is_the_document_once_its_rows_are_there():
+    doc, _ids = _whole_document()
+    assert project_samples.with_rows(doc) is doc
+    tombstone = _tombstone()
+    assert project_samples.with_rows(tombstone) is tombstone
+
+
+def test_with_rows_refuses_a_document_without_them():
+    with pytest.raises(MissingSampleRows):
+        project_samples.with_rows({'_id': ObjectId(), 'tarfile': ObjectId()})

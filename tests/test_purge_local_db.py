@@ -81,6 +81,7 @@ def test_reachable_scope_protects_deleted_non_current_projects():
         'delete': False,
         'tarfile': active_file,
         'previous_versions': [],
+        'runs': {},
     }
     deleted_project = {
         '_id': ObjectId(),
@@ -88,6 +89,7 @@ def test_reachable_scope_protects_deleted_non_current_projects():
         'delete': True,
         'tarfile': deleted_file,
         'previous_versions': [],
+        'runs': {},
     }
     collection = FakeCursorCollection([active_project, deleted_project])
 
@@ -211,3 +213,26 @@ def test_app_gridfs_keys_is_the_canonical_set_not_a_copy():
                 'Reconstruction directory', 'Reconstruction_directory',
                 'Graph_PNG_file', 'Graph_PDF_file', 'Cycles_file', 'Graph_file'):
         assert key in purge_local_db.APP_GRIDFS_KEYS, key
+
+
+def test_every_collector_refuses_a_project_loaded_without_its_rows():
+    """The collectors walk what they are handed; they are handed the version
+    through project_samples.with_rows, which refuses a document without its
+    rows instead of letting them count as naming nothing."""
+    import pytest
+    from caper.project_samples import MissingSampleRows
+
+    doc = {'_id': ObjectId(), 'current': True, 'delete': False,
+           'tarfile': ObjectId(), 'previous_versions': []}
+    for strategy in ('recursive', 'app-fields'):
+        with pytest.raises(MissingSampleRows):
+            purge_local_db.collect_project_referenced_ids(
+                FakeCursorCollection([doc]), scope='all', strategy=strategy)
+    with pytest.raises(MissingSampleRows):
+        purge_local_db.project_reference_usage(doc, {})
+
+
+def test_purging_all_project_data_drops_the_sample_rows_collection(capsys):
+    from caper.project_samples import COLLECTION
+    purge_local_db.purge_project_data(db_handle=None, execute=False)
+    assert COLLECTION in capsys.readouterr().out

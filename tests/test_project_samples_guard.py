@@ -34,9 +34,10 @@ instead:
 
   * paths built from pieces, as ``schema_validate`` builds ``runs.<key>...``
     from the schema's own node names;
-  * whole-document copies and recursive walks that never name the field
-    (``purge-local-db``'s three collectors, ``clear_stale_uploads``'s
-    ``gridfs_ids_anywhere``);
+  * whole-document copies and recursive walks that never name the field.
+    ``purge-local-db``'s three collectors are of this kind; they are handed
+    ``project_samples.with_rows(project)``, and ``tests/test_purge_local_db.py``
+    checks that they still are;
   * rows handed on in a variable under another name.
 """
 
@@ -57,12 +58,6 @@ WALKER = 'iter_gridfs_file_ids'
 # Remaining uses, by file.  Each line names what is left there and which part
 # of the step-1 plan (docs/project-samples-design.md, section 10) converts it.
 ALLOWED = {
-    # PR 2: maintenance and diagnostic scripts.
-    'scripts/diagnostics/validate_project_lineage.py': 2,   # projection + walker
-    'scripts/maintenance/cleanup_orphaned_projects.py': 2,  # walker, twice
-    'scripts/maintenance/clear_stale_uploads.py': 1,        # "holds N samples"
-    'scripts/maintenance/recover_deleted_version.py': 1,    # walker, for a report
-    'scripts/memory_auditing/leak_repro.py': 3,
     # PR 3: writers.
     'caper/caper/management/commands/repair_nan_metadata.py': 4,  # dotted row writes
     'caper/caper/management/commands/refresh_sample_data.py': 2,

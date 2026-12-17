@@ -1,8 +1,9 @@
 # Project samples: one document per sample (#735)
 
 Status: step 1 under way (branch `project-samples-accessor`, 2026-12-17): the
-accessor `caper/caper/project_samples.py` exists and the file-in-use deciders
-read through it. No data has changed. The shape and rollout were agreed on
+accessor `caper/caper/project_samples.py` exists, and the file-in-use deciders
+and the maintenance scripts read through it (PR 1 and PR 2 below). No data has
+changed. The shape and rollout were agreed on
 [#735](https://github.com/AmpliconSuite/AmpliconRepository/issues/735#issuecomment-7794870845);
 this document restates them as a standalone design and adds the inventory of
 code that has to change. Where the agreed design looks incomplete, the point is
@@ -451,6 +452,29 @@ through one module, and lands with its tests unchanged in outcome.
 `cleanup_orphaned_projects`, `clear_stale_uploads` (including its own walker),
 `purge-local-db` (its three walkers and the drop list), `gridfs_ownership`,
 `storage_stats`, `recover_deleted_version`, `validate_project_lineage`.
+
+Done on the branch (2026-12-17), with two changes to the plan:
+
+- *B9's document deletes are not in it.* Rule 3 says a document's sample
+  documents go with it, but in step 1 there are none, so a delete written now
+  would delete nothing and could not be tested against real data. They have
+  to land before step 3 writes the first sample document, or every project
+  document deleted after that leaves its sample documents behind.
+  `purge-local-db`'s drop list does name the new collection already, since
+  dropping an absent collection is harmless.
+- *`validate_project_lineage` gained I22:* every document that is not a
+  tombstone carries its rows. The accessor's refusal is safe only while that
+  holds, and the validator is where it can be checked on dev and prod. A
+  document that fails it is reported, and its other fields still feed the
+  GridFS invariants, rather than one malformed document stopping the run.
+
+The accessor gained `ROW_FIELDS`, the fields a projection needs for `rows()`
+to answer: the rows plus the tombstone markers. The rows alone are not enough.
+A tombstone has none, and without its markers it cannot be told from a
+document whose rows were left out. The validator's GridFS pass had exactly
+that projection. It also gained `with_rows(doc)`, the version as one value,
+for the scripts that walk documents with walkers of their own
+(`purge-local-db`).
 
 **PR 3: one save path.** B1–B8, B10–B14 write through `save_rows(project_id,
 runs, derived_fields)`, still as `$set runs`. Lands after #809 has removed
