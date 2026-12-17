@@ -335,6 +335,20 @@ def samples_named(collection, match, sample_names):
     """``[(run key, rows)]``, in stored order, of the samples of the first
     project *match* selects whose first row's ``Sample_name`` is one of
     *sample_names*.  None when no project matches."""
+    return _matching_samples(collection, match,
+                             {'$in': [_FIRST_SAMPLE_NAME, list(sample_names)]})
+
+
+def sample_named(collection, match, sample_name):
+    """``samples_named`` for one name, compared with ``$eq`` as the one-sample
+    route always has.  Not ``samples_named([name])``: the two operators part
+    ways when the name is read as an expression -- one starting with ``$`` is
+    a field path to the server -- and the stored name is missing or null."""
+    return _matching_samples(collection, match,
+                             {'$eq': [_FIRST_SAMPLE_NAME, sample_name]})
+
+
+def _matching_samples(collection, match, cond):
     pipeline = [
         {'$match': match},
         {'$limit': 1},
@@ -342,7 +356,7 @@ def samples_named(collection, match, sample_names):
             '_matched': {'$filter': {
                 'input': _samples_as_array(),
                 'as': 'r',
-                'cond': {'$in': [_FIRST_SAMPLE_NAME, list(sample_names)]},
+                'cond': cond,
             }},
         }},
     ]

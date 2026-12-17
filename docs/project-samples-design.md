@@ -541,9 +541,13 @@ Done on the branch (2026-12-17). The accessor's server-side reads are
 trip), `samples_named` (one or many samples by first-row name) and
 `row_fields_by_sample` (a few fields of every row, for the CNV report). Each
 builds the pipeline it replaced; `tests/test_project_samples_queries.py` runs
-the old pipelines beside them on the same documents and compares results. The
-one-sample route now asks `$in` of a one-name list where it asked `$eq`; the
-batch download already used `$in` on prod. The search slow path and the
+the old pipelines beside them on the same documents and compares results.
+The one-sample route keeps `$eq` (`sample_named`): a first version asked `$in`
+of a one-name list, and review found the two differ when the name starts with
+`$`, which the server reads as a field path. That reading is itself a hazard
+older than this work, in every one of these pipelines: a requested sample name
+beginning with `$` is not compared as a string. Unmeasured; `$literal` would
+fix it, as a change of its own. The search slow path and the
 whole-document fallback read through `rows()`. `create_run_display` (dead,
 9.6) is deleted.
 

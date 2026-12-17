@@ -506,8 +506,8 @@ def get_one_sample_rows(project_name, sample_name):
             if indexed is not None:
                 return project, replace_space_to_underscore(indexed[0])
 
-            matched = project_samples.samples_named(
-                collection_handle, {'_id': project['_id']}, [sample_name])
+            matched = project_samples.sample_named(
+                collection_handle, {'_id': project['_id']}, sample_name)
     except PyMongoError as exc:
         if getattr(exc, 'timeout', False):
             logging.warning(

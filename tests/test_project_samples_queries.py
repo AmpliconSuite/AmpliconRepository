@@ -102,14 +102,16 @@ def test_the_sample_slice_is_unchanged(scratch, name):
         _old_slice(scratch, match, name)
 
 
-@pytest.mark.parametrize('name', NAMES)
+@pytest.mark.parametrize('name', NAMES + ['$absent', None])
 def test_one_sample_by_name_is_unchanged(scratch, name):
-    """The single-sample route compared with $eq; the accessor asks $in of a
-    one-name list, which the server answers the same way."""
+    """Including a name the server reads as a field path, where $eq and a
+    one-name $in disagree over missing and null names."""
     doc = _project()
+    doc['runs']['sample_6'] = [{'Feature_ID': 'no name'}]
+    doc['runs']['sample_7'] = [{'Sample_name': None}]
     scratch.insert_one(doc)
     match = {'_id': doc['_id']}
-    assert project_samples.samples_named(scratch, match, [name]) == \
+    assert project_samples.sample_named(scratch, match, name) == \
         _old_matched(scratch, match, '$eq', name)
 
 
@@ -138,7 +140,12 @@ def test_row_fields_by_sample_is_the_cnv_report_pipeline(scratch):
     from caper.cnv_coverage import _row_fields
     scratch.insert_many([_project(), _project(runs={}),
                          {'_id': ObjectId(), 'project_name': 'no rows', **status_flags(LIVE)}])
-    fields = {alias: f'$$row.{key}' for alias, key in _row_fields().items()}
+    # Literal, as the old pipeline numbered them, not derived from the code
+    # under test.
+    assert _row_fields() == {'f0': 'cnvkit_directory', 'f1': 'cnvkit directory',
+                             'f2': 'CNV_BED_file', 'f3': 'CNV BED file'}
+    fields = {'f0': '$$row.cnvkit_directory', 'f1': '$$row.cnvkit directory',
+              'f2': '$$row.CNV_BED_file', 'f3': '$$row.CNV BED file'}
     old = list(scratch.aggregate([
         {'$match': STATUS_QUERIES[LIVE]},
         {'$project': {
