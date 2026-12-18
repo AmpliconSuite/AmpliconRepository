@@ -658,6 +658,12 @@ revision's sample documents become leftovers of that same version.
    is acceptable. A reader that sees the new marker but not yet its sample
    documents retries once on the primary before raising: stale is fine, a
    500 is not.
+
+   *Checked 2026-12-18:* today every read already goes to the primary. Dev and
+   prod both connect with `readPreference=primary`, and the cluster has had no
+   replica since 2026-12-07, so the first paragraph describes the earlier
+   setup. The retry stays, for the day a replica is added; the lag test is the
+   last item of the rehearsal, not a condition for going on.
 5. **When does a deleted version's sample documents go?** At the tombstone
    write, or after its purge? Keeping them until the purge makes the purge's
    protection check see them as naming the files it is about to delete, unless
