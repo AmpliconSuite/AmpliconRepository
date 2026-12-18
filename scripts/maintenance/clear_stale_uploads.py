@@ -31,14 +31,14 @@ import json
 import os
 import sys
 
-from bson import ObjectId
 from pymongo import MongoClient
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'caper')))
 from caper import ops_lock  # noqa: E402
 
+from caper import project_samples
+from caper.gridfs_backlinks import iter_backlinks
 from caper.project_status import iter_previous_versions
-from caper.project_version_cleanup import GRIDFS_FILE_KEYS
 
 # The placeholder's three fingerprints, all set together at insert and all
 # cleared together on success. Requiring all three -- rather than `owner` alone
@@ -54,24 +54,16 @@ STALE_UPLOAD_QUERY = {
 DEFAULT_MIN_AGE_DAYS = 7
 
 
-def gridfs_ids_anywhere(value, parent_key=None):
-    """Every GridFS file id in a document, by the canonical key list.
+def gridfs_keys_anywhere(doc):
+    """The keys under which *doc* names GridFS files, sample rows included.
 
     Deliberately not a check of the fields a placeholder is *expected* to have.
     The question is whether this document owns bytes, and the honest way to ask
-    is to walk the whole thing with the same key list the deletion paths use.
+    is to walk the whole thing the way the deletion paths do.  That walk is
+    ``iter_backlinks``: it was a private copy here, and a private copy is the
+    kind that stops finding the rows when they move.
     """
-    if parent_key in GRIDFS_FILE_KEYS:
-        if isinstance(value, ObjectId) or (isinstance(value, str)
-                                           and ObjectId.is_valid(value)):
-            yield parent_key
-        return
-    if isinstance(value, dict):
-        for key, child in value.items():
-            yield from gridfs_ids_anywhere(child, key)
-    elif isinstance(value, (list, tuple, set)):
-        for child in value:
-            yield from gridfs_ids_anywhere(child, parent_key)
+    return {key for _file_id, _sample, key in iter_backlinks(doc)}
 
 
 def build_reference_index(projects):
@@ -111,13 +103,18 @@ def reasons_to_keep(doc, references, min_age_days, now=None):
             'created %.1f days ago, under the %d-day floor -- it may still be '
             'aggregating' % (age.total_seconds() / 86400, min_age_days))
 
-    runs = doc.get('runs') or {}
-    if runs:
-        reasons.append('holds %d sample(s) in runs' % len(runs))
-
-    keys = sorted(set(gridfs_ids_anywhere(doc)))
-    if keys:
-        reasons.append('names GridFS files in %s' % ', '.join(keys))
+    try:
+        samples = project_samples.sample_count(doc)
+        keys = sorted(gridfs_keys_anywhere(doc))
+    except project_samples.MissingSampleRows as missing:
+        # Not readable is not empty: a placeholder whose rows cannot be read
+        # may hold samples and files, so it stays.
+        reasons.append('its sample rows could not be read (%s)' % missing)
+    else:
+        if samples:
+            reasons.append('holds %d sample(s)' % samples)
+        if keys:
+            reasons.append('names GridFS files in %s' % ', '.join(keys))
 
     for relation, other in references.get(str(doc['_id']), []):
         reasons.append('is the %s %s' % (relation, other))

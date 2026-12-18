@@ -210,8 +210,14 @@ def iter_backlinks(document):
     such list was 8 keys behind and made 80,170 live files look like garbage.
 
     ``tests/test_gridfs_backlinks.py`` asserts the ids yielded here are exactly
-    those ``iter_gridfs_file_ids()`` yields, so the two cannot come apart.
+    those ``project_samples.version_file_ids()`` yields, so the two cannot come
+    apart.
+
+    The rows come from ``project_samples.rows()``, which raises for a document
+    loaded without them instead of reading it as naming no sample files. The
+    check runs when this is called, before the first id is read.
     """
+    from .project_samples import RUNS, rows
     from .project_version_cleanup import GRIDFS_FILE_KEYS, iter_gridfs_file_ids
 
     def walk(value, parent_key, sample_name):
@@ -229,11 +235,18 @@ def iter_backlinks(document):
             for child in value:
                 yield from walk(child, parent_key, sample_name)
 
-    runs = document.get('runs') or {}
-    for run_key, features in runs.items():
-        yield from walk(features, 'runs', run_key)
+    sample_rows = rows(document)
 
-    for key, value in document.items():
-        if key == 'runs':
-            continue
-        yield from walk(value, key, None)
+    def backlinks():
+        if not isinstance(sample_rows, dict):
+            # As version_file_ids does: find what can be found.
+            yield from walk(sample_rows, RUNS, None)
+        else:
+            for run_key, features in sample_rows.items():
+                yield from walk(features, RUNS, run_key)
+        for key, value in document.items():
+            if key == RUNS:
+                continue
+            yield from walk(value, key, None)
+
+    return backlinks()

@@ -28,7 +28,7 @@ import contextlib
 import datetime
 import threading
 
-from . import lineage
+from . import lineage, project_samples
 from .project_status import is_tombstone
 
 FIELD = 'publication_tag'
@@ -82,7 +82,8 @@ def tagged_versions_in_chain(collection, project):
     if not project:
         return []
     # A document with no chain pointers is a project of one version.
-    members = lineage.chain_members(collection, project, {'runs': 0, 'sample_data': 0}) or [project]
+    members = lineage.chain_members(collection, project,
+                                    {**project_samples.WITHOUT_ROWS, 'sample_data': 0}) or [project]
     return [member for member in members if is_protected(member)]
 
 

@@ -6,6 +6,7 @@ from collections import Counter
 import pandas as pd
 
 from .utils import *
+from . import project_samples
 from .project_summary import uploaded_breakdowns
 from .sample_metadata_rows import METADATA_KEY, sample_metadata_of
 
@@ -430,10 +431,11 @@ def metadata_sheet_refusal(metadata_file, project=None):
     if not any(str(c).strip().lower() == 'sample_name' for c in df.columns):
         return ('The metadata sheet has no "sample_name" column. Without it no metadata '
                 'can be matched to samples, so nothing was changed.')
-    if project is None or not project.get('runs'):
+    if project is None or not project_samples.rows(project):
         return None
     known = set(_build_retained_metadata_lookup(get_extra_metadata_from_project(project)))
-    known.update(str(row.get('Sample_name')) for rows in project['runs'].values()
+    known.update(str(row.get('Sample_name'))
+                 for rows in project_samples.rows(project).values()
                  for row in rows or () if row.get('Sample_name'))
     if not set(_build_metadata_lookup_from_dataframe(df)) & known:
         return ('No row of the metadata sheet names a sample of this project, so nothing '
@@ -506,7 +508,7 @@ def get_extra_metadata_from_project(project):
     """
     return {
         sample['Sample_name']: sample['extra_metadata_from_csv']
-        for sample_list in project.get('runs', {}).values()
+        for sample_list in project_samples.rows(project).values()
         for sample in sample_list
         if 'extra_metadata_from_csv' in sample
     }
@@ -522,9 +524,9 @@ def has_sample_metadata(project):
     Returns:
         bool: True if sample metadata exists, False otherwise.
     """
-    if not project or 'runs' not in project:
+    if not project:
         return False
-    for sample_list in project['runs'].values():
+    for sample_list in project_samples.rows(project).values():
         for sample in sample_list:
             if 'extra_metadata_from_csv' in sample:
                 return True
@@ -552,7 +554,7 @@ def project_sample_names(project):
     are still samples and belong in a coverage denominator.
     """
     names = []
-    for run_key, sample_list in (project.get('runs') or {}).items():
+    for run_key, sample_list in project_samples.rows(project).items():
         name = None
         for feature in sample_list or []:
             if isinstance(feature, dict) and feature.get('Sample_name'):
@@ -570,7 +572,7 @@ def _sample_metadata_rows(project):
     A sample's metadata is on one of its feature rows, or on all of them in a
     version written before sample_metadata_rows.
     """
-    for run_key, sample_list in (project.get('runs') or {}).items():
+    for run_key, sample_list in project_samples.rows(project).items():
         name = str(run_key)
         for feature in sample_list or []:
             if not isinstance(feature, dict):

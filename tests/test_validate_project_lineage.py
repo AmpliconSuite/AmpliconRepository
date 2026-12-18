@@ -478,3 +478,71 @@ def test_i21_says_nothing_when_gridfs_was_not_read():
 
     assert snap.gridfs_skipped is True
     assert _check_i21(snap) == []
+
+
+# ---------------------------------------------------------------------------
+# I22 -- every document that is not a TOMBSTONE carries its sample rows
+#
+# Through the real GridFS pass, with a collection that applies projections:
+# the pass loads documents with a projection, and the failure this guards
+# against is a projection that leaves the tombstone markers out, which makes
+# every tombstone look like a document whose rows were left out.
+# ---------------------------------------------------------------------------
+
+class _Cursor(list):
+    def batch_size(self, _n):
+        return self
+
+
+class ProjectingCollection(FakeCollection):
+    def find(self, filter=None, projection=None):
+        if not projection:
+            return _Cursor(self.documents)
+        include = any(projection.values())
+        out = _Cursor()
+        for doc in self.documents:
+            if include:
+                out.append({k: v for k, v in doc.items()
+                            if k == '_id' or projection.get(k)})
+            else:
+                out.append({k: v for k, v in doc.items() if k not in projection})
+        return out
+
+
+def _gridfs_snapshot(documents):
+    return Snapshot(ProjectingCollection(documents), FakeCollection([]))
+
+
+def test_i22_passes_on_tombstones_and_whole_documents():
+    bed = ObjectId()
+    older, head = chain({'runs': {'s1': [{'Feature BED file': bed}]}},
+                        {'runs': {}})
+    tombstone = {'_id': ObjectId(), 'project_name': 'gone', 'delete': True,
+                 'current': False, 'version_deleted_from_history': True,
+                 'payload_purged': True}
+
+    snap = _gridfs_snapshot([older, head, tombstone])
+
+    from validate_project_lineage import _check_i22
+    assert _check_i22(snap) == []
+    assert snap.gridfs_ids[older['_id']] == [bed]
+
+
+def test_i22_reports_a_document_without_rows_and_keeps_checking():
+    tarfile = ObjectId()
+    (doc,) = chain({'tarfile': tarfile})          # no 'runs' at all
+    healthy = chain({'runs': {}})
+
+    snap = _gridfs_snapshot([doc] + healthy)
+
+    from validate_project_lineage import _check_i22
+    findings = _check_i22(snap)
+    assert [f.doc_id for f in findings] == [doc['_id']]
+    # Its own files still count for the GridFS checks.
+    assert snap.gridfs_ids[doc['_id']] == [tarfile]
+
+
+def test_i22_is_unavailable_without_the_gridfs_pass():
+    from validate_project_lineage import _check_i22
+    with pytest.raises(Unavailable):
+        _check_i22(snapshot(HEALTHY))

@@ -62,7 +62,7 @@ def test_a_deleter_refuses_to_guess_what_is_protected():
     from caper import version_purge
     from caper.project_version_cleanup import delete_payload_within_deadline
     fs = FakeGridFS()
-    project = {'tarfile': ObjectId()}
+    project = {'runs': {}, 'tarfile': ObjectId()}
 
     for call in (lambda: delete_gridfs_payload_for_project(fs.delete, project, None),
                  lambda: delete_payload_within_deadline(fs.delete, project, None),
@@ -78,7 +78,7 @@ def test_an_empty_protected_set_is_a_real_answer():
     fs = FakeGridFS()
     file_id = ObjectId()
 
-    assert delete_gridfs_payload_for_project(fs.delete, {'tarfile': file_id}, set()) == 1
+    assert delete_gridfs_payload_for_project(fs.delete, {'runs': {}, 'tarfile': file_id}, set()) == 1
     assert fs.deleted == [str(file_id)]
 
 
@@ -316,7 +316,7 @@ def test_delete_old_project_version_creates_redirect_tombstone_without_promotabl
             'ASP_version': 'ASP-old',
             'aggregator_version': 'AGG-old',
         }],
-        'tarfile': ObjectId(),
+        'runs': {}, 'tarfile': ObjectId(),
     }
     old = {
         '_id': old_id,
@@ -330,7 +330,7 @@ def test_delete_old_project_version_creates_redirect_tombstone_without_promotabl
         'AC_version': 'AC-old',
         'ASP_version': 'ASP-old',
         'aggregator_version': 'AGG-old',
-        'tarfile': ObjectId(),
+        'runs': {}, 'tarfile': ObjectId(),
     }
     collection = FakeHistoryCollection([latest, old])
     fs = FakeGridFS()
@@ -375,7 +375,7 @@ def test_delete_current_version_retargets_existing_tombstones_to_promoted_versio
             'ASP_version': 'ASP-promoted',
             'aggregator_version': 'AGG-promoted',
         }],
-        'tarfile': ObjectId(),
+        'runs': {}, 'tarfile': ObjectId(),
     }
     promoted = {
         '_id': promoted_id,
@@ -386,7 +386,7 @@ def test_delete_current_version_retargets_existing_tombstones_to_promoted_versio
         'private': 'private',
         'project_members': [test_user.username],
         'previous_versions': [],
-        'tarfile': ObjectId(),
+        'runs': {}, 'tarfile': ObjectId(),
     }
     older_tombstone = {
         '_id': deleted_old_id,
@@ -789,7 +789,8 @@ def test_ingestion_discards_files_it_cannot_record():
 
     # The reset must come AFTER the update that records the ids, otherwise a
     # later failure would delete files the project legitimately references.
-    record_at = source.index('collection_handle.update_one(query, new_val)')
+    # That update is the rows save: the ids are named by the rows.
+    record_at = source.index('project_samples.save_rows(collection_handle, query, runs')
     reset_at = source.index('uploaded_file_ids = []', record_at)
     discard_at = source.index('discard_unrecorded_gridfs_files(delete_gridfs_file, stranded)')
     assert record_at < reset_at < discard_at

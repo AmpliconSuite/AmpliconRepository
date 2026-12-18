@@ -43,9 +43,9 @@ def test_the_buckets_partition_every_file():
     live_file, old_file, orphan = _file(100), _file(200), _file(400)
     db = _Database('caper-test', [
         {'_id': ObjectId(), 'delete': False, 'current': True,
-         'private': 'public', 'tarfile': live_file['_id']},
+         'private': 'public', 'runs': {}, 'tarfile': live_file['_id']},
         {'_id': ObjectId(), 'delete': True, 'current': False,
-         'private': 'public', 'tarfile': old_file['_id']},
+         'private': 'public', 'runs': {}, 'tarfile': old_file['_id']},
     ], [live_file, old_file, orphan])
 
     snapshot = storage_stats.measure(db)
@@ -66,9 +66,9 @@ def test_a_file_two_documents_name_is_counted_once():
     shared = _file(500)
     db = _Database('caper-test', [
         {'_id': ObjectId(), 'delete': False, 'current': True,
-         'private': 'public', 'tarfile': shared['_id']},
+         'private': 'public', 'runs': {}, 'tarfile': shared['_id']},
         {'_id': ObjectId(), 'delete': False, 'current': True,
-         'private': 'public', 'tarfile': shared['_id']},
+         'private': 'public', 'runs': {}, 'tarfile': shared['_id']},
     ], [shared])
 
     snapshot = storage_stats.measure(db)
@@ -85,9 +85,9 @@ def test_a_shared_file_counts_under_the_version_that_needs_it(current_first):
     the current version needs would move to "older versions" as sharing grows."""
     shared, old_only = _file(500), _file(30)
     current = {'_id': ObjectId(), 'delete': False, 'current': True,
-               'private': 'public', 'tarfile': shared['_id']}
+               'private': 'public', 'runs': {}, 'tarfile': shared['_id']}
     older = {'_id': ObjectId(), 'delete': True, 'current': False, 'private': 'public',
-             'tarfile': old_only['_id'], 'Run metadata JSON': shared['_id']}
+             'runs': {}, 'tarfile': old_only['_id'], 'Run metadata JSON': shared['_id']}
     db = _Database('caper-test', [current, older] if current_first else [older, current],
                    [shared, old_only])
 
@@ -105,7 +105,7 @@ def test_a_shared_file_counts_under_the_version_that_needs_it(current_first):
 def test_a_file_any_restricted_version_names_is_restricted(private_first):
     shared = _file(500)
     docs = [{'_id': ObjectId(), 'delete': False, 'current': True,
-             'private': visibility, 'tarfile': shared['_id']}
+             'private': visibility, 'runs': {}, 'tarfile': shared['_id']}
             for visibility in (('private', 'public') if private_first else ('public', 'private'))]
 
     snapshot = storage_stats.measure(_Database('caper-test', docs, [shared]))
@@ -119,7 +119,7 @@ def test_a_named_file_with_no_fs_files_row_contributes_nothing():
     real = _file(100)
     db = _Database('caper-test', [
         {'_id': ObjectId(), 'delete': False, 'current': True,
-         'private': 'public', 'tarfile': real['_id'],
+         'private': 'public', 'runs': {}, 'tarfile': real['_id'],
          'Run metadata JSON': ObjectId()},
     ], [real])
 
@@ -133,9 +133,9 @@ def test_visibility_follows_the_owning_document():
     public_file, private_file = _file(10), _file(20)
     db = _Database('caper-test', [
         {'_id': ObjectId(), 'delete': False, 'current': True,
-         'private': 'public', 'tarfile': public_file['_id']},
+         'private': 'public', 'runs': {}, 'tarfile': public_file['_id']},
         {'_id': ObjectId(), 'delete': False, 'current': True,
-         'private': 'private', 'tarfile': private_file['_id']},
+         'private': 'private', 'runs': {}, 'tarfile': private_file['_id']},
     ], [public_file, private_file])
 
     snapshot = storage_stats.measure(db)

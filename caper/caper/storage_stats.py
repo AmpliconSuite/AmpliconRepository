@@ -23,7 +23,7 @@ import datetime
 import logging
 
 from .project_status import LIVE, SOFT_DELETED, SUPERSEDED, TOMBSTONE, classify
-from .project_version_cleanup import iter_gridfs_file_ids
+from .project_samples import version_file_ids
 from .utils import db_handle, db_handle_primary, is_project_private
 
 
@@ -86,7 +86,7 @@ def measure(database=None):
             # Unreadable visibility counts as private: showing a public total
             # that includes something restricted is the worse error.
             private = True
-        for file_id in set(iter_gridfs_file_ids(project)):
+        for file_id in set(version_file_ids(project)):
             size = lengths.get(file_id)
             if size is None:
                 # Named by a document but absent from fs.files: invariant I12's

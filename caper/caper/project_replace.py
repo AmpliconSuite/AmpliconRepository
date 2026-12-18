@@ -31,7 +31,7 @@ import gridfs
 from bson.objectid import ObjectId
 from django.http import HttpResponseRedirect, QueryDict
 
-from . import lineage
+from . import lineage, project_samples
 from .extra_metadata import get_extra_metadata_from_project
 from .gridfs_backlinks import iter_backlinks
 from .project_record_size import LIMIT_BYTES, size_of_new_version
@@ -326,7 +326,7 @@ def _replacement_status(version_id):
                             'reference_genome': version.get('reference_genome'),
                             'ecDNA_context': len(version.get('ecDNA_context') or {})},
             'samples': version.get('sample_count'),
-            'features': sum(len(features) for features in (version.get('runs') or {}).values()),
+            'features': project_samples.feature_count(version),
             'versions': {key: version.get(key) for key in (
                 'AA_version', 'AC_version', 'ASP_version', 'Reconstruction_tools', 'CoRAL_version')},
             'files': _stored_files(version)}
@@ -374,7 +374,8 @@ def _stored_files(version):
         (archive_ids if key == _ARCHIVE_KEY else file_ids).add(file_id)
     previous_id = version.get('previous_version_id')
     previous = collection_handle_primary.find_one({'_id': previous_id}) if previous_id else None
-    shared = file_ids & {file_id for file_id, _sample, _key in iter_backlinks(previous or {})}
+    shared = (file_ids & {file_id for file_id, _sample, _key in iter_backlinks(previous)}
+              if previous is not None else set())
 
     lengths = {}
     ordered = list(file_ids | archive_ids)

@@ -27,7 +27,7 @@ from rest_framework import status
 
 from .email_contact import contact_context, reply_to
 from .project_status import LIVE, classify, iter_previous_versions, status_query
-from . import deleted_projects, lineage
+from . import deleted_projects, lineage, project_samples
 
 from threading import Thread
 
@@ -153,7 +153,7 @@ class FileUploadView(APIView):
         if multifile:
             project['project_name'] = actual_proj_name
         logging.info('the project is here: ')
-        new_id = collection_handle.insert_one(project)
+        new_id = project_samples.insert_version(collection_handle, project)
         # A chain of one, as the site's create paths make; without it every
         # later version is left off the chain too (#750).
         lineage.link_new_version(collection_handle, new_id.inserted_id, None)
@@ -646,7 +646,7 @@ _SAMPLE_SKIP_FIELDS = frozenset({'Features', 'Sample_metadata_JSON', 'Sample_fil
 # download views; on a 2471-sample project they were 8.5 MB of the read.
 # Keep in sync with _project_to_dict() if it ever needs a new field.
 _PROJECT_METADATA_PROJECTION = {
-    'runs': 0, 'sample_data': 0, 'ecDNA_context': 0, 'aggregate_df': 0,
+    **project_samples.WITHOUT_ROWS, 'sample_data': 0, 'ecDNA_context': 0, 'aggregate_df': 0,
 }
 
 
@@ -1015,10 +1015,13 @@ class ProjectSamplesView(APIView):
             return _access_error(user)
 
         # Authorized: now fetch the runs, by the id the lookup above resolved to.
-        doc = collection_handle.find_one({'_id': project['_id']}, {'runs': 1})
+        doc = collection_handle.find_one({'_id': project['_id']}, project_samples.WITH_ROWS)
+        if doc is None:
+            # Gone since the lookup above: not a project with no samples.
+            return _project_not_found(request, project_id)
 
         samples = []
-        for run_name, run_samples in (doc or {}).get('runs', {}).items():
+        for run_name, run_samples in project_samples.rows(doc).items():
             for sample in run_samples:
                 samples.append(_sample_to_dict(sample, run_name))
 
@@ -1075,11 +1078,14 @@ class ProjectSampleDetailView(APIView):
         if not _user_can_access_project(project, user):
             return _access_error(user)
 
-        doc = collection_handle.find_one({'_id': project['_id']}, {'runs': 1})
+        doc = collection_handle.find_one({'_id': project['_id']}, project_samples.WITH_ROWS)
+        if doc is None:
+            # Gone since the lookup above: not a project with no samples.
+            return _project_not_found(request, project_id)
         wanted = str(sample_name).strip().lower()
         samples = []
         keys = []
-        for run_name, run_samples in (doc or {}).get('runs', {}).items():
+        for run_name, run_samples in project_samples.rows(doc).items():
             for sample in run_samples:
                 # The index's spelling of the name, not a second reading of the
                 # document: the URL that got here was built from the index.

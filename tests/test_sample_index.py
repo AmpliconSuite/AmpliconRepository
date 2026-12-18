@@ -133,7 +133,13 @@ def test_the_name_is_the_first_feature_that_has_one():
 
 def test_runs_that_is_not_a_dict_yields_no_documents():
     assert sample_documents_for_project({'_id': ObjectId(), 'runs': []}) == []
-    assert sample_documents_for_project({'_id': ObjectId()}) == []
+    assert sample_documents_for_project({'_id': ObjectId(), 'runs': 'not a dict'}) == []
+
+
+def test_a_project_loaded_without_its_rows_is_refused_not_indexed_as_empty():
+    from caper.project_samples import MissingSampleRows
+    with pytest.raises(MissingSampleRows):
+        sample_documents_for_project({'_id': ObjectId()})
 
 
 def test_the_copy_is_a_derived_collection_the_drift_check_covers():

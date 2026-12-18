@@ -175,11 +175,12 @@ def pick_projects(count):
     """
     from caper.utils import collection_handle
     from caper.project_status import NOT_DELETED_QUERY
-    docs = collection_handle.find(
-        NOT_DELETED_QUERY, {"_id": 1, "project_name": 1, "runs": 1})
+    from caper.project_samples import ROW_FIELDS, sample_count
+    projection = {"_id": 1, "project_name": 1, **{f: 1 for f in ROW_FIELDS}}
+    docs = collection_handle.find(NOT_DELETED_QUERY, projection)
     sized = []
     for doc in docs:
-        sized.append((len(doc.get("runs") or {}), str(doc["_id"]),
+        sized.append((sample_count(doc), str(doc["_id"]),
                       doc.get("project_name", "?")))
     sized.sort(reverse=True)
     chosen = sized[:count]
@@ -197,10 +198,11 @@ def pick_projects(count):
 def scenario_project_page(project_ids, _args):
     """Control: the ordinary project read path, no analysis."""
     from caper.utils import get_one_project
+    from caper.project_samples import sample_count
     total = 0
     for pid in project_ids:
         project = get_one_project(pid)
-        total += len(project.get("runs") or {})
+        total += sample_count(project)
     return "read %d projects, %d samples" % (len(project_ids), total)
 
 

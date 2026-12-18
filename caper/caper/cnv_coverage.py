@@ -24,6 +24,7 @@ Both spellings of each key are read. Prod documents overwhelmingly use the
 underscore forms, and older ones use the space-separated forms.
 """
 
+from . import project_samples
 from .project_status import LIVE, STATUS_QUERIES
 from .visibility import normalize_visibility_field
 
@@ -57,28 +58,10 @@ def _present(value):
     return True  # a GridFS ObjectId
 
 
-def _pipeline():
-    # $objectToArray because runs is keyed by sample, and a projection cannot
-    # name keys it does not know. The inner $map keeps only the CNV fields, so
-    # nothing else of a feature row leaves the database.
-    fields = {f'f{i}': f'$$row.{key}'
-              for i, key in enumerate(k for keys in _FIELD_KEYS.values() for k in keys)}
-    return [
-        {'$match': STATUS_QUERIES[LIVE]},
-        {'$project': {
-            'project_name': 1,
-            'private': 1,
-            'samples': {'$map': {
-                'input': {'$objectToArray': {'$ifNull': ['$runs', {}]}},
-                'as': 'run',
-                'in': {'$map': {
-                    'input': {'$ifNull': ['$$run.v', []]},
-                    'as': 'row',
-                    'in': fields,
-                }},
-            }},
-        }},
-    ]
+def _row_fields():
+    """``{alias: row field}`` for every spelling of every CNV field: f0..fN."""
+    return {f'f{i}': key
+            for i, key in enumerate(k for keys in _FIELD_KEYS.values() for k in keys)}
 
 
 def _aliases():
@@ -187,4 +170,7 @@ def summarize(projects):
 
 def build_report(collection):
     """Run the aggregation against ``collection`` (the projects collection)."""
-    return summarize(collection.aggregate(_pipeline(), allowDiskUse=True))
+    # Only the CNV fields of each row leave the database.
+    return summarize(project_samples.row_fields_by_sample(
+        collection, STATUS_QUERIES[LIVE], _row_fields(),
+        project_fields=('project_name', 'private'), allowDiskUse=True))

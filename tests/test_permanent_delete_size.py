@@ -39,10 +39,10 @@ def wired(monkeypatch):
     ids = [ObjectId() for _ in range(3)]
     files = [ObjectId() for _ in range(3)]
     docs = {
-        str(ids[0]): {'_id': ids[0], 'project_name': 'v1', 'tarfile': files[0]},
-        str(ids[1]): {'_id': ids[1], 'project_name': 'v2', 'tarfile': files[1]},
+        str(ids[0]): {'_id': ids[0], 'project_name': 'v1', 'runs': {}, 'tarfile': files[0]},
+        str(ids[1]): {'_id': ids[1], 'project_name': 'v2', 'runs': {}, 'tarfile': files[1]},
     }
-    head = {'_id': ids[2], 'project_name': 'v3', 'tarfile': files[2],
+    head = {'_id': ids[2], 'project_name': 'v3', 'runs': {}, 'tarfile': files[2],
             'previous_versions': [{'linkid': str(ids[0])},
                                   {'linkid': str(ids[1])}]}
 
@@ -78,7 +78,7 @@ def test_a_project_with_no_history_still_counts_itself():
 
 def test_a_dangling_history_entry_is_reported_and_adds_nothing(monkeypatch):
     """The entry names a version that is already gone, so there is nothing to free."""
-    project = {'_id': ObjectId(), 'project_name': 'p',
+    project = {'_id': ObjectId(), 'project_name': 'p', 'runs': {},
                'previous_versions': [{'linkid': 'gone'}]}
     monkeypatch.setattr(views_admin, 'get_one_deleted_project', lambda linkid: None)
     monkeypatch.setattr(views_admin, '_tombstoned_ancestors', lambda p: [])
@@ -95,8 +95,8 @@ def test_a_file_named_twice_is_counted_once(monkeypatch):
     """Two versions naming the same blob free it once, not twice."""
     shared = ObjectId()
     older_id = ObjectId()
-    older = {'_id': older_id, 'project_name': 'v1', 'tarfile': shared}
-    head = {'_id': ObjectId(), 'project_name': 'v2', 'tarfile': shared,
+    older = {'_id': older_id, 'project_name': 'v1', 'runs': {}, 'tarfile': shared}
+    head = {'_id': ObjectId(), 'project_name': 'v2', 'runs': {}, 'tarfile': shared,
             'previous_versions': [{'linkid': str(older_id)}]}
 
     monkeypatch.setattr(views_admin, 'get_one_deleted_project',

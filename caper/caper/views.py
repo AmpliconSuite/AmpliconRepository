@@ -124,15 +124,16 @@ from .aggregation_failure import aggregation_error_message
 from .gridfs_backlinks import put_with_backlink
 from .version_file_sharing import PredecessorFiles, file_digest, still_needed_here
 from .upload_cleanup import discard_failed_upload_payload
+from . import project_samples
+from .project_samples import is_empty as project_is_empty, version_file_ids
 from .project_status import (
     DELETE_FLAG_QUERY,
     LIVE,
     NOT_DELETED_QUERY,
     OPENABLE_WITH_PAYLOAD_QUERY,
     SOFT_DELETED,
-    is_empty_project as project_is_empty,
-    project_runs,
     STATUS_FLAG_FIELDS,
+    is_tombstone,
     STATUS_QUERIES,
     TOMBSTONE_MARKER_FIELDS,
     SUPERSEDED,
@@ -149,7 +150,6 @@ from .project_version_cleanup import (
     NOT_A_FILE,
     build_deleted_version_tombstone,
     discard_unrecorded_gridfs_files,
-    iter_gridfs_file_ids,
     not_a_file,
     retarget_deleted_version_tombstones,
 )
@@ -244,7 +244,7 @@ def check_project_exists(project_id):
 
 def samples_to_dict(form_file):
     # NaN in run.json would be stored as a float NaN; see utils.nan_to_none.
-    runs = json.load(form_file, parse_constant=nan_to_none)['runs']
+    runs = json.load(form_file, parse_constant=nan_to_none)[project_samples.RUN_FILE_KEY]
     # Ensure all sample names (keys) are strings, not integers
     return {str(sample_name): features for sample_name, features in runs.items()}
 
@@ -376,7 +376,7 @@ def update_sample_counts(request):
 
     for project in projects:
         # Update current project sample count
-        sample_count = len(project['runs'])
+        sample_count = project_samples.sample_count(project)
         new_values = {"$set": {'sample_count': sample_count}}
         query = combine(NOT_DELETED_QUERY, _id=project['_id'])
         collection_handle.update_one(query, new_values)
@@ -390,7 +390,7 @@ def update_sample_counts(request):
 def index(request):
     # Exclude large fields that aren't needed for the index page
     projection = {
-        'runs': 0,
+        **project_samples.WITHOUT_ROWS,
         'Oncogenes': 0,
         'Classification': 0,
         'sample_data': 0,
@@ -532,7 +532,7 @@ def profile(request, message_to_user=None):
         prepare_project_linkid(proj)
         test = get_extra_metadata_from_project(proj)
         proj['sample_metadata_available'] = has_sample_metadata(proj)
-        proj['sample_count'] = len(proj.get('runs', {}))
+        proj['sample_count'] = project_samples.sample_count(proj)
         # Format visibility for display
         proj['visibility_display'] = format_visibility_for_display(proj.get('private', True))
         # How many versions this project's chain holds, the one on screen
@@ -1057,7 +1057,7 @@ def store_page_fields(project, fs=None):
     """
     initialize_ecDNA_context(project, fs)
 
-    samples = project['runs'].copy()
+    samples = project_samples.rows(project).copy()
     features_list = replace_space_to_underscore(samples)
     reference_genome = reference_genome_from_project(samples)
     sample_data = sample_data_from_feature_list(features_list)
@@ -1227,7 +1227,7 @@ def project_page(request, project_name, message=''):
         )
     else:
         logging.info('Already have the necessary lists in DB')
-        samples = project['runs']
+        samples = project_samples.rows(project)
         reference_genome = project['reference_genome']
         sample_data = project['sample_data']
         aggregate_df_fp = project['aggregate_df']
@@ -1746,9 +1746,10 @@ def project_summary_download(request, project_name):
             run_json_data = json.load(run_json_file, parse_constant=nan_to_none)
         
         # Ensure sample names are strings when extracting runs data
-        if 'runs' in run_json_data:
-            runs_data = {str(sample_name): features for sample_name, features in run_json_data['runs'].items()}
-            run_json_data['runs'] = runs_data
+        run_key = project_samples.RUN_FILE_KEY
+        if run_key in run_json_data:
+            runs_data = {str(sample_name): features for sample_name, features in run_json_data[run_key].items()}
+            run_json_data[run_key] = runs_data
         
         # Get the project name for the filename
         real_project_name = project.get('project_name', project_name)
@@ -1756,7 +1757,7 @@ def project_summary_download(request, project_name):
         
         if output_format == 'csv':
             # Convert run.json to CSV format
-            csv_content = convert_runs_to_csv(run_json_data.get('runs', {}))
+            csv_content = convert_runs_to_csv(run_json_data.get(run_key, {}))
             
             response = HttpResponse(
                 csv_content,
@@ -1837,7 +1838,7 @@ def project_metadata_download(request, project_name):
         messages.error(request, "You do not have permission to access this project.")
         return redirect(request.META.get('HTTP_REFERER', '/'))
 
-    runs = project.get('runs', {})
+    runs = project_samples.rows(project)
 
     # Fields to promote to the front of the TSV (in order)
     FIXED_COLS = [
@@ -3542,7 +3543,7 @@ def _files_others_need(victim):
     (version_file_sharing). If the answer cannot be read, every id is returned:
     nothing is purged, and a leaked file is recoverable where a lost one is not.
     """
-    file_ids = set(iter_gridfs_file_ids(victim))
+    file_ids = set(version_file_ids(victim))
     try:
         return still_needed_here(victim, file_ids)
     except Exception:
@@ -3635,6 +3636,12 @@ def delete_project_version(request, project_name, version_id):
     # victim document is fetched for the snapshot because latest_project is the
     # head, which for an old-version delete is a different document.
     victim = collection_handle.find_one({'_id': ObjectId(version_id)}) or latest_project
+    # Both documents' file ids are read further down, after the chain has
+    # started to change. A document without its rows makes that read raise
+    # (project_samples), so ask now, while refusing still leaves nothing
+    # half-done.
+    project_samples.rows(victim)
+    project_samples.rows(latest_project)
     delete_event = provenance.record(
         audit_log_handle, provenance.DELETE_VERSION, request.user, victim,
         intended={'status': TOMBSTONE,
@@ -3720,6 +3727,10 @@ def delete_project_version(request, project_name, version_id):
             # 2026-08 chain repairs needed to know which version had been
             # promoted, not merely that something had been deleted.
             promoted_before = collection_handle.find_one({'_id': ObjectId(prev_linkid)})
+            if promoted_before is not None:
+                # Its file ids are read after the promotion below; refuse a
+                # document without its rows before anything is written.
+                project_samples.rows(promoted_before)
             promote_event = provenance.record(
                 audit_log_handle, provenance.PROMOTE_VERSION, request.user,
                 promoted_before,
@@ -3733,11 +3744,17 @@ def delete_project_version(request, project_name, version_id):
             )
             provenance.confirm(audit_log_handle, promote_event)
 
-            promoted_project = collection_handle.find_one({'_id': ObjectId(prev_linkid)}) or {
+            promoted_found = collection_handle.find_one({'_id': ObjectId(prev_linkid)})
+            promoted_project = promoted_found or {
                 '_id': ObjectId(prev_linkid),
                 **update_fields,
             }
-            promoted_file_ids = set(iter_gridfs_file_ids(promoted_project))
+            # A promoted version that cannot be read names no files of its own
+            # here; the stand-in above carries only the fields just set, none
+            # of them a file. What other documents still need comes from
+            # _files_others_need, which reads the primary.
+            promoted_file_ids = (set(version_file_ids(promoted_found))
+                                 if promoted_found is not None else set())
             # Read before the tombstone replaces the document: a tombstone does
             # not carry the payload keys, so this is the last moment the ids
             # exist anywhere. See version_purge.
@@ -3857,7 +3874,7 @@ def delete_project_version(request, project_name, version_id):
             {'$set': {'previous_versions': new_prev_versions}}
         )
 
-        latest_file_ids = set(iter_gridfs_file_ids(latest_project))
+        latest_file_ids = set(version_file_ids(latest_project))
         pending_ids = version_purge.payload_ids_to_purge(
             old_version, latest_file_ids | _files_others_need(old_version))
         tombstone = build_deleted_version_tombstone(
@@ -4167,10 +4184,11 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
         new_project_name = form_dict['project_name']
 
         logging.info(f"project name: {project_name}  change to {new_project_name}")
-        # Create a deep copy to avoid holding reference to original
-        # .get, because editing an emptied project's metadata reaches here and
-        # a tombstone carries no runs.
-        current_runs = dict(project.get('runs') or {})
+        # A copy, to avoid holding a reference to the original.  An emptied
+        # project's metadata edit reaches here with a tombstone, which has no
+        # rows: rows() reads that as none, and refuses a document loaded
+        # without them.
+        current_runs = dict(project_samples.rows(project))
 
         if runs != 0:
             # Stored in the current spelling: nothing repairs old ones on a read.
@@ -4211,7 +4229,7 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
         current_subscribers = project.get('subscribers', [])
         updated_subscribers = [email for email in current_subscribers if email not in form_dict['project_members']]
 
-        new_val = {"$set": {'project_name': new_project_name, 'runs': current_runs,
+        new_val = {"$set": {'project_name': new_project_name,
                             'description': form_dict['description'], 'date': get_date(),
                             'private': normalize_visibility_field(form_dict['private']),
                             'sample_data': sample_data,
@@ -4240,7 +4258,9 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
                 new_val.setdefault('$set', {})[version_field] = value
 
         if form.is_valid():
-            collection_handle.update_one(query, new_val)
+            project_samples.save_rows(collection_handle, query, current_runs,
+                                      set_fields=new_val['$set'],
+                                      unset_fields=new_val.get('$unset', {}))
             # Visibility is the project's, not this version's: older versions
             # must not keep a setting the owner has just changed.
             lineage.sync_chain_visibility(
@@ -4252,7 +4272,7 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
             samples_were_removed = (
                 samples_to_remove
                 and len(samples_to_remove) > 0
-                and len(current_runs) != len(project.get('runs', {}))
+                and len(current_runs) != project_samples.sample_count(project)
             )
             if samples_were_removed:
                 # Samples were removed (possibly alongside a privacy change).
@@ -4263,15 +4283,15 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
                 new_visibility = normalize_visibility_field(new_privacy)
 
                 # Build an in-memory snapshot of the updated project for adding stats.
-                updated_project_snapshot = dict(project)
-                updated_project_snapshot['runs'] = current_runs
+                updated_project_snapshot = project_samples.set_rows(
+                    dict(project), current_runs)
                 updated_project_snapshot['private'] = normalize_visibility_field(form_dict['private'])
 
                 project_removed(project, old_visibility)
                 project_changed(updated_project_snapshot, new_visibility)
                 logging.debug(
                     f"Site stats updated after sample removal: "
-                    f"{len(project.get('runs', {}))} → {len(current_runs)} samples"
+                    f"{project_samples.sample_count(project)} → {len(current_runs)} samples"
                 )
             else:
                 # No samples removed – only a potential privacy change.
@@ -4478,7 +4498,9 @@ def _process_edit_and_notify(file_fps, placeholder_project_id, project_data_path
             # Check if aggregation was successful by looking at the project status
             result_project = collection_handle.find_one({'_id': ObjectId(placeholder_project_id)})
             aggregation_failed = (not result_project) or result_project.get('aggregation_failed', False)
-            new_sample_count = 0 if aggregation_failed else result_project.get('sample_count', len(result_project.get('runs', {})))
+            new_sample_count = (0 if aggregation_failed
+                                else result_project['sample_count'] if 'sample_count' in result_project
+                                else project_samples.sample_count(result_project))
 
             if not aggregation_failed:
                 # Aggregation succeeded - notify subscribers
@@ -4560,7 +4582,6 @@ def insert_new_version_placeholder(temp_proj_id, project_name, user, visibility)
         'owner': user.username if authenticated else 'anonymous',
         'private': visibility,
         'sample_count': 0,
-        'runs': {},  # Empty dictionary, not list
         **status_flags(LIVE),  # the new version becomes the chain head
         # Seed project_members with the owner so the profile page query finds this
         # placeholder immediately and access-control lets the owner view/delete it
@@ -4570,7 +4591,8 @@ def insert_new_version_placeholder(temp_proj_id, project_name, user, visibility)
             getattr(user, 'email', None) if authenticated else None,
         })),
     }
-    collection_handle.insert_one(placeholder_project)
+    project_samples.set_rows(placeholder_project, {})
+    project_samples.insert_version(collection_handle, placeholder_project)
     # Index-only, deliberately.  The placeholder is LIVE from this
     # moment, so it is indexable, and an indexable project with no
     # manifest row makes index_coverage() report the index incomplete --
@@ -4902,7 +4924,7 @@ def edit_old_version(request, project, head):
         asp_version=updated.get('ASP_version', 'NA'),
         s3_uri=_get_project_s3_uri(linkid),
         event_type=AUDIT_EVENT_EDIT_NO_VERSION,
-        sample_count=len(project.get('runs') or {}),
+        sample_count=project_samples.sample_count(project),
     )
     logging.info(f"Edited old version {linkid} of project {head['_id']}: {sorted(changes)}")
     messages.success(request, "Saved. Only this version was changed.")
@@ -4999,7 +5021,7 @@ def edit_project_page(request, project_name):
         # Also before anything is written. A sheet with no new archive applies to
         # these samples, so its size can be known exactly and refused right away.
         if (metadata_file and not request.FILES.getlist('document')
-                and not samples_to_remove and project.get('runs')):
+                and not samples_to_remove and project_samples.rows(project)):
             try:
                 record_size = size_after_metadata_edit(project, metadata_file)
             except Exception:
@@ -5165,7 +5187,7 @@ def _render_edit_project_page(request, project, form, status=200, alert_message=
     """The edit page for *project*, around *form* -- unbound on GET, or the
     bound one a POST failed to validate, so its errors and entries show."""
     sample_names = set()
-    for features in project.get('runs', {}).values():
+    for features in project_samples.rows(project).values():
         if features and isinstance(features, list):
             for feature in features:
                 if isinstance(feature, dict) and 'Sample_name' in feature:
@@ -5518,11 +5540,10 @@ def extract_project_files(tarfile, file_location, project_data_path, project_id,
         else:
             runs = process_metadata_no_request(replace_underscore_keys(runs), old_extra_metadata = old_extra_metadata, remap_name_to_alias=remap_names_to_alias )
 
-        new_val = {"$set": {'runs': runs,
-                            'Oncogenes': get_project_oncogenes(runs),
-                            # See the note at the edit path above: derived from
-                            # runs, so it must be refreshed whenever runs is.
-                            'Classification': get_project_classifications(runs)}}
+        derived = {'Oncogenes': get_project_oncogenes(runs),
+                   # See the note at the edit path above: derived from
+                   # runs, so it must be refreshed whenever runs is.
+                   'Classification': get_project_classifications(runs)}
 
         get_tool_versions(project, runs)
         version_keys = [
@@ -5531,9 +5552,9 @@ def extract_project_files(tarfile, file_location, project_data_path, project_id,
         ]
         tool_versions = {k: project[k] for k in version_keys if k in project}
 
-        new_val["$set"].update(tool_versions)
+        derived.update(tool_versions)
 
-        collection_handle.update_one(query, new_val)
+        project_samples.save_rows(collection_handle, query, runs, set_fields=derived)
 
         # The samples only exist as of this write. The site statistics were
         # taken when the document was inserted and do not change here, but the
@@ -5745,7 +5766,6 @@ def create_empty_project(request):
             'date': current_date,
             'private': 'private',  # Empty projects can only be private
             'project_members': project_members,
-            'runs': {},  # Empty run dictionary
             'Oncogenes': [],
             'Classification': [],
             'linkid': ObjectId(),  # Generate a new linkid
@@ -5766,8 +5786,9 @@ def create_empty_project(request):
         if alias:
             project['alias'] = alias
 
-        # Insert the project into MongoDB
-        result = collection_handle.insert_one(project)
+        # Insert the project into MongoDB, with no samples
+        project_samples.set_rows(project, {})
+        result = project_samples.insert_version(collection_handle, project)
         project_id = str(result.inserted_id)
 
         # Update project with its own ID
@@ -5811,7 +5832,7 @@ def removes_every_sample(old_project, samples_to_remove, new_files):
     if not samples_to_remove or new_files:
         return False
     remaining = set()
-    for features in project_runs(old_project).values():
+    for features in project_samples.rows(old_project).values():
         for feature in features or []:
             name = feature.get('Sample_name')
             if name:
@@ -5873,12 +5894,11 @@ def _finalize_empty_version(form_data, user, temp_proj_id, previous_versions,
     project['_id'] = project_id
     project['linkid'] = str(project_id)
 
-    collection_handle.update_one(
-        {'_id': project_id},
-        {"$set": {key: value for key, value in project.items() if key != '_id'},
-         "$unset": {'aggregation_in_progress': '',
-                    'original_project_name': '',
-                    'owner': ''}})
+    # Rows included: build_project_document set them, to {}.
+    project_samples.update_version(
+        collection_handle, {'_id': project_id},
+        {key: value for key, value in project.items() if key != '_id'},
+        unset_fields=('aggregation_in_progress', 'original_project_name', 'owner'))
 
     # Same ordering as the aggregated path: the document is complete before it
     # is put in the chain, so nothing can observe a head that is still a
@@ -6489,7 +6509,6 @@ def create_project(request):
             'owner': request.user.username if request.user.is_authenticated else 'anonymous',
             'private': normalize_visibility_field(form_dict.get('private', 'private')),
             'sample_count': 0,
-            'runs': {},  # Empty dictionary, not list
             **status_flags(LIVE),  # live head of a new chain
             # Seed project_members with the owner so the profile page query finds this
             # placeholder immediately and access-control lets the owner view/delete it
@@ -6500,7 +6519,8 @@ def create_project(request):
             })),
         }
         
-        collection_handle.insert_one(placeholder_project)
+        project_samples.set_rows(placeholder_project, {})
+        project_samples.insert_version(collection_handle, placeholder_project)
         # Index-only; see the note on the edit path's placeholder for why this
         # must not be project_changed().
         project_content_changed(placeholder_project['_id'])
@@ -6609,7 +6629,7 @@ def _create_project(form, request, extra_metadata_file_fp = None, old_extra_meta
         project_data_path = f"tmp/{tmp_id}"
 
         # Create new project
-        new_id = collection_handle.insert_one(project)
+        new_id = project_samples.insert_version(collection_handle, project)
         project_changed(project, normalize_visibility_field(project['private']))
         project_id = new_id.inserted_id
 
@@ -6647,16 +6667,11 @@ def _create_project(form, request, extra_metadata_file_fp = None, old_extra_meta
         # Remove placeholder-specific fields and ensure project_name doesn't have "(Processing...)"
         update_fields = {k: v for k, v in project.items() if k not in ['_id']}
 
-        # Remove aggregation-specific placeholder fields
-        collection_handle.update_one(
-            {'_id': project_id},
-            {"$set": update_fields,
-             "$unset": {
-                 'aggregation_in_progress': '',
-                 'original_project_name': '',
-                 'owner': ''
-             }}
-        )
+        # Remove aggregation-specific placeholder fields.  update_fields
+        # carries the rows build_project_document put in the document.
+        project_samples.update_version(
+            collection_handle, {'_id': project_id}, update_fields,
+            unset_fields=('aggregation_in_progress', 'original_project_name', 'owner'))
         # The placeholder was inserted as LIVE before aggregation started, but
         # without pointers: until the real document lands there is nothing to
         # append to a chain, and a failed aggregation must not leave a chain
@@ -6696,7 +6711,8 @@ def _create_project(form, request, extra_metadata_file_fp = None, old_extra_meta
                 try:
                     _proj = collection_handle.find_one({'_id': ObjectId(str(_pid))})
                     _sample_count = (
-                        _proj.get('sample_count', len(_proj.get('runs', {})))
+                        (_proj['sample_count'] if 'sample_count' in _proj
+                         else project_samples.sample_count(_proj))
                         if _proj else 0
                     )
                 except Exception:
@@ -6731,7 +6747,8 @@ def _create_project(form, request, extra_metadata_file_fp = None, old_extra_meta
         try:
             _proj = collection_handle.find_one({'_id': ObjectId(str(project_id))})
             _sample_count = (
-                _proj.get('sample_count', len(_proj.get('runs', {})))
+                (_proj['sample_count'] if 'sample_count' in _proj
+                         else project_samples.sample_count(_proj))
                 if _proj else 0
             )
         except Exception:
@@ -6902,7 +6919,7 @@ def build_project_document(project, form, form_dict, user, runs, project_tar_id,
     project['update_date'] = get_date()
     user_list = create_user_list(form_dict['project_members'], current_user)
     project['project_members'] = user_list
-    project['runs'] = replace_underscore_keys(runs)
+    project_samples.set_rows(project, replace_underscore_keys(runs))
     project['Oncogenes'] = get_project_oncogenes(runs)
     project['Classification'] = get_project_classifications(runs)
     project['FINISHED?'] = False
@@ -7261,17 +7278,17 @@ def _coamp_summaries_for(projects):
     and only for those projects, so a fully indexed deployment never reads a
     payload here, and a partially indexed one reads exactly the shortfall.
     """
-    from .feature_index import coamp_summaries, coamp_summary_for_project
+    from .feature_index import coamp_summaries, coamp_summary_for_project, coamp_summary_of_rows
     ids = [proj['_id'] for proj in projects]
     summaries = coamp_summaries(ids)
     missing = [pid for pid in ids if pid not in summaries]
     if missing:
         logging.info("[PERF] co-amplification summary read from runs for %d of %d projects",
                      len(missing), len(ids))
-        for doc in collection_handle.find({'_id': {'$in': missing}}, {'runs': 1}):
+        for doc in collection_handle.find({'_id': {'$in': missing}}, project_samples.WITH_ROWS):
             summaries[doc['_id']] = coamp_summary_for_project(doc)
         for pid in missing:
-            summaries.setdefault(pid, coamp_summary_for_project({}))
+            summaries.setdefault(pid, coamp_summary_of_rows({}))
     return summaries
 
 
@@ -7310,7 +7327,7 @@ def _coamp_projects_by_name(project_list):
     # Not through validate_project: it respells the whole runs in memory, which
     # needs the payload and which a summary built from the manifest does not.
     # The concat path still runs it on a cache miss.
-    from .feature_index import coamp_summary_for_project
+    from .feature_index import coamp_summary_of_rows
     resolved = {}
     for selected in project_list:
         try:
@@ -7320,7 +7337,7 @@ def _coamp_projects_by_name(project_list):
             project = None
         resolved[selected] = project
     summaries = _coamp_summaries_for([p for p in resolved.values() if p is not None])
-    empty = coamp_summary_for_project({})
+    empty = coamp_summary_of_rows({})
     return {selected: (project, summaries.get(project['_id'], empty) if project is not None else empty)
             for selected, project in resolved.items()}
 
@@ -7349,18 +7366,23 @@ def concat_projects(project_list):
 
     for project_name in project_list:
         project = validate_project(get_one_project(project_name), project_name)
+        if is_tombstone(project):
+            # Deleted since it was selected.  Its rows are gone, not empty: a
+            # graph drawn without it would be cached as the graph of the
+            # selection.  This used to fail on the missing field; now it says so.
+            raise LookupError(f'project {project_name} was deleted')
 
         # Get reference genome for this project - do this once per project
-        ref_genome = reference_genome_from_project(project['runs'])
+        ref_genome = reference_genome_from_project(project_samples.rows(project))
 
         # Get the project ID once
         project_id = project['_id']
 
         # Process all samples for this project in one batch
-        project_samples = []
+        sample_frames = []
         samples_per_project[project_name] = [0, 0]
 
-        for sample_data in project['runs'].values():
+        for sample_data in project_samples.rows(project).values():
             # Convert to DataFrame once for each sample
             sample_df = pd.DataFrame(sample_data)
 
@@ -7371,7 +7393,7 @@ def concat_projects(project_list):
             if 'Reference_version' not in sample_df.columns:
                 sample_df['Reference_version'] = ref_genome
 
-            project_samples.append(sample_df)
+            sample_frames.append(sample_df)
             sample_count += 1
             samples_per_project[project_name][0] += 1
             if 'Classification' in sample_df.columns:
@@ -7379,12 +7401,12 @@ def concat_projects(project_list):
                 samples_per_project[project_name][1] += ecdna_count
 
         # Batch concatenate all samples for this project
-        if project_samples:
-            project_df = pd.concat(project_samples, ignore_index=True)
+        if sample_frames:
+            project_df = pd.concat(sample_frames, ignore_index=True)
             all_samples.append(project_df)
 
         logging.debug(
-            f"Processed project {project_name} with {len(project_samples)} samples")
+            f"Processed project {project_name} with {len(sample_frames)} samples")
 
     # If no valid projects, return empty DataFrame
     if not all_samples:
