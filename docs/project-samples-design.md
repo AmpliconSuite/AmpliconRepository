@@ -561,6 +561,15 @@ open questions 1–5 need answers.
 
 ## 11. Open questions
 
+Questions 1–5 were put to Jens on 2026-12-18; his answers follow each one.
+
+A note on words, since question 2 was read this way: a **revision** here is
+not a project version (a row of the history table, its own project
+document). It is one save of one version's sample documents. A version gets a
+new revision whenever its rows are rewritten in place (an edit without
+reversioning, metadata applied to samples, a NaN repair), and the previous
+revision's sample documents become leftovers of that same version.
+
 1. **Do unreferenced revisions name files?** During a save, the new revision's
    sample documents name files before the marker points at them; after a save,
    the old revision lingers for the delay. The agreed design does not say
@@ -571,16 +580,31 @@ open questions 1–5 need answers.
    `project_id` names an existing document counts, referenced or not; only
    removing the sample document releases its files. Then failed-save cleanup
    (A13, A14, A18) must remove unreferenced revisions explicitly.
+
+   *Jens, 2026-12-18:* to be explored. Before step 3's code: trace
+   `version_file_sharing`'s claim protocol against a save that writes sample
+   documents first, and reproduce the window locally with a file claimed
+   between the sample write and the marker switch.
 2. **Who removes old and failed revisions, and when?** A delay is agreed; the
    remover is not named. Options: the save itself after a sleep (lost on a
    restart), a sweep in `resume_pending`'s style at worker start, or the weekly
    residue sweep. It needs the operator lock and an undo record like the other
    sweepers.
+
+   *Jens, 2026-12-18:* people delete versions from the history table, and the
+   site must clean up after them, safely. Taken to cover revisions too: no
+   operator sweep. The site removes a version's superseded and failed revisions
+   itself, as the save that superseded them finishes, with a sweep at worker
+   start for anything a restart interrupted (the `resume_pending` pattern).
 3. **`revision` type and the switch condition.** An increasing integer per
    `project_id`, or an ObjectId? If the switch is conditional on the revision it
    replaces (`update_one({_id, 'samples.revision': old}, ...)`), a concurrent
    save fails instead of overwriting, which also closes the lost-edit hazard
    #809 describes.
+
+   *Jens, 2026-12-18:* unsure; project versions are ordered. Proposal, to
+   match: an increasing integer per `project_id`, with the switch conditional
+   on the revision it replaces.
 4. **Replica reads.** Reads go to a replica by default (`secondaryPreferred`),
    and `docs/backend-architecture.md` records 40 of 40 write-then-read trials on
    dev missing on the default preference.
@@ -589,12 +613,25 @@ open questions 1–5 need answers.
    replicas can expose the marker update before the earlier sample inserts is
    not known; test it on the rehearsal cluster, and decide whether a count
    mismatch retries once on the primary before raising.
+
+   *Jens, 2026-12-18:* a short delay between the primary and replicas is
+   fine; it is how the site reads today. So a stale read of the old revision
+   is acceptable. A reader that sees the new marker but not yet its sample
+   documents retries once on the primary before raising: stale is fine, a
+   500 is not.
 5. **When does a deleted version's sample documents go?** At the tombstone
    write, or after its purge? Keeping them until the purge makes the purge's
    protection check see them as naming the files it is about to delete, unless
    the walkers skip sample documents whose owner is a tombstone. Deleting them
    at the tombstone write is simpler, since the tombstone already carries the
    pending ids.
+
+   *Jens, 2026-12-18:* delete them at the tombstone write. ("The purge" is the
+   second half of deleting a version from history: the tombstone replaces the
+   document, already marked `payload_purged`, and lists the GridFS files to
+   remove in `pending_payload_file_ids`; `version_purge` then deletes those
+   files in the background, taking each batch off the list, and
+   `resume_pending` restarts one a worker restart interrupted.)
 6. **States with no marker.** Tombstones, upload placeholders (`FINISHED?:
    False`), failed aggregations and empty versions legitimately have no
    samples. The accessor's test for each needs to come from `project_status`,
