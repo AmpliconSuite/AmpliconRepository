@@ -117,15 +117,24 @@ covering current versions only, listed in `feature_index.DERIVED_COLLECTIONS`.
 For a save of version `P` (a new version, or an in-place edit of an existing
 one):
 
-1. Choose `new_rev` (see "Open questions" for its type).
+1. Take `new_rev` from a counter on `P` with an atomic `$inc`, and note the
+   revision the marker names now (`old_rev`). The number is never computed as
+   "current + 1": see question 3.
 2. Insert one sample document per run key, `{project_id: P, revision: new_rev, ...}`.
 3. Count `{project_id: P, revision: new_rev}` **on the primary**; it must equal
    the number of run keys written. If not, stop: nothing points at `new_rev`.
-4. One `update_one` on `P` sets `samples: {format: 1, revision: new_rev,
+4. One `update_one` on `P`, **conditional on the marker still naming
+   `old_rev`**, sets `samples: {format: 1, revision: new_rev,
    sample_count, feature_count}` together with the derived project fields that
    are written from the rows today (`Oncogenes`, `Classification`,
-   `sample_data`, `sample_count`, ...).
-5. Later, remove `{project_id: P, revision: {$ne: new_rev}}`.
+   `sample_data`, `sample_count`, ...). If it matches nothing, another save
+   got there first: remove `new_rev` and report the conflict.
+5. Later, remove `{project_id: P, revision: {$lt: new_rev}}`. Never `$ne`: by
+   then a later save may have switched, and `$ne` removes its live rows
+   (reproduced 2026-12-18, question 1). Lower revisions are always dead,
+   because the conditional switch only moves forward.
+6. A save that fails before step 4 removes its own `new_rev` first, and only
+   then the files it stored.
 
 During the "build beside" and soak phases (rollout steps 3 and 6), step 4 also
 sets `runs` in the same update, so the two shapes cannot disagree about which
@@ -581,10 +590,34 @@ revision's sample documents become leftovers of that same version.
    removing the sample document releases its files. Then failed-save cleanup
    (A13, A14, A18) must remove unreferenced revisions explicitly.
 
-   *Jens, 2026-12-18:* to be explored. Before step 3's code: trace
-   `version_file_sharing`'s claim protocol against a save that writes sample
-   documents first, and reproduce the window locally with a file claimed
-   between the sample write and the marker switch.
+   **Answered 2026-12-18 (Jens asked for it to be explored): no. Only the
+   revision the marker names counts.** The proposal above is withdrawn.
+
+   Run locally against the site's own `files_still_needed` and
+   `discard_failed_upload_payload`, with the sample-document storage modelled
+   in a scratch database:
+
+   - *A new version reusing its predecessor's file, the predecessor deleted at
+     each moment of the save:* the file is kept every time under either rule.
+     What protects it is the claim (`reused_by`) on a version whose
+     `FINISHED?` is False, not what the version names. The control shows the
+     dependency: with `FINISHED?` set before the switch, the file is lost. So
+     **the marker switch must come before `FINISHED?` becomes True**, the
+     order `extract_project_files` has today for `runs`.
+   - *An in-place save that never switches:* the old revision still names the
+     files. By reading, no in-place save stores or claims a file; only the
+     creation of a new version does. One that did would need its own claim.
+   - *A failed upload:* counting every revision is worse. The failed save's
+     own sample documents protect its files, and the clean-up removed 0 of 1.
+     Counting only the marker's revision, it removed 1 of 1 and kept the
+     reused file.
+   - *A reader holding a marker whose revision has been removed:* with the
+     count check it raises; without it, it reads "no files in use". The retry
+     must re-read the marker too, not only the sample documents.
+
+   By reasoning, not run: a permanent delete removes the project document
+   before its sample documents. The other order, interrupted, leaves a marker
+   with nothing behind it, and every later attempt to delete would raise.
 2. **Who removes old and failed revisions, and when?** A delay is agreed; the
    remover is not named. Options: the save itself after a sleep (lost on a
    restart), a sweep in `resume_pending`'s style at worker start, or the weekly
@@ -596,6 +629,8 @@ revision's sample documents become leftovers of that same version.
    operator sweep. The site removes a version's superseded and failed revisions
    itself, as the save that superseded them finishes, with a sweep at worker
    start for anything a restart interrupted (the `resume_pending` pattern).
+   The sweep may remove revisions below the marker's at any time. One above it
+   may be a save in progress, so it needs an age limit.
 3. **`revision` type and the switch condition.** An increasing integer per
    `project_id`, or an ObjectId? If the switch is conditional on the revision it
    replaces (`update_one({_id, 'samples.revision': old}, ...)`), a concurrent
@@ -604,7 +639,11 @@ revision's sample documents become leftovers of that same version.
 
    *Jens, 2026-12-18:* unsure; project versions are ordered. Proposal, to
    match: an increasing integer per `project_id`, with the switch conditional
-   on the revision it replaces.
+   on the revision it replaces. The number comes from a counter incremented
+   with `$inc`, so gaps are normal. "Current + 1" fails after a save that died
+   before its switch (reproduced locally the same day): the next save takes the
+   same number, and either hits the unique index, as would every save after
+   it, or, with different run keys, mixes two saves' rows in one revision.
 4. **Replica reads.** Reads go to a replica by default (`secondaryPreferred`),
    and `docs/backend-architecture.md` records 40 of 40 write-then-read trials on
    dev missing on the default preference.
