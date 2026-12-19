@@ -113,4 +113,5 @@ def test_an_edit_overtaken_by_another_says_so_and_stores_nothing(
     assert response.status_code == 409
     assert b'your changes were not saved' in response.content
     after = mongo_collection.find_one({'_id': ObjectId(stale_project)})
-    assert after['runs'] == before['runs'] and after['date'] == before['date']
+    assert project_samples.rows(after) == project_samples.rows(before)
+    assert after['date'] == before['date']
