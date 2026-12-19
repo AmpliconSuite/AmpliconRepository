@@ -208,6 +208,20 @@ class CaperConfig(AppConfig):
             except Exception as e:
                 logger.warning(f"Could not create index 'idx_project_version_chain': {str(e)}")
 
+            # Deleted versions by the project they redirect to. Every project
+            # page asks for those of its chain, and without this that is a full
+            # scan of the projects collection: 113 ms, and 1 ms with it
+            # (2026-12-18, a restored copy of prod, 258 documents).
+            try:
+                collection_handle.create_index(
+                    [('redirect_to_project', 1)],
+                    name='idx_redirect_to_project',
+                    background=True,
+                )
+                logger.info("✓ Index 'idx_redirect_to_project' ensured")
+            except Exception as e:
+                logger.warning(f"Could not create index 'idx_redirect_to_project': {str(e)}")
+
             # Finished co-amplification build records expire on their own.
             try:
                 from .coamp_build import ensure_indexes as ensure_coamp_build_indexes
