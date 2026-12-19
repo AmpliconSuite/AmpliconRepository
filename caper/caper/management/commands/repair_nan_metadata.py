@@ -148,6 +148,10 @@ class Command(BaseCommand):
         for document, paths in found:
             # Read again, whole, for the statistics; the scan kept only ids.
             before = projects.find_one({'_id': document['_id'], 'date': document['date']})
+            if before is not None:
+                # Its rows now, while they are still the ones it was counted
+                # with: read after the save below they would be the new ones.
+                project_samples.rows(before)
             # Every edit stamps `date`; an unchanged date means nothing rewrote the document since it was read.
             result = project_samples.update_version(
                 projects, {'_id': document['_id'], 'date': document['date']},

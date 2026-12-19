@@ -208,6 +208,16 @@ class CaperConfig(AppConfig):
             except Exception as e:
                 logger.warning(f"Could not create index 'idx_project_version_chain': {str(e)}")
 
+            # The sample documents. Only where they are written: the default
+            # mode has none, and creating an index would create the collection.
+            try:
+                from . import project_sample_store, project_samples
+                if project_samples.MODE != project_samples.ONLY_RUNS:
+                    project_sample_store.ensure_indexes(collection_handle.database)
+                    logger.info("✓ Indexes on project_samples ensured")
+            except Exception as e:
+                logger.warning(f"Could not create the indexes on project_samples: {str(e)}")
+
             # Finished co-amplification build records expire on their own.
             try:
                 from .coamp_build import ensure_indexes as ensure_coamp_build_indexes

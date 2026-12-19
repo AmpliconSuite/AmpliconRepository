@@ -69,7 +69,7 @@ def current_head(project_id):
         return None
     members = lineage.chain_members(collection_handle_primary, found, _HEAD_PROJECTION)
     head_id = lineage.head(members)['_id'] if members else found['_id']
-    head = collection_handle_primary.find_one({'_id': head_id})
+    head = collection_handle_primary.find_one({'_id': head_id}, project_samples.WHOLE_DOCUMENT)
     if head is not None:
         head['linkid'] = str(head['_id'])
     return head

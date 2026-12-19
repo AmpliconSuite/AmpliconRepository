@@ -298,7 +298,8 @@ class ProjectFileAddView(APIView):
             logging.error(f"add_samples_to_project_api - could not start new version "
                           f"{temp_proj_id} of {old_project_id}: {e}")
             try:
-                collection_handle.delete_one({'_id': ObjectId(temp_proj_id)})
+                project_samples.delete_version(collection_handle,
+                                               {'_id': ObjectId(temp_proj_id)})
             except Exception:
                 pass
             restore_superseded_version(old_project_id)

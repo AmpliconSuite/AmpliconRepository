@@ -9,6 +9,7 @@ import bson
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 
+from caper import project_samples
 from caper.project_record_size import (
     LIMIT_BYTES,
     ProjectRecordTooLarge,
@@ -154,6 +155,6 @@ def test_edit_page_refuses_an_oversized_sheet_without_writing(request_factory, t
         assert b'Remove metadata columns' in response.content
         after = mongo_collection.find_one({'_id': oid})
         assert after['alias_name'] == 'record-limit-alias'
-        assert 'extra_metadata_from_csv' not in after['runs']['s1'][0]
+        assert 'extra_metadata_from_csv' not in project_samples.rows(after)['s1'][0]
     finally:
         mongo_collection.delete_one({'_id': ObjectId(oid)})

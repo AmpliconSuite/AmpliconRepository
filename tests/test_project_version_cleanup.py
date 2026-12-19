@@ -221,9 +221,29 @@ class FakeCursor:
         pass
 
 
+class FakeSampleCollection:
+    """The sample documents beside a FakeHistoryCollection: only what is removed."""
+
+    def __init__(self):
+        self.removed = []
+
+    def delete_many(self, query):
+        self.removed.append(query)
+        return type('Result', (), {'deleted_count': 0})()
+
+
+class FakeDatabase(dict):
+    name = 'caper-dev'
+
+
 class FakeHistoryCollection:
     def __init__(self, docs):
         self.docs = {str(doc['_id']): doc.copy() for doc in docs}
+        self.samples = FakeSampleCollection()
+
+    @property
+    def database(self):
+        return FakeDatabase(project_samples=self.samples)
 
     def find(self, query, projection=None):
         return FakeCursor([
@@ -272,7 +292,9 @@ class FakeHistoryCollection:
 
     @staticmethod
     def _project(doc, projection):
-        if not projection:
+        if not projection or not any(projection.values()):
+            # An exclusion leaves fields out to save time. These documents
+            # have no marker, so whoever wants their rows reads them here.
             return doc.copy()
         projected = {}
         for key, include in projection.items():

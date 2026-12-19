@@ -520,7 +520,8 @@ def profile(request, message_to_user=None):
         useremail = username
     projects = list(collection_handle.find(status_query(
         LIVE,
-        **{"$or": [{"project_members": username}, {"project_members": useremail}]})))
+        **{"$or": [{"project_members": username}, {"project_members": useremail}]}),
+        project_samples.WHOLE_DOCUMENT))
 
     # One query for the whole page rather than one per row. Asking each
     # project for its chain separately is the read amplification this codebase
@@ -3768,11 +3769,8 @@ def delete_project_version(request, project_name, version_id):
                 is_latest=False if plan is not None else None,
                 pending_payload_ids=pending_ids,
             )
-            collection_handle.replace_one(
-                {'_id': ObjectId(current_linkid)},
-                tombstone,
-                upsert=True,
-            )
+            project_samples.replace_with_tombstone(
+                collection_handle, ObjectId(current_linkid), tombstone)
             retarget_count = retarget_deleted_version_tombstones(
                 collection_handle,
                 current_linkid,
@@ -3828,11 +3826,8 @@ def delete_project_version(request, project_name, version_id):
                 is_latest=True if plan is not None else None,
                 pending_payload_ids=pending_ids,
             )
-            collection_handle.replace_one(
-                {'_id': ObjectId(current_linkid)},
-                tombstone,
-                upsert=True,
-            )
+            project_samples.replace_with_tombstone(
+                collection_handle, ObjectId(current_linkid), tombstone)
 
             vis = normalize_visibility_field(latest_project.get('private', 'private'))
             project_removed(latest_project, vis)
@@ -3885,11 +3880,8 @@ def delete_project_version(request, project_name, version_id):
             is_latest=plan.victim_keeps_head if plan is not None else None,
             pending_payload_ids=pending_ids,
         )
-        collection_handle.replace_one(
-            {'_id': ObjectId(version_id)},
-            tombstone,
-            upsert=True,
-        )
+        project_samples.replace_with_tombstone(
+            collection_handle, ObjectId(version_id), tombstone)
 
         version_purge.start(version_id, pending_ids, delete_event,
                             outcome='tombstoned_in_place')
@@ -4776,7 +4768,7 @@ def edit_project_into_new_version(request, project_name, project, form_dict, for
             
             # Clean up the failed placeholder if it was inserted
             try:
-                collection_handle.delete_one({'_id': ObjectId(temp_proj_id)})
+                project_samples.delete_version(collection_handle, {'_id': ObjectId(temp_proj_id)})
                 # The placeholder was indexed on insert; the document is gone
                 # now, so this re-read finds nothing and drops its rows.
                 project_content_changed(ObjectId(temp_proj_id))

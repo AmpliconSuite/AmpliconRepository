@@ -22,6 +22,7 @@ import pytest
 from bson.objectid import ObjectId
 
 import caper.views as views
+from caper import project_samples
 
 # Importing caper.views needs a live MongoDB, and CI runs only `integration`;
 # unmarked, none of these ran there.
@@ -96,6 +97,10 @@ def upload(tmp_path, monkeypatch):
         blobs.setdefault((sample_name, feature_key), []).append(data.read())
         puts.append((sample_name, feature_key))
         return ObjectId()
+
+    # The collection below only records the update; what it records is the
+    # same in every shape.
+    monkeypatch.setattr(project_samples, 'MODE', project_samples.ONLY_RUNS)
 
     class FakeCollection:
         fail_on_save = False

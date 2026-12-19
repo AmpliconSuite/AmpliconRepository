@@ -23,13 +23,8 @@ from caper.project_status import LIVE, SUPERSEDED, TOMBSTONE, classify
 from test_project_version_cleanup import FakeHistoryCollection
 
 
-class Collection(FakeHistoryCollection):
-    """The fake, plus the ``.database.name`` the script asserts on."""
-
-    class _Database:
-        name = 'caper-dev'
-
-    database = _Database()
+# Its ``.database.name`` is the one the script asserts on.
+Collection = FakeHistoryCollection
 
 
 class _LockChecks(list):

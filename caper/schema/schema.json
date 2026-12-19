@@ -55,6 +55,21 @@
                 "type": "string"
             }
         },
+        "samples": {
+            "type": "object",
+            "description": "Names this version's documents in the 'project_samples' collection (#735). Written only by the save that stored them; absent on a version that has none yet.",
+            "properties": {
+                "format": {"type": "integer"},
+                "revision": {"type": "integer"},
+                "sample_count": {"type": "integer"},
+                "feature_count": {"type": "integer"}
+            },
+            "required": ["format", "revision", "sample_count", "feature_count"]
+        },
+        "samples_revision_counter": {
+            "type": "integer",
+            "description": "The last revision number handed out; gaps are normal."
+        },
         "runs": {
             "type": "object",
             "properties": {

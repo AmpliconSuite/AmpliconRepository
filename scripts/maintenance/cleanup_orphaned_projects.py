@@ -643,7 +643,7 @@ def main():
                 logger.info("    [DRY RUN] Would delete MongoDB document")
             else:
                 try:
-                    collection.delete_one({'_id': ObjectId(pid)})
+                    project_samples.delete_version(collection, {'_id': ObjectId(pid)})
                     logger.info("    Deleted MongoDB document")
                 except Exception as e:
                     logger.error(f"    Failed to delete MongoDB document: {e}")
