@@ -71,7 +71,7 @@ from caper.project_samples import (                                # noqa: E402
     RUNS, ROW_FIELDS, MissingSampleRows, version_file_ids,
 )
 from caper.project_version_cleanup import iter_gridfs_file_ids     # noqa: E402
-from caper import project_fields                                   # noqa: E402
+from caper import project_fields, project_samples                  # noqa: E402
 
 # Fields big enough to matter: a project document averages 690 KB on production
 # and almost all of that is these three.  The invariants below need none of them
@@ -1268,6 +1268,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     database, label = _connect(args.expect_db)
+    project_samples.read_from(database['projects'])
     lines = []
 
     def out(text=''):

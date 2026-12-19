@@ -107,6 +107,7 @@ def test_an_edit_overtaken_by_another_says_so_and_stores_nothing(
     def overtaken(*args, **kwargs):
         raise project_samples.SaveConflict('changed by another save')
     monkeypatch.setattr(project_samples, 'save_rows', overtaken)
+    mongo_collection.update_one({'_id': ObjectId(stale_project)}, {'$set': {'alias_name': 'kept'}})
     before = mongo_collection.find_one({'_id': ObjectId(stale_project)})
     response = _edit_with_sheet(request_factory, test_user, stale_project, before['project_name'],
                                 'sample_name,cancer_type\nS1,Glioblastoma\n')
@@ -115,3 +116,4 @@ def test_an_edit_overtaken_by_another_says_so_and_stores_nothing(
     after = mongo_collection.find_one({'_id': ObjectId(stale_project)})
     assert project_samples.rows(after) == project_samples.rows(before)
     assert after['date'] == before['date']
+    assert after['alias_name'] == 'kept'

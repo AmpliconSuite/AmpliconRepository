@@ -72,19 +72,22 @@ def _in_the_shape_under_test():
 
     from bson import ObjectId
     from pymongo.collection import Collection
+    from caper.project_status import is_tombstone
     from caper.utils import collection_handle_primary as projects
 
-    store.ensure_indexes(projects.database)
-    started = ObjectId()
+    store.ensure_indexes(projects)
+    made = set()
     patch = pytest.MonkeyPatch()
 
     def compared(write, project_id_of):
         def checked(collection, *args, **kwargs):
             project_id = project_id_of(collection, *args)
+            if collection.name == 'projects' and project_id is not None:
+                made.add(project_id)
             result = write(collection, *args, **kwargs)
             if project_id is not None:
                 verdict, differ = project_sample_build.compare(collection, project_id)
-                assert verdict == project_sample_build.SAME, differ
+                assert verdict in (project_sample_build.SAME, project_sample_build.NO_ROWS), differ
             return result
         checked.unchecked = write
         return checked
@@ -101,7 +104,8 @@ def _in_the_shape_under_test():
             if collection.name != 'projects':
                 return
             for doc in docs:
-                if project_samples.RUNS in doc and store.MARKER not in doc:
+                if project_samples.RUNS in doc and store.MARKER not in doc and not is_tombstone(doc):
+                    made.add(doc['_id'])
                     assert project_sample_build.convert(
                         collection, doc['_id']) == project_sample_build.CONVERTED
                     collection.update_one({'_id': doc['_id']}, {'$unset': {project_samples.RUNS: ''}})
@@ -124,9 +128,18 @@ def _in_the_shape_under_test():
     # Tests delete their documents directly; the samples of those made in this
     # session and gone by now go too.
     samples = store.samples_of(projects)
-    made = samples.distinct('project_id', {'project_id': {'$gt': started}})
+    made = list(made)
     kept = {doc['_id'] for doc in projects.find({'_id': {'$in': made}}, {'_id': 1})}
     samples.delete_many({'project_id': {'$in': [i for i in made if i not in kept]}})
+
+
+@pytest.fixture(autouse=True)
+def _no_script_connection_left_behind():
+    """Maintenance scripts point the accessor at their own connection, for the
+    rest of their process. Here that is every test after the script's."""
+    yield
+    from caper import project_samples
+    project_samples.read_from(None)
 
 
 # ---------------------------------------------------------------------------

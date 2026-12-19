@@ -237,6 +237,8 @@ class FakeDatabase(dict):
 
 
 class FakeHistoryCollection:
+    name = 'projects'
+
     def __init__(self, docs):
         self.docs = {str(doc['_id']): doc.copy() for doc in docs}
         self.samples = FakeSampleCollection()

@@ -28,8 +28,7 @@ def scratch(shape):
     try:
         yield collection
     finally:
-        project_samples.store.samples_of(collection).delete_many(
-            {'project_id': {'$in': collection.distinct('_id')}})
+        project_samples.store.samples_of(collection).drop()
         collection.drop()
 
 

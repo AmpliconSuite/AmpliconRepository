@@ -47,7 +47,7 @@ import os
 
 from . import project_sample_store as store
 from .project_sample_store import (  # noqa: F401  (part of this module's interface)
-    COLLECTION, COUNTER, MARKER, MissingSampleRows, SaveConflict,
+    COLLECTION, COUNTER, FLOOR, MARKER, MissingSampleRows, SaveConflict,
 )
 from .project_status import TOMBSTONE_MARKER_FIELDS, is_tombstone
 from .project_version_cleanup import iter_gridfs_file_ids
@@ -111,7 +111,21 @@ class _HeldRows(dict):
         self.revision = revision
 
 
+_connected_to = None
+
+
+def read_from(projects):
+    """Read sample documents beside *projects*, not through the site's handle.
+
+    For scripts that open their own connection; call it once connected.
+    """
+    global _connected_to
+    _connected_to = projects
+
+
 def _projects(primary=False):
+    if _connected_to is not None:
+        return store.primary(_connected_to) if primary else _connected_to
     from . import utils
     return utils.collection_handle_primary if primary else utils.collection_handle
 
@@ -185,6 +199,25 @@ def _marker_to_trust(doc):
     return None
 
 
+def rows_chosen(doc, fields, choose):
+    """``{run key: rows}`` of the samples *choose* accepts, in stored order.
+
+    *choose* gets a run key and its rows, of which it may look only at
+    *fields*: from the sample documents nothing else is read for a sample
+    until it has been chosen.
+    """
+    if _marker_to_trust(doc):
+        return store.read_chosen(_projects(), doc, fields, choose)
+    return {key: features for key, features in rows(doc).items() if choose(key, features)}
+
+
+def any_row_has(doc, field):
+    """Whether any row of *doc* carries *field*, whatever its value."""
+    if _marker_to_trust(doc):
+        return store.any_row_has(_projects(), doc, field)
+    return any(field in row for features in rows(doc).values() for row in features)
+
+
 def run_keys(doc):
     """The run keys of *doc*'s samples, in stored order."""
     return list(rows(doc))
@@ -231,7 +264,9 @@ def with_rows(doc):
     keeps finding them after they move.  It is *doc* itself, once
     ``rows_for_files()`` has put the rows there.  Do not write it back.
     """
-    rows_for_files(doc)
+    sample_rows = rows_for_files(doc)
+    if sample_rows:
+        doc[RUNS] = sample_rows
     return doc
 
 
@@ -241,6 +276,10 @@ def rows_for_files(doc):
     While both shapes are stored and the sample documents are the ones read,
     the two must name the same files.  Raises ``RowsDiffer`` if they do not:
     a file only one of them names might be deleted on the word of the other.
+
+    Unlike ``rows()``, the rows are those stored now, also for a document that
+    has been saved again since its rows were read: those checked are those
+    returned.
     """
     stored = doc.get(RUNS) if doc else None
     sample_rows = rows(doc)
@@ -264,7 +303,7 @@ def rows_for_files(doc):
             f'{store.describe(doc)}: {RUNS!r} and the sample documents name '
             f'different files; nothing may be deleted until they agree '
             f'(manage.py project_samples compare)')
-    return sample_rows
+    return in_samples
 
 
 def version_file_ids(doc):
@@ -360,7 +399,15 @@ def is_row_path(path):
     return path == RUNS or path.startswith(RUNS + '.')
 
 
-def update_version(collection, query, set_fields, unset_fields=()):
+def _revision_read(doc):
+    """What ``save`` takes as *replacing*, for rows read from *doc*."""
+    held = _held(doc)
+    if held is not None and held.revision is not None:
+        return {'revision': held.revision}
+    return doc.get(MARKER)
+
+
+def update_version(collection, query, set_fields, unset_fields=(), read_from_doc=None):
     """One ``update_one`` on a project document whose ``$set`` may write rows.
 
     *set_fields* maps update paths to values, and may write rows whole (see
@@ -368,9 +415,13 @@ def update_version(collection, query, set_fields, unset_fields=()):
     *unset_fields* names fields to remove, never rows.  Returns the update
     result.
 
+    *read_from_doc* is the document the new rows were worked out from, if they
+    were: the save is then refused if another has finished since it was read.
+    (Not in the default mode, where the last save wins, as it always has.)
+
     Use this, not ``update_one``, for any update that writes rows.  An update
     that writes none can go straight to the collection.  Raises
-    ``SaveConflict`` when another save of the version finished first.
+    ``SaveConflict`` when refused, and when the version has been deleted.
     """
     set_fields, unset_fields = dict(set_fields), list(unset_fields)
     for path in unset_fields:
@@ -393,7 +444,9 @@ def update_version(collection, query, set_fields, unset_fields=()):
 
     if RUNS in set_fields:
         return store.save(collection, query, set_fields[RUNS],
-                          _update(set_fields, unset_fields))
+                          _update(set_fields, unset_fields),
+                          replacing=store.ANY_REVISION if read_from_doc is None
+                          else _revision_read(read_from_doc))
     return _save_row_paths(collection, query, set_fields, unset_fields, row_paths)
 
 
@@ -425,18 +478,20 @@ def _save_row_paths(collection, query, set_fields, unset_fields, row_paths):
                       replacing=doc.get(MARKER))
 
 
-def save_rows(collection, query, sample_rows, set_fields=None, unset_fields=()):
+def save_rows(collection, query, sample_rows, set_fields=None, unset_fields=(),
+              read_from_doc=None):
     """Replace a version's rows, and set *set_fields* in the same update.
 
     *set_fields* carries everything derived from the rows (``Oncogenes``,
     ``Classification``, ``sample_data``, ``sample_count``, ...), so the
     document never holds rows and derived fields from two different saves.
+    *read_from_doc*: see ``update_version``.
     """
     fields = dict(set_fields or {})
     if any(is_row_path(path) for path in fields):
         raise ValueError('set_fields writes rows as well; pass them as sample_rows')
     fields[RUNS] = sample_rows
-    return update_version(collection, query, fields, unset_fields)
+    return update_version(collection, query, fields, unset_fields, read_from_doc)
 
 
 def replace_with_tombstone(collection, project_id, tombstone):
@@ -466,12 +521,20 @@ def delete_version(collection, query):
 
 
 def start_sweep():
-    """Remove what interrupted saves and deletes left, off this thread."""
+    """Remove what interrupted saves and deletes left, off this thread.
+
+    Makes sure of the indexes first.  Here and not in ``AppConfig.ready()``,
+    which also runs for every management command, dry runs included: creating
+    an index creates the collection.
+    """
     if MODE == ONLY_RUNS:
         return None
     from .background_tasks import _thread_executor
-    return _thread_executor.submit(store.sweep, _projects(primary=True),
-                                   task_label='Leftover sample documents')
+
+    def work():
+        store.ensure_indexes(_projects(primary=True))
+        return store.sweep(_projects(primary=True))
+    return _thread_executor.submit(work, task_label='Leftover sample documents')
 
 
 # ---------------------------------------------------------------------------
@@ -550,8 +613,9 @@ def samples_named(collection, match, sample_names):
     """``[(run key, rows)]``, in stored order, of the samples of the first
     project *match* selects whose first row's ``Sample_name`` is one of
     *sample_names*.  None when no project matches."""
-    return _matching_samples(collection, match, {'$in': list(sample_names)},
-                             {'$in': [_FIRST_SAMPLE_NAME, list(sample_names)]})
+    sample_names = list(sample_names)
+    return _matching_samples(collection, match, {'$in': sample_names},
+                             {'$in': [_FIRST_SAMPLE_NAME, sample_names]})
 
 
 def sample_named(collection, match, sample_name):

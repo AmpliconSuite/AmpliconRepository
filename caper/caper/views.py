@@ -3641,8 +3641,11 @@ def delete_project_version(request, project_name, version_id):
     # started to change. A document without its rows makes that read raise
     # (project_samples), so ask now, while refusing still leaves nothing
     # half-done.
-    project_samples.rows(victim)
-    project_samples.rows(latest_project)
+    project_samples.rows_for_files(victim)
+    project_samples.rows_for_files(latest_project)
+    if project_samples.MODE == project_samples.SAMPLES:
+        # The same for the rest of the chain, whose rows are read there too.
+        _files_others_need(victim)
     delete_event = provenance.record(
         audit_log_handle, provenance.DELETE_VERSION, request.user, victim,
         intended={'status': TOMBSTONE,
@@ -3731,7 +3734,7 @@ def delete_project_version(request, project_name, version_id):
             if promoted_before is not None:
                 # Its file ids are read after the promotion below; refuse a
                 # document without its rows before anything is written.
-                project_samples.rows(promoted_before)
+                project_samples.rows_for_files(promoted_before)
             promote_event = provenance.record(
                 audit_log_handle, provenance.PROMOTE_VERSION, request.user,
                 promoted_before,
@@ -4253,9 +4256,15 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
             try:
                 project_samples.save_rows(collection_handle, query, current_runs,
                                           set_fields=new_val['$set'],
-                                          unset_fields=new_val.get('$unset', {}))
+                                          unset_fields=new_val.get('$unset', {}),
+                                          read_from_doc=project)
             except project_samples.SaveConflict:
-                # Nothing of this edit was stored.
+                # Nothing of this edit was stored. form_dict_for_edit() has
+                # taken the alias off the project to hand it over: put it back.
+                if project.get('alias_name'):
+                    collection_handle.update_one(
+                        {**query, 'alias_name': None},
+                        {'$set': {'alias_name': project['alias_name']}})
                 return _render_edit_project_page(
                     request, project, form, status=409,
                     alert_message='Someone else saved this project at the same moment, so '
@@ -4692,6 +4701,8 @@ def edit_project_into_new_version(request, project_name, project, form_dict, for
 
     # Check if we have files to aggregate
     if len(file_fps) > 0 or not replace_project:
+        # Its rows are needed below. Without them, stop while it is still live.
+        project_samples.rows(project)
         # mark the current project as updated
         update_project = project_update(request, project_name)
         # mark current project as deleted as well

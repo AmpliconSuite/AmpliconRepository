@@ -88,8 +88,9 @@ marker, which replaces `runs` once the rollout is finished:
 samples: { format: 1, revision, sample_count, feature_count }
 ```
 
-and a counter, `samples_revision_counter`, that saves take their revision
-numbers from. Every version saved in the new shape has a marker, an empty one
+and two numbers: `samples_revision_counter`, which saves take their revision
+numbers from, and `samples_revision_floor`, the highest revision that can no
+longer be switched to. Every version saved in the new shape has a marker, an empty one
 too (`sample_count: 0`, no sample documents).
 
 ### Derived copies
@@ -131,21 +132,33 @@ one):
 2. Insert one sample document per run key, `{project_id: P, revision: new_rev, ...}`.
 3. Count `{project_id: P, revision: new_rev}` **on the primary**; it must equal
    the number of run keys written. If not, stop: nothing points at `new_rev`.
-4. One `update_one` on `P`, **conditional on the marker still naming
-   `old_rev`**, sets `samples: {format: 1, revision: new_rev,
+4. One `update_one` on `P`, **conditional on `new_rev` being above the floor
+   and `P` not being a tombstone** (and, for an edit, on the marker still naming
+   the revision the edit read), sets `samples: {format: 1, revision: new_rev,
    sample_count, feature_count}` together with the derived project fields that
    are written from the rows today (`Oncogenes`, `Classification`,
-   `sample_data`, `sample_count`, ...). If it matches nothing, another save
-   got there first: remove `new_rev` and report the conflict.
-5. Later, remove `{project_id: P, revision: {$lt: new_rev}}`. Never `$ne`: by
-   then a later save may have switched, and `$ne` removes its live rows
-   (reproduced 2026-12-18, question 1). Lower revisions are always dead,
-   because the conditional switch only moves forward.
+   `sample_data`, `sample_count`, ...), and raises the floor to `new_rev`. If it
+   matches nothing, another save got there first: remove `new_rev`, then
+   - an **edit** (rows worked out from stored ones) is refused, and the edit
+     page says so. This closes the lost-edit hazard of #809: two people editing
+     one project no longer silently undo each other;
+   - an **upload** (rows that owe nothing to the stored ones) is saved again
+     under a new number. Refused, it would throw away the files it has stored.
+5. Remove `{project_id: P, revision: {$lt: old_rev}}`. `old_rev` itself stays
+   until the next save or the next start of the site, for a page that loaded
+   the project document a moment ago. Never `$ne: new_rev`: by then a later save
+   may have switched, and that would remove its live rows (reproduced
+   2026-12-18, question 1).
 6. A save that fails before step 4 removes its own `new_rev` first, and only
    then the files it stored.
 7. A save that gets no answer *to* step 4 (a timeout, a dropped connection)
    removes nothing: the update may have been made, or may still be. The sweep
-   removes whichever revision turns out to be unreferenced.
+   removes whichever revision turns out to be unreferenced, and raises the
+   floor to it first, so that an update arriving later still cannot name it.
+
+The floor is separate from the marker because the marker can go: a save in the
+default mode removes it, and a save still under way would then find "no marker"
+again, as it did when it began.
 
 During the "build beside" and soak phases (rollout steps 3 and 6), step 4 also
 sets `runs` in the same update, so the two shapes cannot disagree about which
@@ -171,18 +184,22 @@ rows are current.
 **Cost.** Measured 2026-12-18 on a laptop against a local MongoDB, one process
 per shape taking turns, on the local copy of PCAWG (2,095 samples) and a
 synthetic project the size of HMF (4,170 samples, 9,023 rows, 11.4 MB). Medians
-of 7 requests each:
+of 9 requests each:
 
-| Request | `runs` | sample documents |
+| Request | `runs`, PCAWG / HMF-sized | sample documents |
 |---|---|---|
-| Project page, PCAWG / HMF-sized | 111 / 184 ms | 119 / 203 ms |
-| Sample page, PCAWG / HMF-sized | 31 / 28 ms | 31 / 27 ms |
-| Edit page, PCAWG / HMF-sized | 116 / 238 ms | 96 / 159 ms |
-| API, all samples, PCAWG / HMF-sized | 95 / 159 ms | 101 / 175 ms |
-| Gene search (MYC) | 208 ms | 225 ms |
+| Project page | 111 / 185 ms | 119 / 202 ms |
+| Sample page | 31 / 27 ms | 31 / 27 ms |
+| Edit page | 116 / 240 ms | 95 / 161 ms |
+| API, all samples | 95 / 161 ms | 98 / 173 ms |
+| API, one sample | 41 / 73 ms | 10 / 19 ms |
+| Gene search (MYC) | 208 ms | 223 ms |
+| Admin statistics page | 117 ms | 33 ms |
 
 Reading a whole set is slower by the decoding of many small documents instead
-of one large one. DocumentDB may differ; the rehearsal measures it.
+of one large one; code that needs one sample, or one fact about the rows, asks
+for just that (`rows_chosen`, `any_row_has`). DocumentDB may differ; the
+rehearsal measures it.
 
 ## 6. Old versions, deletion and tombstones
 
@@ -236,7 +253,10 @@ The environment variable `PROJECT_SAMPLES` selects the shape:
 
 In `runs` a save of rows also removes the marker, so going back and forward
 again cannot read out-of-date samples. Releases older than this code do not do
-that: compare again after running one. `manage.py project_samples
+that, so before a build every process of the older release must have ended,
+background uploads included, and after running one again the build has to be
+undone and repeated. The command refuses to build while its own setting is
+`runs` and to undo while it is not. `manage.py project_samples
 build | compare | digest | undo` does the conversion. `build` can be stopped and
 run again; `undo` restored every local document byte for byte (2026-12-18).
 

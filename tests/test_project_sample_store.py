@@ -1,9 +1,8 @@
 """The sample documents (#735): saved whole, read whole or refused, removed with
 their version.
 
-Against the local MongoDB, in a scratch projects collection.  The sample
-collection is the real one: sample documents are found by project id, and every
-id here is new.
+Against the local MongoDB, in a scratch projects collection, which has a sample
+collection of its own.
 """
 
 import datetime
@@ -11,6 +10,7 @@ import itertools
 import threading
 import uuid
 
+import bson
 import pytest
 from bson import ObjectId
 from pymongo.errors import AutoReconnect
@@ -45,17 +45,13 @@ def mode(monkeypatch):
 @pytest.fixture
 def projects(monkeypatch):
     from caper.utils import db_handle_primary
-    store.ensure_indexes(db_handle_primary)
     collection = db_handle_primary['test_sample_store_%s' % uuid.uuid4().hex[:8]]
+    store.ensure_indexes(collection)
     monkeypatch.setattr(project_samples, '_projects', lambda primary=False: collection)
-    started = ObjectId()
     try:
         yield collection
     finally:
-        mine = collection.distinct('_id')
-        mine += [i for i in store.samples_of(collection).distinct('project_id', {'_id': {'$gt': started}})
-                 if collection.database['projects'].find_one({'_id': i}, {'_id': 1}) is None]
-        store.samples_of(collection).delete_many({'project_id': {'$in': mine}})
+        store.samples_of(collection).drop()
         collection.drop()
 
 
@@ -124,7 +120,12 @@ def test_a_save_replaces_the_set_and_its_derived_fields_together(projects):
     _complete(projects, project_id, second)
     doc = _load(projects, project_id)
     assert doc['Oncogenes'] == ['MYC'] and 'metadata_stored' not in doc
-    assert _revisions(projects, project_id) == [2], 'the superseded revision stayed'
+    # The one before stays for a page about to read it, until the next save.
+    assert _revisions(projects, project_id) == [1, 2]
+    third = _rows('third')
+    project_samples.save_rows(projects, {'_id': project_id}, third)
+    assert _revisions(projects, project_id) == [2, 3]
+    _complete(projects, project_id, third)
 
 
 def test_a_version_emptied_of_samples_is_empty_and_not_missing(projects):
@@ -132,7 +133,7 @@ def test_a_version_emptied_of_samples_is_empty_and_not_missing(projects):
     project_samples.save_rows(projects, {'_id': project_id}, {})
     assert project_samples.rows(_load(projects, project_id)) == {}
     assert project_samples.is_empty(_load(projects, project_id))
-    assert _revisions(projects, project_id) == []
+    assert _revisions(projects, project_id) == [1]
 
 
 def test_single_fields_are_written_through_a_whole_save(projects):
@@ -160,6 +161,49 @@ def test_rows_in_memory_win_over_the_stored_ones(projects):
     assert project_samples.feature_count(doc) == 1
 
 
+@pytest.mark.parametrize('value', [ONLY_RUNS, BOTH, SAMPLES])
+def test_chosen_samples_come_whole_and_in_stored_order(projects, mode, value):
+    sample_rows = {'b': [{'Sample_name': 'X', 'n': 1}, {'Sample_name': 'Y', 'n': 2}],
+                   'a': [{'Sample name': 'X', 'n': 3}], 'c': [], 'd': [{'Sample_name': 'Z'}]}
+    doc = projects.find_one({'_id': _new(projects, sample_rows)})
+    mode(value)
+    if value == SAMPLES:
+        del doc['runs']
+
+    def choose(key, features):
+        return any('X' in (row.get('Sample_name'), row.get('Sample name')) for row in features)
+    chosen = project_samples.rows_chosen(doc, ('Sample_name', 'Sample name'), choose)
+    assert list(chosen.items()) == [('b', sample_rows['b']), ('a', sample_rows['a'])]
+    assert project_samples.rows_chosen(doc, ('n',), lambda key, features: key == 'c') == {'c': []}
+    assert project_samples.rows_chosen(doc, ('n',), lambda key, features: False) == {}
+
+
+@pytest.mark.parametrize('value', [ONLY_RUNS, BOTH, SAMPLES])
+def test_whether_any_row_has_a_field(projects, mode, value):
+    doc = projects.find_one({'_id': _new(projects, {'a': [], 'b': [{'n': 1}, {'empty': None}]})})
+    empty = projects.find_one({'_id': _new(projects, {})})
+    mode(value)
+    if value == SAMPLES:
+        del doc['runs'], empty['runs']
+    assert project_samples.any_row_has(doc, 'n') is True
+    assert project_samples.any_row_has(doc, 'empty') is True, 'present, though None'
+    assert project_samples.any_row_has(doc, 'other') is False
+    assert project_samples.any_row_has(empty, 'n') is False
+
+
+def test_chosen_samples_are_read_again_if_their_revision_goes_meanwhile(projects, monkeypatch):
+    project_id = _new(projects)
+    held, third, ran = _load(projects, project_id), _rows('third'), []
+
+    def choose(key, features):
+        if not ran:
+            ran.append(True)
+            for new_rows in (_rows('second'), third):
+                project_samples.save_rows(projects, {'_id': project_id}, new_rows)
+        return key == 'sample_2'
+    assert project_samples.rows_chosen(held, ('tag',), choose) == {'sample_2': third['sample_2']}
+
+
 # ---------------------------------------------------------------------------
 # Missing is never empty
 # ---------------------------------------------------------------------------
@@ -173,6 +217,8 @@ def test_a_set_that_is_not_all_there_raises(projects):
         lambda doc: iter_backlinks(doc),
         lambda doc: project_samples.samples_named(projects, {'_id': project_id}, ['S1']),
         lambda doc: project_samples.sample_index_and_match(projects, {'_id': project_id}, 'S1'),
+        lambda doc: project_samples.rows_chosen(doc, ('tag',), lambda key, rows: False),
+        lambda doc: project_samples.any_row_has(doc, 'no such field'),
         lambda doc: list(project_samples.row_fields_by_sample(
             projects, {'_id': project_id}, {'f': 'tag'})),
     ]
@@ -181,13 +227,45 @@ def test_a_set_that_is_not_all_there_raises(projects):
             read(_load(projects, project_id))
 
 
-def test_a_document_held_across_a_save_reads_the_new_rows(projects):
+def test_a_document_held_across_a_save_reads_the_rows_it_was_loaded_with(projects):
+    """With its own description, members and visibility, which changed in the
+    same save."""
+    first = _rows('first')
+    project_id = _new(projects, first)
+    held = _load(projects, project_id)
+    project_samples.save_rows(projects, {'_id': project_id}, _rows('second'))
+    assert project_samples.rows(held) == first
+
+
+def test_held_across_two_saves_it_reads_the_current_rows(projects):
     """Its own revision is gone; the marker is read again."""
     project_id = _new(projects)
-    held = _load(projects, project_id)
-    second = _rows('second')
-    project_samples.save_rows(projects, {'_id': project_id}, second)
-    assert project_samples.rows(held) == second
+    held, third = _load(projects, project_id), _rows('third')
+    for new_rows in (_rows('second'), third):
+        project_samples.save_rows(projects, {'_id': project_id}, new_rows)
+    assert project_samples.rows(held) == third
+
+
+def test_a_file_decision_is_about_the_rows_stored_now(projects):
+    """Not those a document read before a save: a purge list made from them
+    would miss the files the save added."""
+    project_id = _new(projects, {'a': [{'Sample_name': 'A'}]})
+    held, file_id = _load(projects, project_id), ObjectId()
+    assert not any('Feature BED file' in row for row in project_samples.rows(held)['a'])
+    project_samples.save_rows(projects, {'_id': project_id},
+                              {'a': [{'Sample_name': 'A', 'Feature BED file': file_id}]})
+    assert file_id in set(project_samples.version_file_ids(held))
+    assert file_id in {found for found, _s, _k in iter_backlinks(held)}
+    assert project_samples.with_rows(held)['runs']['a'][0]['Feature BED file'] == file_id
+
+
+@pytest.mark.parametrize('change', [
+    {'$set': {'features': []}}, {'$push': {'features': {'extra': 1}}}])
+def test_a_sample_with_the_wrong_number_of_rows_raises(projects, change):
+    project_id = _new(projects)
+    store.samples_of(projects).update_one({'project_id': project_id, 'run_key': 'sample_2'}, change)
+    with pytest.raises(MissingSampleRows):
+        project_samples.rows(_load(projects, project_id))
 
 
 def test_rows_once_read_do_not_change_under_their_reader(projects):
@@ -302,6 +380,8 @@ def test_a_switch_with_no_answer_is_never_guessed_at(projects, monkeypatch, swit
     third = _rows('third')
     project_samples.save_rows(projects, {'_id': project_id}, third)
     _complete(projects, project_id, third)
+    assert _revisions(projects, project_id) == ([2, 3] if switched else [1, 2, 3])
+    store.sweep(projects)
     assert _revisions(projects, project_id) == [3]
 
 
@@ -312,7 +392,7 @@ def test_a_failed_clean_up_does_not_fail_the_save(projects, monkeypatch):
                   samples=_Failing(store.samples_of(projects), 'delete_many'))
     _complete(projects, project_id, second)
     assert _revisions(projects, project_id) == [1, 2]
-    assert store.sweep(projects) == 4, 'a superseded set needs no waiting period'
+    assert store.sweep(projects) == 4, 'a superseded set needs no waiting period at a start'
     _complete(projects, project_id, second)
 
 
@@ -342,37 +422,155 @@ def _save_during(monkeypatch, project_id, projects, inner):
     monkeypatch.setattr(store, '_write_revision', write)
 
 
-def test_the_slower_of_two_saves_is_refused_and_harms_nothing(projects, monkeypatch):
+def test_an_edit_of_rows_another_save_replaced_is_refused(projects, monkeypatch):
+    """Whether the other finished before this one was sent, or during it."""
     project_id = _new(projects)
-    fast = _rows('fast')
-    _save_during(monkeypatch, project_id, projects, lambda: project_samples.save_rows(
-        projects, {'_id': project_id}, fast, set_fields={'description': 'fast'}))
+    edited = _load(projects, project_id)
+    project_samples.rows(edited)
+
+    def edit(what, read_from_doc=None):
+        return project_samples.save_rows(projects, {'_id': project_id}, _rows(what),
+                                         set_fields={'description': what},
+                                         read_from_doc=read_from_doc)
+    edit('before')
     with pytest.raises(SaveConflict):
-        project_samples.save_rows(projects, {'_id': project_id}, _rows('slow'),
-                                  set_fields={'description': 'slow'})
-    _complete(projects, project_id, fast)
-    assert _load(projects, project_id)['description'] == 'fast'
-    assert len(_revisions(projects, project_id)) == 1
+        edit('late', read_from_doc=edited)
+    _complete(projects, project_id, _rows_like(projects, project_id, 'before'))
+
+    edited = _load(projects, project_id)
+    _save_during(monkeypatch, project_id, projects, lambda: edit('during'))
+    with pytest.raises(SaveConflict):
+        edit('late', read_from_doc=edited)
+    _complete(projects, project_id, _rows_like(projects, project_id, 'during'))
+    assert _load(projects, project_id)['description'] == 'during'
 
 
-def test_a_save_overtaken_while_it_writes_is_refused_as_a_conflict(projects, monkeypatch):
-    """The later save's clean-up removes this one's samples before they are
-    counted. Seen 2026-12-18 under two writers that never paused."""
-    project_id = _new(projects)
-    later, real, ran = _rows('later'), store.samples_of(projects), []
+def _rows_like(projects, project_id, tag):
+    """The stored rows, after checking they are all of one save."""
+    found = project_samples.rows(projects.find_one({'_id': project_id}))
+    assert {row['tag'] for features in found.values() for row in features} == {tag}
+    return found
+
+
+def test_an_edit_of_the_rows_stored_now_goes_through(projects, mode):
+    for value in (BOTH, SAMPLES):
+        mode(value)
+        project_id = _new(projects)
+        for tag in ('second', 'third'):
+            doc = projects.find_one({'_id': project_id}, project_samples.WITHOUT_ROWS
+                                    if value == SAMPLES else None)
+            project_samples.save_rows(projects, {'_id': project_id}, _rows(tag), read_from_doc=doc)
+            _rows_like(projects, project_id, tag)
+
+
+@pytest.mark.parametrize('from_the_start', [True, False])
+def test_rows_that_owe_nothing_to_the_stored_ones_are_saved_again(projects, monkeypatch, from_the_start):
+    """An upload: refused, it would throw away the files it has just stored.
+    Overtaken before its samples are counted, or after."""
+    project_id, upload = _new(projects), _rows('upload')
+    real, ran = store.samples_of(projects), []
+
+    def overtake():
+        for tag in ('other', 'another'):
+            project_samples.save_rows(projects, {'_id': project_id}, _rows(tag))
 
     class Overtaken(_Failing):
         def insert_many(self, documents, **kwargs):
             result = self._real.insert_many(documents, **kwargs)
             if not ran:
                 ran.append(True)
-                project_samples.save_rows(projects, {'_id': project_id}, later)
+                overtake()
             return result
-    monkeypatch.setattr(store, 'samples_of', lambda _p: Overtaken(real, None))
+    if from_the_start:
+        monkeypatch.setattr(store, 'samples_of', lambda _p: Overtaken(real, None))
+    else:
+        _save_during(monkeypatch, project_id, projects, overtake)
+    project_samples.save_rows(projects, {'_id': project_id}, upload, set_fields={'FINISHED?': True})
+    monkeypatch.setattr(store, 'samples_of', lambda _p: real)
+    _complete(projects, project_id, upload)
+    assert _load(projects, project_id)['FINISHED?'] is True
+
+
+def test_an_upload_finishing_during_the_build_is_kept(projects, monkeypatch):
+    """The build gets there first; the upload's rows must still go in."""
+    project_id, upload = _old_version(projects, {}), _rows('upload')
+    _save_during(monkeypatch, project_id, projects,
+                 lambda: build.convert(projects, project_id))
+    project_samples.save_rows(projects, {'_id': project_id}, upload)
+    _complete(projects, project_id, upload)
+
+
+def test_a_revision_already_cleaned_up_cannot_come_back(projects, monkeypatch, mode):
+    """Overtaken by a save that is then followed by one in the default mode,
+    which takes the marker away: no marker again, as when this one began."""
+    project_id, late = _old_version(projects), _rows('late')
+
+    def meanwhile():
+        project_samples.save_rows(projects, {'_id': project_id}, _rows('other'))
+        project_samples.save_rows(projects, {'_id': project_id}, _rows('another'))
+        mode(ONLY_RUNS)
+        project_samples.save_rows(projects, {'_id': project_id}, _rows('default'))
+        mode(SAMPLES)
+    _save_during(monkeypatch, project_id, projects, meanwhile)
+    project_samples.save_rows(projects, {'_id': project_id}, late)
+    _complete(projects, project_id, late)
+
+
+def test_a_swept_revision_cannot_be_switched_to(projects, monkeypatch):
+    """A save held up for longer than the sweep waits, then let go."""
+    project_id, late = _new(projects), _rows('late')
+    in_a_year = datetime.datetime.now(datetime.timezone.utc) + YEAR
+
+    def swept():
+        assert _revisions(projects, project_id) == [1, 2]
+        store.sweep(projects, now=in_a_year)
+        assert _revisions(projects, project_id) == [1]
+    _save_during(monkeypatch, project_id, projects, swept)
+    project_samples.save_rows(projects, {'_id': project_id}, late)
+    _complete(projects, project_id, late)
+
+
+@pytest.mark.parametrize('an_edit', [True, False])
+@pytest.mark.parametrize('when', ['before', 'during'])
+def test_nothing_is_saved_into_a_tombstone(projects, monkeypatch, when, an_edit):
+    project_id = _new(projects)
+    edited, tombstone = _load(projects, project_id), _tombstone(project_id)
+    project_samples.rows(edited)
+
+    def delete():
+        project_samples.replace_with_tombstone(projects, project_id, tombstone)
+    if when == 'before':
+        delete()
+    else:
+        _save_during(monkeypatch, project_id, projects, delete)
     with pytest.raises(SaveConflict):
-        project_samples.save_rows(projects, {'_id': project_id}, _rows('slow'))
-    _complete(projects, project_id, later)
-    assert len(_revisions(projects, project_id)) == 1
+        project_samples.save_rows(projects, {'_id': project_id}, _rows('late'),
+                                  read_from_doc=edited if an_edit else None)
+    assert projects.find_one({'_id': project_id}) == tombstone
+    assert _revisions(projects, project_id) == []
+
+
+def test_a_version_deleted_during_its_build_stays_deleted(projects, monkeypatch):
+    project_id = _old_version(projects)
+    tombstone = {**_tombstone(project_id), 'date': '2026-12-18'}
+    _save_during(monkeypatch, project_id, projects, lambda:
+                 project_samples.replace_with_tombstone(projects, project_id, tombstone))
+    assert build.convert(projects, project_id) == build.NO_ROWS
+    assert projects.find_one({'_id': project_id}) == tombstone
+    assert _revisions(projects, project_id) == []
+
+
+def test_an_emptied_projects_own_fields_can_still_be_edited(projects):
+    """Its page offers the edit form. There are no rows, so no marker either."""
+    project_id = _new(projects)
+    project_samples.replace_with_tombstone(projects, project_id, _tombstone(project_id))
+    doc = _load(projects, project_id)
+    result = project_samples.save_rows(projects, {'_id': project_id}, {},
+                                       set_fields={'description': 'new'}, read_from_doc=doc)
+    assert result.matched_count == 1
+    doc = projects.find_one({'_id': project_id})
+    assert doc['description'] == 'new' and 'samples' not in doc
+    assert build.compare(projects, project_id) == (build.NO_ROWS, [])
 
 
 def test_a_save_of_a_version_deleted_meanwhile_leaves_nothing(projects, monkeypatch):
@@ -385,7 +583,7 @@ def test_a_save_of_a_version_deleted_meanwhile_leaves_nothing(projects, monkeypa
 
 
 def test_clean_up_spares_a_save_that_switched_after_this_one(projects, monkeypatch):
-    """Why clean-up removes what is below its own revision and not "the rest"."""
+    """Why clean-up removes what is below a revision and not "the rest"."""
     project_id = _new(projects)
     later = _rows('later')
     real, ran = store._discard, []
@@ -445,6 +643,7 @@ def test_readers_never_see_a_mixture(projects):
     assert reads > 20 and saves > 5, (reads, saves)
     assert refused < reads / 4, (reads, refused)
     assert build.compare(projects, project_id)[0] == build.SAME
+    store.sweep(projects)
     assert len(_revisions(projects, project_id)) == 1
 
 
@@ -561,6 +760,7 @@ def test_a_save_in_the_default_mode_takes_the_marker_away(projects, mode):
     assert project_samples.rows(_load(projects, project_id)) == second
     assert build.convert(projects, project_id) == build.CONVERTED
     _complete(projects, project_id, second)
+    store.sweep(projects)
     assert len(_revisions(projects, project_id)) == 1
 
 
@@ -651,6 +851,41 @@ def test_the_comparison_sees_every_kind_of_difference(projects, change, says):
     assert any(says in line for line in differ), differ
 
 
+def test_the_comparison_sees_what_equal_values_hide(projects):
+    """1 == True in Python, not in a query; and a set that should be empty."""
+    project_id = _new(projects, {'a': [{'Sample_name': 1}]})
+    samples = store.samples_of(projects)
+    samples.update_one({'project_id': project_id}, {'$set': {'sample_name': True}})
+    assert 'sample_name of 1 sample(s)' in build.compare(projects, project_id)[1][0]
+    empty = _new(projects, {})
+    samples.insert_one({'project_id': empty, 'revision': 1, 'run_key': 'x', 'position': 0,
+                        'sample_name': None, 'features': []})
+    assert build.compare(projects, empty)[0] == build.DIFFERENT
+    tombstone = _new(projects)
+    projects.update_one({'_id': tombstone}, {'$set': _tombstone(tombstone)})
+    assert build.compare(projects, tombstone)[0] == build.DIFFERENT
+
+
+def test_the_comparison_is_about_a_document_that_held_still(projects, monkeypatch):
+    project_id = _new(projects)
+    real, ran = build._differences, []
+
+    def meanwhile(*args):
+        if not ran:
+            ran.append(True)
+            projects.update_one({'_id': project_id}, {'$set': {'runs.sample_1.0.tag': 'x'}})
+        return real(*args)
+    monkeypatch.setattr(build, '_differences', meanwhile)
+    assert build.compare(projects, project_id)[0] == build.DIFFERENT
+
+
+def test_a_scratch_copy_has_samples_of_its_own(projects):
+    """The sweep takes every set without an owner: the real ones must be out of
+    its reach."""
+    assert store.samples_of(projects).name == f'{projects.name}_samples'
+    assert store.samples_of(projects.database['projects']).name == 'project_samples'
+
+
 def test_the_comparison_sees_order_and_type(projects):
     project_id = _new(projects, {'a': [{'n': 1}], 'b': []})
     for runs, says in (({'b': [], 'a': [{'n': 1}]}, 'run keys are in another order'),
@@ -663,24 +898,16 @@ def test_an_unconverted_version_is_reported_as_one(projects):
     assert build.compare(projects, _old_version(projects)) == (build.UNCONVERTED, [])
 
 
-def test_an_undo_leaves_the_documents_as_they_were(projects, monkeypatch):
+def test_an_undo_leaves_the_documents_as_they_were(projects):
     for _ in range(3):
         _old_version(projects)
-    before = list(projects.find().sort('_id', 1))
-    for doc in before:
-        build.convert(projects, doc['_id'])
-    # The collection is shared with whatever else is in this database; only
-    # that it is dropped, and after the markers, is checked here.
-    dropped = []
 
-    class Database:
-        def drop_collection(self, name):
-            assert projects.count_documents({'samples': {'$exists': True}}) == 0
-            dropped.append(name)
-
-    class Projects:
-        database = Database()
-        update_many = staticmethod(projects.update_many)
-    assert build.undo(Projects()) == 3
-    assert dropped == ['project_samples']
-    assert list(projects.find().sort('_id', 1)) == before
+    def stored():
+        return [bson.encode(doc) for doc in projects.find().sort('_id', 1)]
+    before = stored()
+    for project_id in projects.distinct('_id'):
+        build.convert(projects, project_id)
+    assert stored() != before
+    assert build.undo(projects) == 3
+    assert stored() == before
+    assert store.samples_of(projects).name not in projects.database.list_collection_names()

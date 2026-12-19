@@ -180,7 +180,9 @@ def connect(expect_db):
         sys.exit('ABORT: no connection string in the environment.')
     print("target: %r on %s\n" % (
         db_name, 'docdb' if 'docdb.amazonaws.com' in uri else 'local'))
-    return MongoClient(uri)[db_name]['projects']
+    projects = MongoClient(uri)[db_name]['projects']
+    project_samples.read_from(projects)
+    return projects
 
 
 def main():

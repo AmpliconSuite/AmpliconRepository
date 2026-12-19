@@ -8,7 +8,9 @@ import hashlib
 import bson
 
 from . import project_sample_store as store
-from .project_sample_store import COUNTER, MARKER, MissingSampleRows, SaveConflict
+from .project_sample_store import (
+    BOOKKEEPING, COUNTER, MARKER, MissingSampleRows, SaveConflict,
+)
 from .project_samples import RUNS, _row_file_ids
 from .project_status import TOMBSTONE_MARKER_FIELDS, is_tombstone
 
@@ -27,6 +29,11 @@ def _load(projects, project_id):
     return store.primary(projects).find_one({'_id': project_id}, _FIELDS)
 
 
+def _has_none_to_have(doc):
+    """A tombstone: no rows, or the empty ones an edit of its fields stores."""
+    return is_tombstone(doc) and not doc.get(RUNS) and MARKER not in doc
+
+
 def convert(projects, project_id):
     """Write one version's sample documents and its marker.  Returns what happened.
 
@@ -38,7 +45,7 @@ def convert(projects, project_id):
     """
     for _ in range(ATTEMPTS):
         doc = _load(projects, project_id)
-        if doc is None or (RUNS not in doc and is_tombstone(doc)):
+        if doc is None or _has_none_to_have(doc):
             return NO_ROWS
         if MARKER in doc:
             return ALREADY
@@ -47,7 +54,8 @@ def convert(projects, project_id):
                                     f'not a tombstone')
         try:
             # A missing `date` matches null, so this holds for a document without one.
-            result = store.save(projects, {'_id': project_id, 'date': doc.get('date')},
+            result = store.save(projects, {'_id': project_id, 'date': doc.get('date'),
+                                           RUNS: {'$exists': True}},
                                 doc[RUNS] or {}, {}, replacing=None)
         except SaveConflict:
             continue
@@ -61,25 +69,29 @@ def compare(projects, project_id):
 
     Same means: the same run keys in the same order, every sample's rows
     identical as stored (compared as BSON, so types and field order count), the
-    same set of GridFS files, and a marker whose counts are right.
+    same set of GridFS files, and a marker whose counts are right.  The
+    document is read again afterwards, so the verdict is about one that did not
+    change meanwhile.
     """
     for _ in range(ATTEMPTS):
         doc = _load(projects, project_id)
         if doc is None:
             return NO_ROWS, []
-        if MARKER not in doc:
-            if RUNS not in doc and is_tombstone(doc):
-                left = store.primary(store.samples_of(projects)).count_documents(
-                    {'project_id': project_id})
-                return (DIFFERENT, [f'a tombstone with {left} sample document(s)']) if left \
-                    else (NO_ROWS, [])
-            return UNCONVERTED, []
-        try:
-            marker, found = store.read_samples(projects, doc)
-        except MissingSampleRows as missing:
-            return DIFFERENT, [str(missing)]
-        if marker['revision'] == doc[MARKER]['revision']:
-            return _differences(doc.get(RUNS), marker, found)
+        samples = store.primary(store.samples_of(projects))
+        if is_tombstone(doc):
+            left = samples.count_documents({'project_id': project_id})
+            verdict = (NO_ROWS, []) if not left and _has_none_to_have(doc) else (
+                DIFFERENT, [f'a tombstone with rows, a marker or samples ({left})'])
+        elif MARKER not in doc:
+            verdict = UNCONVERTED, []
+        else:
+            marker = doc[MARKER]
+            found = list(samples.find({'project_id': project_id, 'revision': marker.get('revision')})
+                         .sort('position', 1))
+            verdict = _differences(doc.get(RUNS), marker, found)
+        again = _load(projects, project_id)
+        if again is not None and bson.encode(again) == bson.encode(doc):
+            return verdict
     return CHANGING, []
 
 
@@ -103,11 +115,12 @@ def _differences(runs, marker, found):
     if [s['position'] for s in found] != list(range(len(found))):
         differ.append('positions are not 0, 1, 2, ...')
     names = [s['run_key'] for s in found
-             if s['sample_name'] != store.first_sample_name(s['features'])]
+             if bson.encode({'v': s['sample_name']})
+             != bson.encode({'v': store.first_sample_name(s['features'])})]
     if names:
         differ.append(f'sample_name of {len(names)} sample(s), first {names[0]!r}')
     expected = store.build_marker(marker['revision'], runs)
-    if marker != expected:
+    if bson.encode(marker) != bson.encode(expected):
         differ.append(f'marker says {marker!r}, the rows say {expected!r}')
     return (DIFFERENT if differ else SAME), differ
 
@@ -116,17 +129,21 @@ def undo(projects):
     """Remove every marker, then the collection.  Returns how many markers went.
 
     In that order: the other way round, a version could for a moment name
-    samples that are gone.  Run it only while the site reads ``runs``.
+    samples that are gone.  Run it only once nothing writes sample documents:
+    with the site in its default mode, restarted since.
     """
     cleared = projects.update_many(
-        {'$or': [{MARKER: {'$exists': True}}, {COUNTER: {'$exists': True}}]},
-        {'$unset': {MARKER: '', COUNTER: ''}}).modified_count
-    projects.database.drop_collection(store.COLLECTION)
+        {'$or': [{field: {'$exists': True}} for field in BOOKKEEPING]},
+        {'$unset': dict.fromkeys(BOOKKEEPING, '')}).modified_count
+    store.samples_of(projects).drop()
+    if projects.count_documents({MARKER: {'$exists': True}}):
+        raise RuntimeError('something saved sample documents while they were being removed; '
+                           'put the site in its default mode and run this again')
     return cleared
 
 
 def digests(projects):
     """``(project id, sha256)`` of every project document as stored, without
-    the two fields this work adds.  For showing that nothing else moved."""
-    for raw in store.primary(projects).find({}, {MARKER: 0, COUNTER: 0}).sort('_id', 1):
+    the fields this work adds.  For showing that nothing else moved."""
+    for raw in store.primary(projects).find({}, dict.fromkeys(BOOKKEEPING, 0)).sort('_id', 1):
         yield raw['_id'], hashlib.sha256(bson.encode(raw)).hexdigest()

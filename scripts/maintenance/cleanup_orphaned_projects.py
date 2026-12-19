@@ -500,6 +500,7 @@ def main():
     if args.execute:
         ops_lock.require(db_handle, 'cleanup_orphaned_projects --execute', args.no_lock)
     collection = db_handle['projects']
+    project_samples.read_from(collection)
 
     # This script opens its own connection, so it binds the application's
     # batched deleter to its own collections rather than reaching for

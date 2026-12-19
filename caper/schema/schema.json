@@ -70,6 +70,10 @@
             "type": "integer",
             "description": "The last revision number handed out; gaps are normal."
         },
+        "samples_revision_floor": {
+            "type": "integer",
+            "description": "The highest revision that can no longer be switched to."
+        },
         "runs": {
             "type": "object",
             "properties": {

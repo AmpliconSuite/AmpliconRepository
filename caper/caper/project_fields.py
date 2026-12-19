@@ -74,7 +74,7 @@ What variance does settle is the other direction: a field that differs on every
 member of every chain is carrying per-version information whatever its name is.
 """
 
-from .project_samples import COUNTER, MARKER, RUNS
+from .project_samples import COUNTER, FLOOR, MARKER, RUNS
 
 
 CHAIN_LEVEL = frozenset({
@@ -101,6 +101,7 @@ VERSION_LEVEL = frozenset({
     RUNS,
     MARKER,
     COUNTER,
+    FLOOR,
     'tarfile',
     'sample_data',
     'sample_count',

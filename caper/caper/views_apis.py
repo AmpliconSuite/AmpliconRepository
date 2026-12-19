@@ -1086,12 +1086,19 @@ class ProjectSampleDetailView(APIView):
         wanted = str(sample_name).strip().lower()
         samples = []
         keys = []
-        for run_name, run_samples in project_samples.rows(doc).items():
+
+        def is_wanted(sample, run_name):
+            # The index's spelling of the name, not a second reading of the
+            # document: the URL that got here was built from the index.
+            return feature_index.sample_name_of(sample, run_name).strip().lower() == wanted
+
+        chosen = project_samples.rows_chosen(
+            doc, feature_index.SAMPLE_NAME_KEYS,
+            lambda run_name, rows: any(is_wanted(sample, run_name) for sample in rows))
+        for run_name, run_samples in chosen.items():
             for sample in run_samples:
-                # The index's spelling of the name, not a second reading of the
-                # document: the URL that got here was built from the index.
-                name = feature_index.sample_name_of(sample, run_name)
-                if name.strip().lower() == wanted:
+                if is_wanted(sample, run_name):
+                    name = feature_index.sample_name_of(sample, run_name)
                     samples.append(_sample_to_dict(sample, run_name))
                     keys.append(f"{project['_id']}:{name}")
 

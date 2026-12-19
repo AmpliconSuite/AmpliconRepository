@@ -20,8 +20,8 @@ after a build, and again with writes frozen before the site is switched to
 ``digest`` prints a hash of every project document without the fields this adds.
 Taken before a build and after an undo, the two lists are identical.
 
-``undo`` removes the markers and drops the collection.  Only while no running
-site has ``PROJECT_SAMPLES=samples``.
+``undo`` removes the markers and drops the collection.  Only once the site has
+been restarted in the default mode, so that nothing writes sample documents.
 
 ``build`` and ``undo`` write nothing without ``--apply``, and take the operator
 lock with it.  ``--expect-host`` also checks the server: a restored copy of
@@ -35,7 +35,9 @@ from bson import ObjectId
 from bson.errors import InvalidId
 from django.core.management.base import BaseCommand, CommandError
 
-from caper import ops_lock, project_sample_build as build, project_sample_store as store
+from caper import (
+    ops_lock, project_sample_build as build, project_sample_store as store, project_samples,
+)
 from caper.utils import collection_handle_primary
 
 
@@ -92,8 +94,12 @@ class Command(BaseCommand):
         if not options['apply']:
             self.stdout.write(f'dry run: would look at {len(todo)} version(s) (add --apply)')
             return
+        if project_samples.MODE == project_samples.ONLY_RUNS:
+            raise CommandError('PROJECT_SAMPLES is not set: the site would change projects without '
+                               'writing their sample documents. Start it with PROJECT_SAMPLES=both '
+                               'first, and run this with the same setting.')
         ops_lock.require(projects.database, 'manage.py project_samples build', options['no_lock'])
-        store.ensure_indexes(projects.database)
+        store.ensure_indexes(projects)
 
         outcomes, failed, started = collections.Counter(), [], time.monotonic()
         for number, project_id in enumerate(todo, 1):
@@ -118,11 +124,15 @@ class Command(BaseCommand):
                                f'{", ".join(map(str, failed[:10]))}')
 
     def compare(self, projects, options):
-        verdicts, samples, started = collections.Counter(), 0, time.monotonic()
-        for project_id in self._ids(projects, options):
-            verdict, differ = build.compare(projects, project_id)
-            verdicts[verdict] += 1
-            if verdict not in (build.SAME, build.NO_ROWS):
+        verdicts, started, checked = collections.Counter(), time.monotonic(), set()
+        # Asked again until no more turn up: versions added while this runs.
+        while todo := [i for i in self._ids(projects, options) if i not in checked]:
+            for project_id in todo:
+                checked.add(project_id)
+                verdict, differ = build.compare(projects, project_id)
+                verdicts[verdict] += 1
+                if verdict in (build.SAME, build.NO_ROWS):
+                    continue
                 self.stdout.write(f"{project_id} {verdict}{': ' if differ else ''}{'; '.join(differ)}")
         if not options['project']:
             left = store.leftovers(projects)
@@ -148,5 +158,9 @@ class Command(BaseCommand):
         if not options['apply']:
             self.stdout.write('dry run: nothing removed (add --apply)')
             return
+        if project_samples.MODE != project_samples.ONLY_RUNS:
+            raise CommandError(f'PROJECT_SAMPLES={project_samples.MODE}: the site is still writing '
+                               f'sample documents. Put it back in the default mode and restart it '
+                               f'first.')
         ops_lock.require(projects.database, 'manage.py project_samples undo', options['no_lock'])
         self.stdout.write(f'removed {build.undo(projects)} marker(s) and the collection')

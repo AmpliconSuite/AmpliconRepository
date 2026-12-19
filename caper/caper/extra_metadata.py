@@ -526,11 +526,7 @@ def has_sample_metadata(project):
     """
     if not project:
         return False
-    for sample_list in project_samples.rows(project).values():
-        for sample in sample_list:
-            if 'extra_metadata_from_csv' in sample:
-                return True
-    return False
+    return project_samples.any_row_has(project, 'extra_metadata_from_csv')
 
 
 def _clean_display_value(value):
