@@ -198,8 +198,9 @@ of 9 requests each:
 
 Reading a whole set is slower by the decoding of many small documents instead
 of one large one; code that needs one sample, or one fact about the rows, asks
-for just that (`rows_chosen`, `any_row_has`). DocumentDB may differ; the
-rehearsal measures it.
+for just that (`rows_chosen`, `any_row_has`), and the project page for the few
+fields it shows (`rows_cut_to`). DocumentDB was measured in the rehearsal,
+below.
 
 ## 6. Old versions, deletion and tombstones
 
@@ -293,6 +294,52 @@ sheet and #805's storage wait for step 7. DocumentDB 8.0 (#776) is kept
 separate and should follow this work.
 
 ---
+
+### 8.1 The rehearsal (2026-12-18)
+
+Step 2, on a cluster restored from that day's prod snapshot (258 project
+documents, 74,772 samples, 159,915 rows), one `db.r8g.large`, no access to S3 or
+to the live cluster.
+
+| Question | Result |
+|---|---|
+| Does every version convert? | 242 converted, 16 tombstones left alone, 0 failures, 85 s in all |
+| Is the copy exact? | 0 differences, by `compare` and by a separate check sharing no code with it |
+| Are saves fast enough? | Editing a project of 4,170 samples: 18 s (22 and 28 s from `runs`, before the index below) |
+| Do deletes remove the right things? | An old version, a current version and a whole project of 4: none of their samples or own files left, no file lost that another version uses |
+| Do interrupted or competing saves do harm? | 27 saves killed partway and 16 pairs at once: 291 whole reads meanwhile, none mixed or short; in each pair one saved and one was refused |
+| Are leftovers cleaned up? | 7,966 left-over sample documents removed at the next start, none of the 74,772 current ones |
+| How long is the freeze? | Catch-up 6 s and compare 48 s, plus two restarts and a few minutes' wait for writes already sent |
+| Does undo work? | 11 s; every field of every document as before the build, except in the projects changed on purpose |
+
+Warm medians, one client, `runs` against sample documents taking turns:
+
+| Request | Samples | `runs` | Sample documents |
+|---|---|---|---|
+| Project page | 4,170 | 1,105 ms | 943 ms |
+| | 3,796 | 388 ms | 403 ms |
+| | 329 | 179 ms | 150 ms |
+| | 11 | 45 ms | 45 ms |
+| Edit page | 4,170 | 1,231 ms | 949 ms |
+| API, all samples | 4,170 | 1,061 ms | 1,230 ms |
+| | 3,796 | 356 ms | 425 ms |
+| API, one sample (n=7, an earlier run) | 4,170 | 468 ms | 108 ms |
+| Gene search (MYC), indexed | all | 453 ms | 464 ms |
+| Admin statistics page | all | 2,333 ms | 619 ms |
+
+Both shapes had an index on `redirect_to_project`, which prod did not have on
+that day; without it every project page took about 110 ms longer. The first
+round had the 3,796-sample page 21% slower, over the limit of 20%; reading only
+the fields the page shows fixed that. Larger read batches made no difference.
+
+**Still the slowest:** the API for all samples of a large project, 16-19% slower,
+because it returns nearly every field.
+
+Not covered: a replica (the live cluster has none), co-amplification graphs, S3
+downloads, and real traffic.
+
+For the prod build: `--expect-host` wants the name of the instance connected to,
+not of the cluster.
 
 ## 9. Inventory
 
