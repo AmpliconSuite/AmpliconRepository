@@ -253,8 +253,8 @@ The environment variable `PROJECT_SAMPLES` selects the shape:
 
 In `runs` a save of rows also removes the marker, so going back and forward
 again cannot read out-of-date samples. Releases older than this code do not do
-that, so before a build every process of the older release must have ended,
-background uploads included, and after running one again the build has to be
+that, so before a build every process of the older release must have ended a few
+minutes ago, background uploads included, and after running one again the build has to be
 undone and repeated. The command refuses to build while its own setting is
 `runs` and to undo while it is not. `manage.py project_samples
 build | compare | digest | undo` does the conversion. `build` can be stopped and

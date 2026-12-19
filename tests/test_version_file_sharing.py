@@ -310,6 +310,27 @@ def test_admin_permanent_delete_keeps_what_another_version_names(versions):
     assert not _rows(_ids(v1) - _ids(v2))
 
 
+def test_a_permanent_delete_takes_only_files_it_asked_about(versions, monkeypatch):
+    """The version is saved again in between, and now names a file of v1's."""
+    from caper import project_samples, views_admin
+    v1, v2 = versions(), versions(changed={'S1', 'S2'})
+    shared = sorted(_ids(v1) - _ids(v2), key=str)[0]
+    document = utils.collection_handle_primary.find_one({'_id': v2['_id']})
+    real, asked = views_admin.still_needed_here, []
+
+    def still_needed(project, file_ids):
+        asked.extend(file_ids)
+        answer = real(project, asked)
+        rows = project_samples.rows(utils.collection_handle_primary.find_one({'_id': v2['_id']}))
+        next(iter(rows.values()))[0]['Feature_BED_file'] = shared
+        project_samples.save_rows(utils.collection_handle_primary, {'_id': v2['_id']}, rows)
+        return answer
+    monkeypatch.setattr(views_admin, 'still_needed_here', still_needed)
+    views_admin.admin_permanent_delete_project(str(v2['_id']), document, 'x')
+    assert shared not in asked
+    assert set(_rows(_ids(v1))) == _ids(v1), 'a file of the surviving version was deleted'
+
+
 def test_deleting_versions_in_the_new_shape_takes_their_samples_and_nothing_else(
         versions, request_factory, test_user, monkeypatch):
     """Through the site's own views: a version deleted from the history table,

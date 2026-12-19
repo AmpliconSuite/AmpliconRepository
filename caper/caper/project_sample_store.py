@@ -78,6 +78,8 @@ READ_ATTEMPTS = 3
 #: How often a save is made again after being overtaken.
 SAVE_ATTEMPTS = 5
 
+NOTHING_MATCHED = UpdateResult({'n': 0, 'nModified': 0}, True)
+
 
 class MissingSampleRows(LookupError):
     """A project document that should carry sample rows does not.
@@ -219,19 +221,19 @@ def take_revision(projects, project_id):
     """``(a new revision number, the marker now)``, or None without a document
     that can hold samples."""
     doc = projects.find_one_and_update(
-        {'_id': project_id, **_NOT_A_TOMBSTONE}, {'$inc': {COUNTER: 1}},
+        {'_id': project_id, **NOT_A_TOMBSTONE}, {'$inc': {COUNTER: 1}},
         projection={COUNTER: 1, MARKER: 1}, return_document=True)
     return None if doc is None else (doc[COUNTER], doc.get(MARKER))
 
 
-_NOT_A_TOMBSTONE = {'$nor': [STATUS_QUERIES[TOMBSTONE]]}
+NOT_A_TOMBSTONE = {'$nor': [STATUS_QUERIES[TOMBSTONE]]}
 
 ANY_REVISION = object()
 
 
 def _may_switch(revision, replacing):
     """The condition on the project document for pointing it at *revision*."""
-    terms = [_NOT_A_TOMBSTONE, {'$nor': [{FLOOR: {'$gte': revision}}]}]
+    terms = [NOT_A_TOMBSTONE, {'$nor': [{FLOOR: {'$gte': revision}}]}]
     if replacing is None:
         terms.append({MARKER: {'$exists': False}})
     elif replacing is not ANY_REVISION:
@@ -266,12 +268,12 @@ def _save_once(projects, query, sample_rows, update, replacing):
     """``save``, or None when overtaken."""
     found = primary(projects).find_one(query, {'_id': 1, **dict.fromkeys(TOMBSTONE_MARKER_FIELDS, 1)})
     if found is None:
-        return UpdateResult({'n': 0, 'nModified': 0}, True)
+        return NOTHING_MATCHED
     project_id = found['_id']
     if is_tombstone(found):
-        if sample_rows:
+        if sample_rows or replacing is not None:
             raise SaveConflict(f'project {project_id} has been deleted')
-        # An emptied project's own fields can still be edited.
+        # An edit of an emptied project: its own fields can still change.
         return projects.update_one({'$and': [query, STATUS_QUERIES[TOMBSTONE]]}, update)
     taken = take_revision(projects, project_id)
     if taken is None:
@@ -423,6 +425,9 @@ def read_chosen(projects, doc, fields, choose):
                             **{f'features.{field}': 1 for field in fields}})
         if found is None:
             return None
+        if sum(len(d['features']) for d in found) != marker['feature_count']:
+            raise MissingSampleRows(f'{describe(doc)}: not the {marker["feature_count"]} '
+                                    f'feature rows its marker names')
         keys = [d['run_key'] for d in found if choose(d['run_key'], d['features'])]
         if not keys:
             return []

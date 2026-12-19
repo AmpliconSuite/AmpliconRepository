@@ -189,7 +189,7 @@ PayloadDeletion = collections.namedtuple('PayloadDeletion', 'deleted remaining')
 
 
 def delete_payload_within_deadline(delete_file, project, protected_file_ids,
-                                   deadline=None, now=time.monotonic):
+                                   deadline=None, now=time.monotonic, file_ids=None):
     """``delete_gridfs_payload_for_project`` with a stopping time.
 
     A project's payload can take longer to delete than the web request is
@@ -216,6 +216,10 @@ def delete_payload_within_deadline(delete_file, project, protected_file_ids,
     each file and never before the first, so a pass always makes progress and
     an already-expired deadline cannot turn the work into a no-op.
 
+    *file_ids* is ``version_file_ids(project)`` as already read, for a caller
+    that worked out *protected_file_ids* from it: the project may have been
+    saved since, and a file that nobody asked about must not go.
+
     Returns ``PayloadDeletion(deleted, remaining)`` where *remaining* holds the
     ids this pass did not reach.  An empty *remaining* means the payload is
     fully gone; a failed delete is logged, counted as reached, and left out of
@@ -224,7 +228,7 @@ def delete_payload_within_deadline(delete_file, project, protected_file_ids,
     # Imported here: project_samples builds on this module's walker.
     from .project_samples import version_file_ids
     protected_file_ids = protected_id_strings(protected_file_ids)
-    wanted = (file_id for file_id in version_file_ids(project)
+    wanted = (file_id for file_id in (version_file_ids(project) if file_ids is None else file_ids)
               if str(file_id) not in protected_file_ids)
     return delete_payload_file_ids(delete_file, wanted, deadline=deadline,
                                    now=now, owner=project.get('_id'))

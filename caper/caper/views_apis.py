@@ -263,6 +263,8 @@ class ProjectFileAddView(APIView):
         # project_update/project_delete check edit rights against request.user;
         # this endpoint authenticates by project key, so the request is anonymous.
         request.user = user
+        # Its rows are needed below. Without them, stop while it is still live.
+        project_samples.rows(project)
         project_update(request, old_project_id)
         project_delete(request, old_project_id)
 

@@ -1069,10 +1069,12 @@ def admin_permanent_delete_project(project_id, project, project_name):
     # (version_file_sharing), and this deletes one document of the chain at a
     # time, so what another document still names is kept. If that cannot be
     # read nothing is deleted: the protected set would be a guess.
-    others_need = still_needed_here(project, version_file_ids(project))
+    # Listed once: what is deleted is exactly what was asked about.
+    file_ids = list(version_file_ids(project))
+    others_need = still_needed_here(project, file_ids)
     outcome = delete_payload_within_deadline(
         delete_gridfs_file, project, protected_file_ids=others_need,
-        deadline=current_delete_deadline())
+        deadline=current_delete_deadline(), file_ids=file_ids)
     if outcome.remaining:
         # Stop here, before S3 and before the document.  Both are records
         # that the project existed; removing either now would leave the

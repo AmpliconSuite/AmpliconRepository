@@ -55,7 +55,7 @@ def convert(projects, project_id):
         try:
             # A missing `date` matches null, so this holds for a document without one.
             result = store.save(projects, {'_id': project_id, 'date': doc.get('date'),
-                                           RUNS: {'$exists': True}},
+                                           RUNS: {'$exists': True}, **store.NOT_A_TOMBSTONE},
                                 doc[RUNS] or {}, {}, replacing=None)
         except SaveConflict:
             continue
@@ -112,7 +112,10 @@ def _differences(runs, marker, found):
     if files != sample_files:
         differ.append(f'files: {len(files - sample_files)} missing, '
                       f'{len(sample_files - files)} extra')
-    if [s['position'] for s in found] != list(range(len(found))):
+    if len(found) != len(in_samples):
+        differ.append(f'{len(found) - len(in_samples)} run key(s) stored twice')
+    if bson.encode({'v': [s['position'] for s in found]}) != bson.encode(
+            {'v': list(range(len(found)))}):
         differ.append('positions are not 0, 1, 2, ...')
     names = [s['run_key'] for s in found
              if bson.encode({'v': s['sample_name']})
@@ -130,7 +133,8 @@ def undo(projects):
 
     In that order: the other way round, a version could for a moment name
     samples that are gone.  Run it only once nothing writes sample documents:
-    with the site in its default mode, restarted since.
+    with the site in its default mode, restarted a few minutes ago.  A write the
+    old process had already sent can still arrive after it is gone.
     """
     cleared = projects.update_many(
         {'$or': [{field: {'$exists': True}} for field in BOOKKEEPING]},

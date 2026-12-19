@@ -259,6 +259,53 @@ def test_a_file_decision_is_about_the_rows_stored_now(projects):
     assert project_samples.with_rows(held)['runs']['a'][0]['Feature BED file'] == file_id
 
 
+def test_an_edit_of_a_project_loaded_before_a_save_is_refused_however_late_it_read_its_rows(projects):
+    """Newer rows with the older description, members and visibility."""
+    project_id = _new(projects)
+    held = _load(projects, project_id)
+    for tag in ('second', 'third'):
+        project_samples.save_rows(projects, {'_id': project_id}, _rows(tag))
+    newer = project_samples.rows(held)
+    assert newer['sample_2'][0]['tag'] == 'third'
+    with pytest.raises(SaveConflict):
+        project_samples.save_rows(projects, {'_id': project_id}, newer, read_from_doc=held)
+
+
+def test_a_walker_handed_a_version_emptied_since_sees_no_rows(projects):
+    project_id = _new(projects)
+    held = _load(projects, project_id)
+    assert project_samples.rows(held)
+    project_samples.save_rows(projects, {'_id': project_id}, {})
+    for _ in range(2):
+        assert project_samples.with_rows(held)['runs'] == {}
+
+
+def test_a_walker_can_be_handed_a_saved_version_twice(projects):
+    project_id, second = _new(projects), _rows('second')
+    held = _load(projects, project_id)
+    project_samples.rows(held)
+    project_samples.save_rows(projects, {'_id': project_id}, second)
+    for _ in range(2):
+        assert project_samples.with_rows(held)['runs'] == second
+
+
+def test_a_single_field_is_repaired_beside_the_collection_given(projects, monkeypatch):
+    """A copy of the site's database holds the same ids; the site's rows must
+    not end up in it."""
+    other = projects.database[projects.name + '_site']
+    project_id = _new(projects, {'a': [{'tag': 'copy'}]})
+    try:
+        project_samples.insert_version(other, {**_document({'a': [{'tag': 'site'}]}),
+                                               '_id': project_id})
+        monkeypatch.setattr(project_samples, '_projects', lambda primary=False: other)
+        project_samples.update_version(projects, {'_id': project_id},
+                                       {project_samples.row_path('a', 0, 'n'): 1})
+        assert projects.find_one({'_id': project_id})['runs'] == {'a': [{'tag': 'copy', 'n': 1}]}
+    finally:
+        store.samples_of(other).drop()
+        other.drop()
+
+
 @pytest.mark.parametrize('change', [
     {'$set': {'features': []}}, {'$push': {'features': {'extra': 1}}}])
 def test_a_sample_with_the_wrong_number_of_rows_raises(projects, change):
@@ -266,6 +313,8 @@ def test_a_sample_with_the_wrong_number_of_rows_raises(projects, change):
     store.samples_of(projects).update_one({'project_id': project_id, 'run_key': 'sample_2'}, change)
     with pytest.raises(MissingSampleRows):
         project_samples.rows(_load(projects, project_id))
+    with pytest.raises(MissingSampleRows):
+        project_samples.rows_chosen(_load(projects, project_id), ('tag',), lambda key, rows: False)
 
 
 def test_rows_once_read_do_not_change_under_their_reader(projects):
@@ -548,6 +597,18 @@ def test_nothing_is_saved_into_a_tombstone(projects, monkeypatch, when, an_edit)
                                   read_from_doc=edited if an_edit else None)
     assert projects.find_one({'_id': project_id}) == tombstone
     assert _revisions(projects, project_id) == []
+
+
+@pytest.mark.parametrize('an_edit', [True, False])
+def test_an_empty_save_of_a_version_deleted_meanwhile_is_refused_too(projects, an_edit):
+    """Only an edit that began with the tombstone may change it."""
+    project_id = _new(projects)
+    live, tombstone = _load(projects, project_id), _tombstone(project_id)
+    project_samples.replace_with_tombstone(projects, project_id, tombstone)
+    with pytest.raises(SaveConflict):
+        project_samples.save_rows(projects, {'_id': project_id}, {}, set_fields={'description': 'x'},
+                                  read_from_doc=live if an_edit else None)
+    assert projects.find_one({'_id': project_id}) == tombstone
 
 
 def test_a_version_deleted_during_its_build_stays_deleted(projects, monkeypatch):
@@ -857,6 +918,9 @@ def test_the_comparison_sees_what_equal_values_hide(projects):
     samples = store.samples_of(projects)
     samples.update_one({'project_id': project_id}, {'$set': {'sample_name': True}})
     assert 'sample_name of 1 sample(s)' in build.compare(projects, project_id)[1][0]
+    moved = _new(projects, {'a': []})
+    samples.update_one({'project_id': moved}, {'$set': {'position': False}})
+    assert 'positions are not' in build.compare(projects, moved)[1][0]
     empty = _new(projects, {})
     samples.insert_one({'project_id': empty, 'revision': 1, 'run_key': 'x', 'position': 0,
                         'sample_name': None, 'features': []})

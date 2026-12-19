@@ -265,7 +265,7 @@ def with_rows(doc):
     ``rows_for_files()`` has put the rows there.  Do not write it back.
     """
     sample_rows = rows_for_files(doc)
-    if sample_rows:
+    if sample_rows or RUNS in doc:
         doc[RUNS] = sample_rows
     return doc
 
@@ -293,11 +293,12 @@ def rows_for_files(doc):
         if current is None or MARKER not in current:
             raise MissingSampleRows(
                 f'{store.describe(doc)} was deleted after it was loaded')
-        if RUNS not in current:
-            return sample_rows   # `runs` has been removed: nothing to compare
-        stored = current[RUNS]
         if current[MARKER]['revision'] != sample_rows.revision:
-            _, in_samples = store.read_rows(_projects(primary=True), current)
+            marker, found = store.read_rows(_projects(primary=True), current)
+            in_samples = _HeldRows(found, marker['revision'])
+        if RUNS not in current:
+            return in_samples    # `runs` has been removed: nothing to compare
+        stored = current[RUNS]
     if set(_row_file_ids(stored or {})) != set(_row_file_ids(in_samples)):
         raise RowsDiffer(
             f'{store.describe(doc)}: {RUNS!r} and the sample documents name '
@@ -399,14 +400,6 @@ def is_row_path(path):
     return path == RUNS or path.startswith(RUNS + '.')
 
 
-def _revision_read(doc):
-    """What ``save`` takes as *replacing*, for rows read from *doc*."""
-    held = _held(doc)
-    if held is not None and held.revision is not None:
-        return {'revision': held.revision}
-    return doc.get(MARKER)
-
-
 def update_version(collection, query, set_fields, unset_fields=(), read_from_doc=None):
     """One ``update_one`` on a project document whose ``$set`` may write rows.
 
@@ -416,7 +409,8 @@ def update_version(collection, query, set_fields, unset_fields=(), read_from_doc
     result.
 
     *read_from_doc* is the document the new rows were worked out from, if they
-    were: the save is then refused if another has finished since it was read.
+    were: the save is then refused if another has finished since it was loaded,
+    even if its rows were read later, because its other fields were not.
     (Not in the default mode, where the last save wins, as it always has.)
 
     Use this, not ``update_one``, for any update that writes rows.  An update
@@ -446,7 +440,7 @@ def update_version(collection, query, set_fields, unset_fields=(), read_from_doc
         return store.save(collection, query, set_fields[RUNS],
                           _update(set_fields, unset_fields),
                           replacing=store.ANY_REVISION if read_from_doc is None
-                          else _revision_read(read_from_doc))
+                          else read_from_doc.get(MARKER))
     return _save_row_paths(collection, query, set_fields, unset_fields, row_paths)
 
 
@@ -463,10 +457,16 @@ def _save_row_paths(collection, query, set_fields, unset_fields, row_paths):
     A save replaces a version's samples; writing into the current ones would
     change them under a reader, and ``runs`` in a separate write.
     """
-    doc = store.primary(collection).find_one(query, {RUNS: 1, MARKER: 1})
+    doc = store.primary(collection).find_one(
+        query, {RUNS: 1, MARKER: 1, **dict.fromkeys(TOMBSTONE_MARKER_FIELDS, 1)})
     if doc is None:
-        return collection.update_one(query, _update(set_fields, unset_fields))
-    sample_rows = copy.deepcopy(dict(rows(doc)))
+        return store.NOTHING_MATCHED
+    # Beside *collection*, which need not be the site's own.
+    if MODE == SAMPLES and MARKER in doc:
+        _, sample_rows = store.read_rows(store.primary(collection), doc)
+    else:
+        sample_rows = doc.get(RUNS) or {}
+    sample_rows = copy.deepcopy(dict(sample_rows))
     for path in row_paths:
         _, *inner, last = path.split('.')
         target = sample_rows

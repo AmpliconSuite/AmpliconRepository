@@ -9,8 +9,8 @@
 included, beside the ``runs`` it copies them from.  ``runs`` is not touched.
 Versions already built are skipped, so an interrupted build is resumed by
 running it again.  The site must be running with ``PROJECT_SAMPLES=both``
-first: in the default mode its saves do not write sample documents, and one
-made during the build could be missed.
+first, for a few minutes: in the default mode its saves do not write sample
+documents, and one made during the build could be missed.
 
 ``compare`` checks every version: the rows as stored, their order, and the set
 of files they name.  It exits 1 if anything differs or is not built.  Run it
@@ -21,7 +21,8 @@ after a build, and again with writes frozen before the site is switched to
 Taken before a build and after an undo, the two lists are identical.
 
 ``undo`` removes the markers and drops the collection.  Only once the site has
-been restarted in the default mode, so that nothing writes sample documents.
+been restarted in the default mode, so that nothing writes sample documents, and
+a few minutes have passed, for writes the old process had already sent.
 
 ``build`` and ``undo`` write nothing without ``--apply``, and take the operator
 lock with it.  ``--expect-host`` also checks the server: a restored copy of
@@ -125,9 +126,9 @@ class Command(BaseCommand):
 
     def compare(self, projects, options):
         verdicts, started, checked = collections.Counter(), time.monotonic(), set()
-        # Asked again until no more turn up: versions added while this runs.
-        while todo := [i for i in self._ids(projects, options) if i not in checked]:
-            for project_id in todo:
+        # Asked again for versions added while this runs.
+        for _ in range(3):
+            for project_id in [i for i in self._ids(projects, options) if i not in checked]:
                 checked.add(project_id)
                 verdict, differ = build.compare(projects, project_id)
                 verdicts[verdict] += 1

@@ -3500,6 +3500,8 @@ def project_delete(request, project_name, whole_project=False):
         # because a half-write's result depends on the 'current' already there:
         # LIVE becomes SOFT_DELETED, SUPERSEDED stays SUPERSEDED.
         intended_status = status_after(current_flags(project), delete=True)
+        # Counted out of the statistics below; read while nothing has changed.
+        project_samples.rows(project)
         event_id = provenance.record(
             audit_log_handle, provenance.DELETE_PROJECT, request.user, project,
             intended={'status': intended_status},
