@@ -113,7 +113,7 @@ from .utils import (
     get_date, get_date_short, previous_versions, form_to_dict,
     replace_space_to_underscore, sample_data_from_feature_list, nan_to_none,
     get_all_alias, get_projects_close_cursor, create_user_list,
-    preprocess_sample_data, validate_project, replace_underscore_keys,
+    preprocess_sample_data, validate_project, project_page_rows, replace_underscore_keys,
     get_latest_project_version, flatten, classify_ac_version, project_members_of,
     delete_gridfs_file,
     AC_VERSION_OUTDATED, AC_VERSION_UNIDENTIFIED
@@ -1102,7 +1102,6 @@ def project_page(request, project_name, message=''):
             _warn_deleted_version_redirect(request)
             return redirect('project_page', project_name=redirect_target)
 
-    project = validate_project(project, project_name)
     logging.info(f"[PERF] Project query took {time.time() - t_query:.3f}s")
     
     # Handle case where project doesn't exist or is invalid
@@ -1203,6 +1202,9 @@ def project_page(request, project_name, message=''):
     )
     logging.info(f'project needs metadata generation: {needs_metadata}')
 
+    # Whole rows are read only where something has to be worked out again.
+    page_rows = project_page_rows(project)
+
     # For empty projects, set defaults
     if is_empty_project:
         samples = {}
@@ -1213,6 +1215,7 @@ def project_page(request, project_name, message=''):
         pc_fig = None
     # For regular projects missing one or more keys
     elif needs_metadata:
+        validate_project(project, project_name)
         samples, reference_genome, sample_data, aggregate = store_page_fields(project)
 
         # Use cached chart generation
@@ -1228,12 +1231,13 @@ def project_page(request, project_name, message=''):
         )
     else:
         logging.info('Already have the necessary lists in DB')
-        samples = project_samples.rows(project)
+        samples = page_rows
         reference_genome = project['reference_genome']
         sample_data = project['sample_data']
         aggregate_df_fp = project['aggregate_df']
         if not os.path.exists(aggregate_df_fp):
-            aggregate, aggregate_df_fp = create_aggregate_df(project, samples)
+            aggregate, aggregate_df_fp = create_aggregate_df(
+                project, project_samples.rows(validate_project(project, project_name)))
         else:
             aggregate = pd.read_csv(aggregate_df_fp)
             
@@ -1289,11 +1293,11 @@ def project_page(request, project_name, message=''):
         if not valid:
             item['Features'] = 0
 
-    # Aggregate counts for the on-demand metadata summary popup. Cheap: project
-    # ['runs'] is already in memory on every path above, and only per-category
-    # totals are emitted, so the embedded payload stays small no matter how many
-    # samples the project has.
-    metadata_summary = summarize_project_metadata(project)
+    # Aggregate counts for the on-demand metadata summary popup. Cheap: the rows
+    # are already in memory on every path above, and only per-category totals are
+    # emitted, so the embedded payload stays small no matter how many samples the
+    # project has.
+    metadata_summary = summarize_project_metadata(project, page_rows)
     annotate_metadata_summary_search_links(metadata_summary, project)
     add_standardized_summary(metadata_summary, project)
 

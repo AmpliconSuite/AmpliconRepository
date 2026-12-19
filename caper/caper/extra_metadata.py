@@ -562,13 +562,13 @@ def project_sample_names(project):
     return list(dict.fromkeys(names))
 
 
-def _sample_metadata_rows(project):
-    """Yield ``(sample_name, metadata_or_None)`` once per sample in the project.
+def _sample_metadata_rows(sample_rows):
+    """Yield ``(sample_name, metadata_or_None)`` once per sample of a version's rows.
 
     A sample's metadata is on one of its feature rows, or on all of them in a
     version written before sample_metadata_rows.
     """
-    for run_key, sample_list in project_samples.rows(project).items():
+    for run_key, sample_list in sample_rows.items():
         name = str(run_key)
         for feature in sample_list or []:
             if not isinstance(feature, dict):
@@ -583,15 +583,18 @@ def metadata_coverage(project):
     """Count how many of a project's samples currently carry uploaded metadata."""
     total = 0
     covered = 0
-    for _, metadata in _sample_metadata_rows(project):
+    for _, metadata in _sample_metadata_rows(project_samples.rows(project)):
         total += 1
         if metadata:
             covered += 1
     return {'total': total, 'covered': covered}
 
 
-def summarize_project_metadata(project):
+def summarize_project_metadata(project, sample_rows=None):
     """Build the aggregate payload behind the project page's metadata summary.
+
+    *sample_rows* are the project's rows where the caller has them; only
+    ``Sample_name`` and ``extra_metadata_from_csv`` are read from them.
 
     The unit is the sample, not the amplicon feature. Only counts are returned —
     never per-sample rows — so the payload stays small enough to embed in the
@@ -601,8 +604,10 @@ def summarize_project_metadata(project):
     total = 0
     cancer_counts = Counter()
     described = []
+    if sample_rows is None:
+        sample_rows = project_samples.rows(project)
 
-    for _, metadata in _sample_metadata_rows(project):
+    for _, metadata in _sample_metadata_rows(sample_rows):
         total += 1
         if not metadata:
             continue
@@ -650,7 +655,7 @@ def existing_metadata_preview(project, max_rows=PREVIEW_MAX_ROWS,
     seen_columns = {'sample_name'}
     row_count = 0
 
-    for sample_name, metadata in _sample_metadata_rows(project):
+    for sample_name, metadata in _sample_metadata_rows(project_samples.rows(project)):
         if not metadata:
             continue
         row_count += 1

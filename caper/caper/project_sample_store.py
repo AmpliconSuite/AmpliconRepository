@@ -365,10 +365,17 @@ def read_samples(projects, doc, projection=None, read=_read_once):
         f'({marker!r})')
 
 
-def read_rows(projects, doc):
-    """``(marker, rows)``: *doc*'s rows as ``runs`` holds them, and the marker
-    they were read under, which is newer than *doc*'s if a save came between."""
-    marker, found = read_samples(projects, doc, {'run_key': 1, 'position': 1, 'features': 1})
+def _row_projection(fields=None):
+    """The projection for whole rows, or for rows cut down to *fields*."""
+    return {'run_key': 1, 'position': 1,
+            **({'features': 1} if fields is None else {f'features.{field}': 1 for field in fields})}
+
+
+def read_rows(projects, doc, fields=None):
+    """``(marker, rows)``: *doc*'s rows as ``runs`` holds them, or cut down to
+    *fields*, and the marker they were read under, which is newer than *doc*'s
+    if a save came between."""
+    marker, found = read_samples(projects, doc, _row_projection(fields))
     sample_rows = {document['run_key']: document['features'] for document in found}
     if count_features(sample_rows) != marker['feature_count']:
         raise MissingSampleRows(f'{describe(doc)}: {count_features(sample_rows)} feature rows '
@@ -421,8 +428,7 @@ def read_chosen(projects, doc, fields, choose):
     def read(samples, project_id, marker, _projection):
         samples = primary(samples)      # as in read_matching
         found = _read_once(samples, project_id, marker,
-                           {'run_key': 1, 'position': 1,
-                            **{f'features.{field}': 1 for field in fields}})
+                           _row_projection(fields))
         if found is None:
             return None
         if sum(len(d['features']) for d in found) != marker['feature_count']:

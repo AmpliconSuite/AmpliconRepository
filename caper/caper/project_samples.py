@@ -199,6 +199,20 @@ def _marker_to_trust(doc):
     return None
 
 
+def rows_cut_to(doc, fields):
+    """``rows(doc)`` for a reader that looks only at *fields* of each row.
+
+    From the sample documents nothing else is fetched, which for a whole
+    project is most of the time it takes.  Name every spelling a field is
+    stored under.  The rows may hold more than was asked for, and are not kept
+    on *doc*: ``rows(doc)`` still gives whole ones, so cut rows cannot be taken
+    for the version's rows and saved.
+    """
+    if _marker_to_trust(doc):
+        return store.read_rows(_projects(), doc, fields)[1]
+    return rows(doc)
+
+
 def rows_chosen(doc, fields, choose):
     """``{run key: rows}`` of the samples *choose* accepts, in stored order.
 

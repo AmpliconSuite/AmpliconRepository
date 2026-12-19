@@ -161,6 +161,29 @@ def test_rows_in_memory_win_over_the_stored_ones(projects):
     assert project_samples.feature_count(doc) == 1
 
 
+def test_rows_cut_to_some_fields_are_never_taken_for_the_whole(projects, mode):
+    sample_rows = {'b': [{'n': 1, 'm': 2}, {'m': 3}], 'a': [], 'c': [{'n': 4, 'x y': 5, 'm': 6}]}
+    project_id = _new(projects, sample_rows)
+    doc = projects.find_one({'_id': project_id}, {'runs': 0})
+    cut = project_samples.rows_cut_to(doc, ('n', 'x y'))
+    assert list(cut.items()) == [('b', [{'n': 1}, {}]), ('a', []), ('c', [{'n': 4, 'x y': 5}])]
+    assert 'runs' not in doc
+    assert project_samples.rows(doc) == sample_rows
+    # Whole rows already at hand are given as they are, and so are those of `runs`.
+    assert project_samples.rows_cut_to(doc, ('n',)) is project_samples.rows(doc)
+    for value in (ONLY_RUNS, BOTH):
+        mode(value)
+        doc = projects.find_one({'_id': project_id})
+        assert project_samples.rows_cut_to(doc, ('n',)) == sample_rows
+
+
+def test_rows_cut_to_some_fields_are_refused_if_incomplete(projects):
+    doc = _load(projects, _new(projects, _rows('one')))
+    store.samples_of(projects).delete_one({'project_id': doc['_id']})
+    with pytest.raises(MissingSampleRows):
+        project_samples.rows_cut_to(doc, ('tag',))
+
+
 @pytest.mark.parametrize('value', [ONLY_RUNS, BOTH, SAMPLES])
 def test_chosen_samples_come_whole_and_in_stored_order(projects, mode, value):
     sample_rows = {'b': [{'Sample_name': 'X', 'n': 1}, {'Sample_name': 'Y', 'n': 2}],

@@ -1574,8 +1574,7 @@ def validate_project(project, project_name):
     # project carries no 'runs' at all.  Subscripting it turned "every version
     # of this project was deleted" into a 500 -- measured on dev, 2026-08-28.
     existing_runs = project_samples.rows(project)
-    if any(_has_old_spelling(feature)
-           for features in existing_runs.values() for feature in features):
+    if _any_old_spelling(existing_runs):
         # Handed back in memory, which is what #181 needed (a sample opened
         # right after creation looked up underscore keys in the space-keyed
         # copy still in memory).  Not by re-reading the document: that fetched
@@ -1586,6 +1585,27 @@ def validate_project(project, project_name):
         project_samples.set_rows(project, replace_underscore_keys(existing_runs))
 
     return project
+
+
+PROJECT_PAGE_ROW_FIELDS = (
+    'Sample_name', 'All_genes', 'Oncogenes', 'Reference_version', 'extra_metadata_from_csv',
+    # As versions written long ago spell them.
+    'Sample name', 'All genes', 'Reference version',
+)
+"""What the project page reads of a feature row.  A field missing here would be
+missing from the page, so ``tests/test_project_page_rows.py`` watches which ones
+the page asks for."""
+
+
+def project_page_rows(project):
+    """*project*'s rows as the project page needs them, spelled as validate_project() does."""
+    sample_rows = project_samples.rows_cut_to(project, PROJECT_PAGE_ROW_FIELDS)
+    return replace_underscore_keys(sample_rows) if _any_old_spelling(sample_rows) else sample_rows
+
+
+def _any_old_spelling(sample_rows):
+    return any(_has_old_spelling(feature)
+               for features in sample_rows.values() for feature in features)
 
 
 def _has_old_spelling(feature):
