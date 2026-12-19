@@ -4250,9 +4250,17 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
                 new_val.setdefault('$set', {})[version_field] = value
 
         if form.is_valid():
-            project_samples.save_rows(collection_handle, query, current_runs,
-                                      set_fields=new_val['$set'],
-                                      unset_fields=new_val.get('$unset', {}))
+            try:
+                project_samples.save_rows(collection_handle, query, current_runs,
+                                          set_fields=new_val['$set'],
+                                          unset_fields=new_val.get('$unset', {}))
+            except project_samples.SaveConflict:
+                # Nothing of this edit was stored.
+                return _render_edit_project_page(
+                    request, project, form, status=409,
+                    alert_message='Someone else saved this project at the same moment, so '
+                                  'your changes were not saved. Please reload the page and '
+                                  'make them again.')
             # Visibility is the project's, not this version's: older versions
             # must not keep a setting the owner has just changed.
             lineage.sync_chain_visibility(

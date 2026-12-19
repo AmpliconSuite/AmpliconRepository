@@ -1,9 +1,9 @@
 # Project samples: one document per sample (#735)
 
-Status: step 1 under way (branch `project-samples-accessor`, 2026-12-17): the
-accessor `caper/caper/project_samples.py` exists, and every reader and writer
-of the rows goes through it (PRs 1–5 below; step 1 is complete on the branch).
-No data has changed. The shape and rollout were agreed on
+Status, 2026-12-18: step 1 is merged (#817): every reader and writer of the rows
+goes through the accessor `caper/caper/project_samples.py`. The code for the new
+shape is written (branch `project-samples-store`) and is off by default. It has
+run on local data only, and no data on dev or prod has changed. The shape and rollout were agreed on
 [#735](https://github.com/AmpliconSuite/AmpliconRepository/issues/735#issuecomment-7794870845);
 this document restates them as a standalone design and adds the inventory of
 code that has to change. Where the agreed design looks incomplete, the point is
@@ -55,7 +55,8 @@ One document per sample, per project version:
   project_id,    // the project version (projects._id) that owns this sample
   revision,      // which save of that version these rows belong to
   run_key,       // today's key in `runs`, e.g. sample_365
-  sample_name,
+  position,      // the key's place in `runs`, from 0
+  sample_name,   // the first row's Sample_name, or null
   features: [...]  // the rows exactly as `runs` holds them today
 }
 unique index: (project_id, revision, run_key)
@@ -68,12 +69,15 @@ index:        (project_id, revision, sample_name)
   `samples_to_dict()` keys `runs` by run.json's own keys, and tests use keys
   such as `r` and `run1`.
 - `sample_name` is not unique within a version. Two run keys can carry the same
-  `Sample_name`; today's readers take the lower run key
-  (`fetch_sample_rows_by_name`, `_fetch_sample_slice`). The name index is
-  therefore not unique.
+  `Sample_name`; today's readers take the first in stored order. The name index
+  is therefore not unique.
+- `position` was added on 2026-12-18. Pages list samples in the order `runs`
+  stores them, and sorting by `run_key` is another order (`sample_10` before
+  `sample_2`).
 - A run with no feature rows (`runs[key] == []`) is still a sample. Its
-  document has `features: []`, and its `sample_name` is the run key, which is
-  what `feature_index.sample_name_of()` and the search placeholders use today.
+  document has `features: []`, and its `sample_name` is null: what
+  today's name lookups find for it. (Planned as the run key, which would have
+  made such a sample findable by a name nothing shows.)
 
 ### The project document
 
@@ -83,6 +87,10 @@ marker, which replaces `runs` once the rollout is finished:
 ```
 samples: { format: 1, revision, sample_count, feature_count }
 ```
+
+and a counter, `samples_revision_counter`, that saves take their revision
+numbers from. Every version saved in the new shape has a marker, an empty one
+too (`sample_count: 0`, no sample documents).
 
 ### Derived copies
 
@@ -114,7 +122,7 @@ covering current versions only, listed in `feature_index.DERIVED_COLLECTIONS`.
 
 ## 4. Save protocol
 
-For a save of version `P` (a new version, or an in-place edit of an existing
+In code: `caper/caper/project_sample_store.py`. For a save of version `P` (a new version, or an in-place edit of an existing
 one):
 
 1. Take `new_rev` from a counter on `P` with an atomic `$inc`, and note the
@@ -135,6 +143,9 @@ one):
    because the conditional switch only moves forward.
 6. A save that fails before step 4 removes its own `new_rev` first, and only
    then the files it stored.
+7. A save that gets no answer *to* step 4 (a timeout, a dropped connection)
+   removes nothing: the update may have been made, or may still be. The sweep
+   removes whichever revision turns out to be unreferenced.
 
 During the "build beside" and soak phases (rollout steps 3 and 6), step 4 also
 sets `runs` in the same update, so the two shapes cannot disagree about which
@@ -146,15 +157,32 @@ rows are current.
   `find({project_id, revision})`. Compare the count with
   `marker.sample_count`; raise on a mismatch (rule 1).
 - **One sample by name:** `(project_id, revision, sample_name)` index; on
-  duplicates, the lowest `run_key`, as today.
+  duplicates, the first in stored order, as today. A name is compared as plain
+  text; the pipelines on `runs` read a name starting with `$` as a field path.
 - **One sample by run key:** the unique index.
 - **Previous/next navigation:** `find({project_id, revision}, {run_key: 1,
-  sample_name: 1})` sorted by `run_key`, which the unique index serves. This
+  sample_name: 1})` sorted by `position`. This
   replaces the `$objectToArray` name index `_fetch_sample_slice()` builds today.
 - **Projected reads** (CNV coverage, file ids only): a projection on
   `features.<field>`, which a per-sample document allows and `runs` did not.
 - **Access** is always decided on the owning project document, which every
   reader above has to load anyway to find the revision.
+
+**Cost.** Measured 2026-12-18 on a laptop against a local MongoDB, one process
+per shape taking turns, on the local copy of PCAWG (2,095 samples) and a
+synthetic project the size of HMF (4,170 samples, 9,023 rows, 11.4 MB). Medians
+of 7 requests each:
+
+| Request | `runs` | sample documents |
+|---|---|---|
+| Project page, PCAWG / HMF-sized | 111 / 184 ms | 119 / 203 ms |
+| Sample page, PCAWG / HMF-sized | 31 / 28 ms | 31 / 27 ms |
+| Edit page, PCAWG / HMF-sized | 116 / 238 ms | 96 / 159 ms |
+| API, all samples, PCAWG / HMF-sized | 95 / 159 ms | 101 / 175 ms |
+| Gene search (MYC) | 208 ms | 225 ms |
+
+Reading a whole set is slower by the decoding of many small documents instead
+of one large one. DocumentDB may differ; the rehearsal measures it.
 
 ## 6. Old versions, deletion and tombstones
 
@@ -168,7 +196,13 @@ rows are current.
 - Deleting a version: the existing order stays (provenance, tombstone written
   synchronously with the payload ids under `pending_payload_file_ids`, purge
   off the request thread, protection from `version_file_sharing`). The sample
-  documents go after the protection checks (rule 3).
+  documents go right after the tombstone is written (rule 3, question 5).
+- The project document always goes first. Interrupted in between, the sample
+  documents belong to nothing and the sweep removes them; the other order would
+  leave a marker with nothing behind it.
+- The sweep runs in the first worker at start. Revisions below the marker's go
+  at once; a higher one, or one whose version is gone, after 24 hours, because
+  it may be a save in progress.
 - Permanent delete of a project removes every version's sample documents with
   the version documents.
 
@@ -191,6 +225,20 @@ of sample payloads are exact duplicates between stored versions, so it would
 save about 5% and make deletion much harder.
 
 ## 8. Rollout
+
+The environment variable `PROJECT_SAMPLES` selects the shape:
+
+| Value | Saves write | Reads come from |
+|---|---|---|
+| `runs` (default) | `runs` | `runs` |
+| `both` (steps 3 and 4) | both | `runs` |
+| `samples` (steps 5 and 6) | both | sample documents |
+
+In `runs` a save of rows also removes the marker, so going back and forward
+again cannot read out-of-date samples. Releases older than this code do not do
+that: compare again after running one. `manage.py project_samples
+build | compare | digest | undo` does the conversion. `build` can be stopped and
+run again; `undo` restored every local document byte for byte (2026-12-18).
 
 Build beside, compare, switch, then remove. The new collection lives in the same
 database (sample rows are about 0.27 GB of a roughly 700 GB cluster); rows are
