@@ -113,7 +113,7 @@ from .utils import (
     get_date, get_date_short, previous_versions, form_to_dict,
     replace_space_to_underscore, sample_data_from_feature_list, nan_to_none,
     get_all_alias, get_projects_close_cursor, create_user_list,
-    preprocess_sample_data, validate_project, replace_underscore_keys,
+    preprocess_sample_data, validate_project, project_page_rows, replace_underscore_keys,
     get_latest_project_version, flatten, classify_ac_version, project_members_of,
     delete_gridfs_file,
     AC_VERSION_OUTDATED, AC_VERSION_UNIDENTIFIED
@@ -520,7 +520,8 @@ def profile(request, message_to_user=None):
         useremail = username
     projects = list(collection_handle.find(status_query(
         LIVE,
-        **{"$or": [{"project_members": username}, {"project_members": useremail}]})))
+        **{"$or": [{"project_members": username}, {"project_members": useremail}]}),
+        project_samples.WHOLE_DOCUMENT))
 
     # One query for the whole page rather than one per row. Asking each
     # project for its chain separately is the read amplification this codebase
@@ -1101,7 +1102,6 @@ def project_page(request, project_name, message=''):
             _warn_deleted_version_redirect(request)
             return redirect('project_page', project_name=redirect_target)
 
-    project = validate_project(project, project_name)
     logging.info(f"[PERF] Project query took {time.time() - t_query:.3f}s")
     
     # Handle case where project doesn't exist or is invalid
@@ -1202,6 +1202,9 @@ def project_page(request, project_name, message=''):
     )
     logging.info(f'project needs metadata generation: {needs_metadata}')
 
+    # Whole rows are read only where something has to be worked out again.
+    page_rows = project_page_rows(project)
+
     # For empty projects, set defaults
     if is_empty_project:
         samples = {}
@@ -1212,6 +1215,7 @@ def project_page(request, project_name, message=''):
         pc_fig = None
     # For regular projects missing one or more keys
     elif needs_metadata:
+        validate_project(project, project_name)
         samples, reference_genome, sample_data, aggregate = store_page_fields(project)
 
         # Use cached chart generation
@@ -1227,12 +1231,13 @@ def project_page(request, project_name, message=''):
         )
     else:
         logging.info('Already have the necessary lists in DB')
-        samples = project_samples.rows(project)
+        samples = page_rows
         reference_genome = project['reference_genome']
         sample_data = project['sample_data']
         aggregate_df_fp = project['aggregate_df']
         if not os.path.exists(aggregate_df_fp):
-            aggregate, aggregate_df_fp = create_aggregate_df(project, samples)
+            aggregate, aggregate_df_fp = create_aggregate_df(
+                project, project_samples.rows(validate_project(project, project_name)))
         else:
             aggregate = pd.read_csv(aggregate_df_fp)
             
@@ -1288,11 +1293,11 @@ def project_page(request, project_name, message=''):
         if not valid:
             item['Features'] = 0
 
-    # Aggregate counts for the on-demand metadata summary popup. Cheap: project
-    # ['runs'] is already in memory on every path above, and only per-category
-    # totals are emitted, so the embedded payload stays small no matter how many
-    # samples the project has.
-    metadata_summary = summarize_project_metadata(project)
+    # Aggregate counts for the on-demand metadata summary popup. Cheap: the rows
+    # are already in memory on every path above, and only per-category totals are
+    # emitted, so the embedded payload stays small no matter how many samples the
+    # project has.
+    metadata_summary = summarize_project_metadata(project, page_rows)
     annotate_metadata_summary_search_links(metadata_summary, project)
     add_standardized_summary(metadata_summary, project)
 
@@ -3499,6 +3504,8 @@ def project_delete(request, project_name, whole_project=False):
         # because a half-write's result depends on the 'current' already there:
         # LIVE becomes SOFT_DELETED, SUPERSEDED stays SUPERSEDED.
         intended_status = status_after(current_flags(project), delete=True)
+        # Counted out of the statistics below; read while nothing has changed.
+        project_samples.rows(project)
         event_id = provenance.record(
             audit_log_handle, provenance.DELETE_PROJECT, request.user, project,
             intended={'status': intended_status},
@@ -3640,8 +3647,11 @@ def delete_project_version(request, project_name, version_id):
     # started to change. A document without its rows makes that read raise
     # (project_samples), so ask now, while refusing still leaves nothing
     # half-done.
-    project_samples.rows(victim)
-    project_samples.rows(latest_project)
+    project_samples.rows_for_files(victim)
+    project_samples.rows_for_files(latest_project)
+    if project_samples.MODE == project_samples.SAMPLES:
+        # The same for the rest of the chain, whose rows are read there too.
+        _files_others_need(victim)
     delete_event = provenance.record(
         audit_log_handle, provenance.DELETE_VERSION, request.user, victim,
         intended={'status': TOMBSTONE,
@@ -3730,7 +3740,7 @@ def delete_project_version(request, project_name, version_id):
             if promoted_before is not None:
                 # Its file ids are read after the promotion below; refuse a
                 # document without its rows before anything is written.
-                project_samples.rows(promoted_before)
+                project_samples.rows_for_files(promoted_before)
             promote_event = provenance.record(
                 audit_log_handle, provenance.PROMOTE_VERSION, request.user,
                 promoted_before,
@@ -3768,11 +3778,8 @@ def delete_project_version(request, project_name, version_id):
                 is_latest=False if plan is not None else None,
                 pending_payload_ids=pending_ids,
             )
-            collection_handle.replace_one(
-                {'_id': ObjectId(current_linkid)},
-                tombstone,
-                upsert=True,
-            )
+            project_samples.replace_with_tombstone(
+                collection_handle, ObjectId(current_linkid), tombstone)
             retarget_count = retarget_deleted_version_tombstones(
                 collection_handle,
                 current_linkid,
@@ -3828,11 +3835,8 @@ def delete_project_version(request, project_name, version_id):
                 is_latest=True if plan is not None else None,
                 pending_payload_ids=pending_ids,
             )
-            collection_handle.replace_one(
-                {'_id': ObjectId(current_linkid)},
-                tombstone,
-                upsert=True,
-            )
+            project_samples.replace_with_tombstone(
+                collection_handle, ObjectId(current_linkid), tombstone)
 
             vis = normalize_visibility_field(latest_project.get('private', 'private'))
             project_removed(latest_project, vis)
@@ -3885,11 +3889,8 @@ def delete_project_version(request, project_name, version_id):
             is_latest=plan.victim_keeps_head if plan is not None else None,
             pending_payload_ids=pending_ids,
         )
-        collection_handle.replace_one(
-            {'_id': ObjectId(version_id)},
-            tombstone,
-            upsert=True,
-        )
+        project_samples.replace_with_tombstone(
+            collection_handle, ObjectId(version_id), tombstone)
 
         version_purge.start(version_id, pending_ids, delete_event,
                             outcome='tombstoned_in_place')
@@ -4258,9 +4259,23 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
                 new_val.setdefault('$set', {})[version_field] = value
 
         if form.is_valid():
-            project_samples.save_rows(collection_handle, query, current_runs,
-                                      set_fields=new_val['$set'],
-                                      unset_fields=new_val.get('$unset', {}))
+            try:
+                project_samples.save_rows(collection_handle, query, current_runs,
+                                          set_fields=new_val['$set'],
+                                          unset_fields=new_val.get('$unset', {}),
+                                          read_from_doc=project)
+            except project_samples.SaveConflict:
+                # Nothing of this edit was stored. form_dict_for_edit() has
+                # taken the alias off the project to hand it over: put it back.
+                if project.get('alias_name'):
+                    collection_handle.update_one(
+                        {**query, 'alias_name': None},
+                        {'$set': {'alias_name': project['alias_name']}})
+                return _render_edit_project_page(
+                    request, project, form, status=409,
+                    alert_message='Someone else saved this project at the same moment, so '
+                                  'your changes were not saved. Please reload the page and '
+                                  'make them again.')
             # Visibility is the project's, not this version's: older versions
             # must not keep a setting the owner has just changed.
             lineage.sync_chain_visibility(
@@ -4692,6 +4707,8 @@ def edit_project_into_new_version(request, project_name, project, form_dict, for
 
     # Check if we have files to aggregate
     if len(file_fps) > 0 or not replace_project:
+        # Its rows are needed below. Without them, stop while it is still live.
+        project_samples.rows(project)
         # mark the current project as updated
         update_project = project_update(request, project_name)
         # mark current project as deleted as well
@@ -4776,7 +4793,7 @@ def edit_project_into_new_version(request, project_name, project, form_dict, for
             
             # Clean up the failed placeholder if it was inserted
             try:
-                collection_handle.delete_one({'_id': ObjectId(temp_proj_id)})
+                project_samples.delete_version(collection_handle, {'_id': ObjectId(temp_proj_id)})
                 # The placeholder was indexed on insert; the document is gone
                 # now, so this re-read finds nothing and drops its rows.
                 project_content_changed(ObjectId(temp_proj_id))

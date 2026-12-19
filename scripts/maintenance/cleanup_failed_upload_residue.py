@@ -79,7 +79,7 @@ import sys
 from pymongo import MongoClient, ReadPreference
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'caper')))
-from caper import ops_lock  # noqa: E402
+from caper import ops_lock, project_samples  # noqa: E402
 
 from caper.gridfs_backlinks import (                                # noqa: E402
     DOCUMENT_GONE, LIVE_FILE, METADATA_FIELD, PROJECT_ID, TOMBSTONE_PAYLOAD,
@@ -267,6 +267,7 @@ def main(argv=None):
     if args.execute:
         ops_lock.require(db, 'cleanup_failed_upload_residue --execute', args.no_lock)
     projects, fs_files = db['projects'], db['fs.files']
+    project_samples.read_from(projects)
     print('target: %s   %s' % (db.name, 'EXECUTE' if args.execute else 'REPORT-ONLY'))
 
     ownership = Ownership(projects, lambda n: print('  %d document(s) walked' % n))

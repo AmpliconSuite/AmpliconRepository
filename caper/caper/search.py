@@ -411,7 +411,7 @@ def perform_search(genequery=None,
 
         _apply_project_name_query(query_obj, name_query)
 
-        private_projects = list(collection_handle.find(query_obj))
+        private_projects = list(collection_handle.find(query_obj, project_samples.WHOLE_DOCUMENT))
     else:
         private_projects = []
 
@@ -419,7 +419,7 @@ def perform_search(genequery=None,
 
     _apply_project_name_query(public_query, name_query)
 
-    public_projects = list(collection_handle.find(public_query))
+    public_projects = list(collection_handle.find(public_query, project_samples.WHOLE_DOCUMENT))
 
     # visibility_display drives the Private/Unlisted tag on the results table.  The
     # private list holds both 'private' and 'hidden_public' projects, so the tag is

@@ -263,6 +263,8 @@ class ProjectFileAddView(APIView):
         # project_update/project_delete check edit rights against request.user;
         # this endpoint authenticates by project key, so the request is anonymous.
         request.user = user
+        # Its rows are needed below. Without them, stop while it is still live.
+        project_samples.rows(project)
         project_update(request, old_project_id)
         project_delete(request, old_project_id)
 
@@ -298,7 +300,8 @@ class ProjectFileAddView(APIView):
             logging.error(f"add_samples_to_project_api - could not start new version "
                           f"{temp_proj_id} of {old_project_id}: {e}")
             try:
-                collection_handle.delete_one({'_id': ObjectId(temp_proj_id)})
+                project_samples.delete_version(collection_handle,
+                                               {'_id': ObjectId(temp_proj_id)})
             except Exception:
                 pass
             restore_superseded_version(old_project_id)
@@ -1085,12 +1088,19 @@ class ProjectSampleDetailView(APIView):
         wanted = str(sample_name).strip().lower()
         samples = []
         keys = []
-        for run_name, run_samples in project_samples.rows(doc).items():
+
+        def is_wanted(sample, run_name):
+            # The index's spelling of the name, not a second reading of the
+            # document: the URL that got here was built from the index.
+            return feature_index.sample_name_of(sample, run_name).strip().lower() == wanted
+
+        chosen = project_samples.rows_chosen(
+            doc, feature_index.SAMPLE_NAME_KEYS,
+            lambda run_name, rows: any(is_wanted(sample, run_name) for sample in rows))
+        for run_name, run_samples in chosen.items():
             for sample in run_samples:
-                # The index's spelling of the name, not a second reading of the
-                # document: the URL that got here was built from the index.
-                name = feature_index.sample_name_of(sample, run_name)
-                if name.strip().lower() == wanted:
+                if is_wanted(sample, run_name):
+                    name = feature_index.sample_name_of(sample, run_name)
                     samples.append(_sample_to_dict(sample, run_name))
                     keys.append(f"{project['_id']}:{name}")
 

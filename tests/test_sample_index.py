@@ -23,7 +23,7 @@ property the fallback depends on.
 import pytest
 from bson.objectid import ObjectId
 
-from caper import feature_index, utils
+from caper import feature_index, project_samples, utils
 from caper.feature_index import (
     DERIVED_COLLECTIONS,
     DERIVED_DRIFT_CHECKS,
@@ -309,7 +309,7 @@ def test_reindexing_replaces_the_copy(indexed_project, mongo_collection):
     assert sample_index_handle.count_documents({'project_id': project_id}) == len(RUNS)
 
     renamed = dict(indexed_project)
-    renamed['runs'] = {'only_run': [_feature('epsilon', 'epsilon_amplicon1')]}
+    project_samples.set_rows(renamed, {'only_run': [_feature('epsilon', 'epsilon_amplicon1')]})
     index_project(renamed)
     remaining = list(sample_index_handle.find({'project_id': project_id}))
     assert [d['run_key'] for d in remaining] == ['only_run']

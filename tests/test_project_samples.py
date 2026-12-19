@@ -17,6 +17,13 @@ from caper.project_version_cleanup import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _rows_in_the_document(monkeypatch):
+    """The default shape, whatever the rest of the suite runs in. The other is
+    in test_project_sample_store.py."""
+    monkeypatch.setattr(project_samples, 'MODE', project_samples.ONLY_RUNS)
+
+
 def _tombstone():
     return {'_id': ObjectId(), 'project_name': 'p',
             **status_flags(SUPERSEDED),
@@ -222,7 +229,7 @@ def _project(doc, fields):
 
 def test_a_projection_of_the_row_fields_answers_for_every_document():
     doc, _ids = _whole_document()
-    assert rows(_project(doc, project_samples.ROW_FIELDS)) == doc['runs']
+    assert rows(_project(doc, ('runs', *project_samples.ROW_FIELDS))) == doc['runs']
     assert rows(_project(_tombstone(), project_samples.ROW_FIELDS)) == {}
 
 
@@ -285,7 +292,7 @@ def test_save_rows_is_one_update_with_its_derived_fields():
 
     assert collection.calls == [('update_one', query, {
         '$set': {'Oncogenes': ['MYC'], 'runs': new_rows},
-        '$unset': {'metadata_stored': ''}})]
+        '$unset': {'metadata_stored': '', 'samples': ''}})]
 
 
 def test_save_rows_refuses_rows_smuggled_into_the_other_fields():
@@ -302,7 +309,21 @@ def test_update_version_passes_row_paths_and_fields_through():
                                    {path: None, 'sample_data.0.x': None})
 
     assert collection.calls == [('update_one', {'_id': 1}, {
-        '$set': {path: None, 'sample_data.0.x': None}})]
+        '$set': {path: None, 'sample_data.0.x': None}, '$unset': {'samples': ''}})]
+
+
+def test_a_write_without_rows_leaves_the_marker_alone():
+    """Only a write of rows makes the sample documents out of date."""
+    collection = _Recording()
+    project_samples.update_version(collection, {'_id': 1}, {'sample_data.0.x': None})
+    assert collection.calls == [('update_one', {'_id': 1}, {'$set': {'sample_data.0.x': None}})]
+
+
+@pytest.mark.parametrize('path', ['samples', 'samples.revision', 'samples_revision_counter'])
+def test_no_caller_writes_the_marker_itself(path):
+    for set_fields, unset_fields in (({path: 1}, ()), ({}, (path,))):
+        with pytest.raises(ValueError):
+            project_samples.update_version(_Recording(), {}, set_fields, unset_fields)
 
 
 def test_update_version_never_unsets_rows():

@@ -180,3 +180,45 @@ def test_the_scan_sees_each_spelling(tmp_path, monkeypatch, source, expected):
     monkeypatch.setattr(sys.modules[__name__], 'REPO_ROOT', str(tmp_path))
     (tmp_path / 'sample.py').write_text(source + '\n')
     assert len(uses_outside_the_accessor('sample.py')) == expected
+
+
+# ---------------------------------------------------------------------------
+# A project document never goes without its samples
+# ---------------------------------------------------------------------------
+
+REMOVERS = {'delete_one', 'delete_many', 'replace_one', 'find_one_and_delete',
+            'find_one_and_replace', 'drop'}
+PROJECT_HANDLES = {'collection_handle', 'collection_handle_primary', 'projects',
+                   'projects_collection', 'collection'}
+
+
+def removals_outside_the_accessor(path):
+    """Lines of *path* that remove or replace a document of the projects collection."""
+    with open(os.path.join(REPO_ROOT, path)) as handle:
+        tree = ast.parse(handle.read(), filename=path)
+    return sorted(
+        (node.lineno, ast.unparse(node.func)) for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        and node.func.attr in REMOVERS
+        and ast.unparse(node.func.value).split('.')[-1] in PROJECT_HANDLES)
+
+
+def test_project_documents_are_removed_through_the_accessor():
+    """Its sample documents go with it, after it (project_samples.delete_version
+    and replace_with_tombstone). A delete written directly leaves them behind."""
+    found = {path: lines for path in _python_files() if path != ACCESSOR
+             for lines in [removals_outside_the_accessor(path)] if lines}
+    assert not found, found
+
+
+@pytest.mark.parametrize('source, expected', [
+    ("collection_handle.delete_one({'_id': 1})", 1),
+    ("utils.collection_handle_primary.replace_one(q, t)", 1),
+    ("projects.delete_many({})", 1),
+    ("samples.delete_many({})", 0),
+    ("project_samples.delete_version(collection_handle, q)", 0),
+])
+def test_the_removal_scan_sees_each_spelling(tmp_path, monkeypatch, source, expected):
+    monkeypatch.setattr(sys.modules[__name__], 'REPO_ROOT', str(tmp_path))
+    (tmp_path / 'sample.py').write_text(source + '\n')
+    assert len(removals_outside_the_accessor('sample.py')) == expected

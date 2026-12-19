@@ -484,6 +484,9 @@ def feature_rows_for_project(project, harmonized=None):
     return rows
 
 
+SAMPLE_NAME_KEYS = ('Sample_name', 'Sample name')
+
+
 def sample_name_of(feature, run_key=''):
     """What this feature row's sample is called.
 
@@ -493,7 +496,7 @@ def sample_name_of(feature, run_key=''):
     it has to get right -- both key spellings, a blank that is not a name, and
     the run key a nameless feature falls back to.
     """
-    for key in ('Sample_name', 'Sample name'):
+    for key in SAMPLE_NAME_KEYS:
         value = feature.get(key) if isinstance(feature, dict) else None
         if value not in (None, ''):
             return str(value)

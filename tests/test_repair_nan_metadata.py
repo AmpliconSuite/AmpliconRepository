@@ -14,6 +14,8 @@ from bson import ObjectId, json_util
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
+from caper import project_samples
+
 from conftest import _cleanup_project
 
 pytestmark = pytest.mark.integration
@@ -76,7 +78,7 @@ def test_a_dry_run_counts_and_writes_nothing(mongo_collection, projects, events)
     assert "'runs.Cancer_type': 2" in out and "'runs.Tissue_of_origin': 1" in out
     assert "'sample_data.Cancer_type': 1" in out
     assert "left alone, NaN nested inside these fields (rows): {'runs.extra_metadata_from_csv': 1}" in out
-    assert math.isnan(mongo_collection.find_one({'_id': ObjectId(pid)})['runs']['sample_1'][0]['Cancer_type'])
+    assert math.isnan(project_samples.rows(mongo_collection.find_one({'_id': ObjectId(pid)}))['sample_1'][0]['Cancer_type'])
     assert events == []
 
 
@@ -86,7 +88,7 @@ def test_apply_sets_nan_to_null_recounts_and_records_the_undo(mongo_collection, 
     out = _run('--project', pid, '--apply', '--undo-file', str(undo), '--no-lock', 'test')
 
     doc = mongo_collection.find_one({'_id': ObjectId(pid)})
-    first, second = doc['runs']['sample_1']
+    first, second = project_samples.rows(doc)['sample_1']
     assert first['Cancer_type'] is None and second['Cancer_type'] is None
     assert second['Tissue_of_origin'] is None and first['Tissue_of_origin'] == 'Brain'
     assert doc['sample_data'][0]['Cancer_type'] is None
@@ -94,8 +96,8 @@ def test_apply_sets_nan_to_null_recounts_and_records_the_undo(mongo_collection, 
 
     # Uncounted as it was, counted back as it is -- the way an edit does it.
     assert [(kind, visibility) for kind, _, visibility in events] == [('removed', 'private'), ('changed', 'private')]
-    assert math.isnan(events[0][1]['runs']['sample_1'][0]['Cancer_type'])
-    assert events[1][1]['runs']['sample_1'][0]['Cancer_type'] is None
+    assert math.isnan(project_samples.rows(events[0][1])['sample_1'][0]['Cancer_type'])
+    assert project_samples.rows(events[1][1])['sample_1'][0]['Cancer_type'] is None
     assert 'recounted and reindexed' in out
 
     records = [json_util.loads(line) for line in undo.read_text().splitlines()]

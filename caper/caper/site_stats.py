@@ -208,7 +208,7 @@ def regenerate_site_statistics():
         projects = list(collection_handle.find({
             'private': {'$in': BUCKET_QUERY_VALUES[visibility]},
             **COMPLETED_PROJECT_FILTER
-        }))
+        }, project_samples.WHOLE_DOCUMENT))
         repo_stats.update(_sum_projects_into_bucket(projects, prefix))
 
     repo_stats["date"] = get_date()
