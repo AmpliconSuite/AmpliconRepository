@@ -213,11 +213,11 @@ def iter_backlinks(document):
     those ``project_samples.version_file_ids()`` yields, so the two cannot come
     apart.
 
-    The rows come from ``project_samples.rows()``, which raises for a document
-    loaded without them instead of reading it as naming no sample files. The
+    The rows come from ``project_samples.rows_for_files()``, which raises for a
+    document loaded without them instead of reading it as naming no sample files. The
     check runs when this is called, before the first id is read.
     """
-    from .project_samples import RUNS, rows
+    from .project_samples import RUNS, rows_for_files
     from .project_version_cleanup import GRIDFS_FILE_KEYS, iter_gridfs_file_ids
 
     def walk(value, parent_key, sample_name):
@@ -235,7 +235,7 @@ def iter_backlinks(document):
             for child in value:
                 yield from walk(child, parent_key, sample_name)
 
-    sample_rows = rows(document)
+    sample_rows = rows_for_files(document)
 
     def backlinks():
         if not isinstance(sample_rows, dict):

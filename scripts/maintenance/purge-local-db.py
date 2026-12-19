@@ -529,6 +529,7 @@ def main():
     for db_name in db_names:
         print(f"{'Purging' if args.execute else 'Inspecting'} {db_name}")
         db_handle, mongo_client = get_db_handle(db_name, args.uri)
+        project_samples.read_from(db_handle['projects'])
         try:
             if args.execute:
                 ops_lock.require(db_handle, 'purge-local-db --execute', args.no_lock)

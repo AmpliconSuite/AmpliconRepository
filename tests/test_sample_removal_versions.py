@@ -24,6 +24,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from bson.objectid import ObjectId
 
+from caper import project_samples
+
 from conftest import (
     _build_create_request,
     _cleanup_project,
@@ -84,7 +86,7 @@ def _sample_names(doc):
     see, and the name the removal form submits, is on the features inside.
     """
     return sorted({feature['Sample_name']
-                   for features in doc['runs'].values()
+                   for features in project_samples.rows(doc).values()
                    for feature in features})
 
 
@@ -170,7 +172,7 @@ def test_the_version_being_edited_stays_reachable(
 
     old = mongo_collection.find_one({'_id': ObjectId(two_sample_project)})
     assert old is not None, 'The edited version was deleted outright'
-    assert len(old['runs']) == 2, \
+    assert project_samples.sample_count(old) == 2, \
         'The samples were removed from the old version as well as the new one'
 
 

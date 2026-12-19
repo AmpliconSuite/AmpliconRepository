@@ -17,7 +17,7 @@ from conftest import (
     DATASET_SMALL_TAR,
 )
 
-from caper import views
+from caper import project_samples, views
 from caper.feature_index import (
     feature_index_drift,
     feature_index_handle,
@@ -219,7 +219,7 @@ def test_an_older_writer_cannot_leave_its_rows_behind_a_newer_one(
     original = feature_index.index_project
 
     def paused_if_old(project):
-        if project['runs']['r'][0]['Sample_name'] == 'OLD-746':
+        if project_samples.rows(project)['r'][0]['Sample_name'] == 'OLD-746':
             read_old.set()
             assert release.wait(30)
         return original(project)
@@ -230,8 +230,8 @@ def test_an_older_writer_cannot_leave_its_rows_behind_a_newer_one(
     older = threading.Thread(target=project_events.reindex_project, args=(overlap_project,))
     older.start()
     assert read_old.wait(10)
-    project_events.collection_handle_primary.update_one(
-        {'_id': overlap_project}, {'$set': {'runs': _overlap_project('NEW-746')['runs']}})
+    project_samples.save_rows(project_events.collection_handle_primary, {'_id': overlap_project},
+                              _overlap_project('NEW-746')['runs'])
     newer = threading.Thread(target=project_events.reindex_project, args=(overlap_project,))
     newer.start()
     newer.join(1.5)
@@ -358,6 +358,7 @@ def test_a_full_rebuild_does_not_remove_a_project_indexed_while_it_runs(scratch_
     from caper import project_events
 
     projects = scratch_index.collection_handle_primary
+    monkeypatch.setattr(project_samples, '_projects', lambda primary=False: projects)
     first = projects.insert_one(_overlap_project('FIRST-746')).inserted_id
     created_during = []
     real = scratch_index.index_project

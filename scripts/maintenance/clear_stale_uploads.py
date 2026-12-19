@@ -152,7 +152,8 @@ def apply_plan(projects, deletable, execute, undo=None):
         # Preconditioned on the document still being a stale placeholder, so a
         # thread that woke up and finished the upload between the plan and here
         # keeps its work.
-        result = projects.delete_one(dict(STALE_UPLOAD_QUERY, _id=doc['_id']))
+        result = project_samples.delete_version(
+            projects, dict(STALE_UPLOAD_QUERY, _id=doc['_id']))
         if result.deleted_count:
             written += 1
         else:
@@ -179,7 +180,9 @@ def connect(expect_db):
         sys.exit('ABORT: no connection string in the environment.')
     print("target: %r on %s\n" % (
         db_name, 'docdb' if 'docdb.amazonaws.com' in uri else 'local'))
-    return MongoClient(uri)[db_name]['projects']
+    projects = MongoClient(uri)[db_name]['projects']
+    project_samples.read_from(projects)
+    return projects
 
 
 def main():

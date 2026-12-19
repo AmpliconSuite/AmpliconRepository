@@ -500,6 +500,7 @@ def main():
     if args.execute:
         ops_lock.require(db_handle, 'cleanup_orphaned_projects --execute', args.no_lock)
     collection = db_handle['projects']
+    project_samples.read_from(collection)
 
     # This script opens its own connection, so it binds the application's
     # batched deleter to its own collections rather than reaching for
@@ -643,7 +644,7 @@ def main():
                 logger.info("    [DRY RUN] Would delete MongoDB document")
             else:
                 try:
-                    collection.delete_one({'_id': ObjectId(pid)})
+                    project_samples.delete_version(collection, {'_id': ObjectId(pid)})
                     logger.info("    Deleted MongoDB document")
                 except Exception as e:
                     logger.error(f"    Failed to delete MongoDB document: {e}")

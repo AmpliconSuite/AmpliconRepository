@@ -244,6 +244,9 @@ class _FakeDBHandle(dict):
 
 
 class _FakeProjects(FakeCollection):
+    def with_options(self, **_options):
+        return self
+
     def find(self, query, projection=None):
         for doc in self.docs:
             if matches(doc, query):

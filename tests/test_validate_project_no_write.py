@@ -29,6 +29,8 @@ from io import StringIO
 import pytest
 from bson.objectid import ObjectId
 
+from caper import project_samples
+
 from conftest import _cleanup_project
 
 pytestmark = pytest.mark.integration
@@ -72,7 +74,7 @@ def legacy_project(mongo_collection, test_user):
 
 
 def _stored_runs(collection, project_id):
-    return collection.find_one({'_id': ObjectId(project_id)}, {'runs': 1})['runs']
+    return project_samples.rows(collection.find_one({'_id': ObjectId(project_id)}))
 
 
 def _assert_normalised(runs):
@@ -103,7 +105,7 @@ def test_validate_project_does_not_overwrite_a_newer_edit(mongo_collection, lega
 
     project = get_one_project(legacy_project)
     edited = {'sample_1': [{'Sample_name': 'S1', 'Feature_ID': 'edited', 'Classification': 'ecDNA'}]}
-    mongo_collection.update_one({'_id': ObjectId(legacy_project)}, {'$set': {'runs': edited}})
+    project_samples.save_rows(mongo_collection, {'_id': ObjectId(legacy_project)}, edited)
 
     validate_project(project, legacy_project)
 
@@ -168,7 +170,7 @@ def test_replace_page_fields_step_stores_page_fields_but_not_runs(mongo_collecti
     _store_page_fields(ObjectId(legacy_project))
 
     after = mongo_collection.find_one({'_id': ObjectId(legacy_project)})
-    assert after['runs'] == before
+    assert project_samples.rows(after) == before
     assert after['metadata_stored'] == 'Yes', 'the step must still store what the page needs'
     stored_names = sorted(row['Sample_name'] for row in after['sample_data'])
     assert stored_names == ['42', 'S1']

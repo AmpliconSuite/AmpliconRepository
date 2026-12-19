@@ -221,6 +221,6 @@ def test_a_project_without_the_summary_is_read_from_runs(
     summaries = views._coamp_summaries_for([{'_id': indexed_project}])
     assert summaries[indexed_project] == {
         'reference_genome': 'GRCh38', 'sample_count': 3, 'ecdna_sample_count': 2}
-    assert projections == [{'runs': 1, 'version_deleted_from_history': 1,
-                            'payload_purged': 1}], \
-        'the fallback should read the rows (and the tombstone markers) and nothing else'
+    from caper.project_samples import WITH_ROWS
+    assert projections == [WITH_ROWS], \
+        'the fallback should read the rows (and the markers rows() needs) and nothing else'

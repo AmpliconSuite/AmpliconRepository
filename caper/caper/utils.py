@@ -975,7 +975,8 @@ def get_one_project(project_name_or_uuid):
     
     try:
         project = collection_handle.find(
-            combine(NOT_DELETED_QUERY, _id=ObjectId(project_name_or_uuid)))[0]
+            combine(NOT_DELETED_QUERY, _id=ObjectId(project_name_or_uuid)),
+                project_samples.WHOLE_DOCUMENT)[0]
         prepare_project_linkid(project)
         return project
 
@@ -987,7 +988,8 @@ def get_one_project(project_name_or_uuid):
         ## first try finding the alias name
         try:
             project = collection_handle.find(
-                combine(NOT_DELETED_QUERY, alias_name=project_name_or_uuid))[0]
+                combine(NOT_DELETED_QUERY, alias_name=project_name_or_uuid),
+                project_samples.WHOLE_DOCUMENT)[0]
             prepare_project_linkid(project)
             return project
         except:
@@ -996,7 +998,8 @@ def get_one_project(project_name_or_uuid):
         ## then find project via project name
         try:
             project = collection_handle.find_one(
-                combine(NOT_DELETED_QUERY, project_name=project_name_or_uuid))
+                combine(NOT_DELETED_QUERY, project_name=project_name_or_uuid),
+                project_samples.WHOLE_DOCUMENT)
             if project is not None:
                 logging.warning(f"Could not lookup project {project_name_or_uuid}, had to use project name!")
                 prepare_project_linkid(project)
@@ -1012,12 +1015,13 @@ def get_one_project(project_name_or_uuid):
     if project is None:
         try:
             project = collection_handle.find_one(
-                combine(PRIOR_VERSION_QUERY, _id=ObjectId(project_name_or_uuid)))
+                combine(PRIOR_VERSION_QUERY, _id=ObjectId(project_name_or_uuid)),
+                project_samples.WHOLE_DOCUMENT)
             if project is not None and deleted_projects.chain_is_deleted(collection_handle, project):
                 # An older version of a deleted project goes with it.
                 return None
             if project is not None:
-                redirected = resolve_redirect_tombstone(project)
+                redirected = resolve_redirect_tombstone(project, project_samples.WHOLE_DOCUMENT)
                 if redirected is not None:
                     return redirected
                 prepare_project_linkid(project)
@@ -1030,12 +1034,13 @@ def get_one_project(project_name_or_uuid):
     if project is None:
         try:
             project = collection_handle.find_one(
-                combine(PRIOR_VERSION_QUERY, project_name=project_name_or_uuid))
+                combine(PRIOR_VERSION_QUERY, project_name=project_name_or_uuid),
+                project_samples.WHOLE_DOCUMENT)
             if project is not None and deleted_projects.chain_is_deleted(collection_handle, project):
                 # An older version of a deleted project goes with it.
                 return None
             if project is not None:
-                redirected = resolve_redirect_tombstone(project)
+                redirected = resolve_redirect_tombstone(project, project_samples.WHOLE_DOCUMENT)
                 if redirected is not None:
                     return redirected
                 prepare_project_linkid(project)
@@ -1374,7 +1379,8 @@ def get_latest_project_version(project):
     current = lineage.latest_version(collection_handle, project,
                                      lineage.POINTER_PROJECTION)
     if current is not None and current.get('_id') != project.get('_id'):
-        current = collection_handle.find_one({'_id': current['_id']})
+        current = collection_handle.find_one({'_id': current['_id']},
+                                             project_samples.WHOLE_DOCUMENT)
     elif current is None:
         # No pointers, so no chain. Removed as a fallback on 2026-09-02: the
         # reverse array scan could not see a pre-April 2024 reference anyway --
@@ -1568,8 +1574,7 @@ def validate_project(project, project_name):
     # project carries no 'runs' at all.  Subscripting it turned "every version
     # of this project was deleted" into a 500 -- measured on dev, 2026-08-28.
     existing_runs = project_samples.rows(project)
-    if any(_has_old_spelling(feature)
-           for features in existing_runs.values() for feature in features):
+    if _any_old_spelling(existing_runs):
         # Handed back in memory, which is what #181 needed (a sample opened
         # right after creation looked up underscore keys in the space-keyed
         # copy still in memory).  Not by re-reading the document: that fetched
@@ -1580,6 +1585,27 @@ def validate_project(project, project_name):
         project_samples.set_rows(project, replace_underscore_keys(existing_runs))
 
     return project
+
+
+PROJECT_PAGE_ROW_FIELDS = (
+    'Sample_name', 'All_genes', 'Oncogenes', 'Reference_version', 'extra_metadata_from_csv',
+    # As versions written long ago spell them.
+    'Sample name', 'All genes', 'Reference version',
+)
+"""What the project page reads of a feature row.  A field missing here would be
+missing from the page, so ``tests/test_project_page_rows.py`` watches which ones
+the page asks for."""
+
+
+def project_page_rows(project):
+    """*project*'s rows as the project page needs them, spelled as validate_project() does."""
+    sample_rows = project_samples.rows_cut_to(project, PROJECT_PAGE_ROW_FIELDS)
+    return replace_underscore_keys(sample_rows) if _any_old_spelling(sample_rows) else sample_rows
+
+
+def _any_old_spelling(sample_rows):
+    return any(_has_old_spelling(feature)
+               for features in sample_rows.values() for feature in features)
 
 
 def _has_old_spelling(feature):

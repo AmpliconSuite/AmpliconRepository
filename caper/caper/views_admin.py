@@ -410,7 +410,8 @@ def admin_featured_projects(request):
 
     # Handle both legacy boolean False and new string 'public'
     public_projects = list(collection_handle_primary.find(
-        status_query(LIVE, private={'$in': PUBLIC_QUERY_VALUES})))
+        status_query(LIVE, private={'$in': PUBLIC_QUERY_VALUES}),
+        project_samples.WHOLE_DOCUMENT))
     for proj in public_projects:
         prepare_project_linkid(proj)
 
@@ -563,7 +564,8 @@ def admin_stats(request):
     users = User.objects.all()
 
     # Get all projects
-    all_projects = list(collection_handle.find(STATUS_QUERIES[LIVE]))
+    all_projects = list(collection_handle.find(STATUS_QUERIES[LIVE],
+                                               project_samples.WHOLE_DOCUMENT))
 
     # Create a dictionary to store user stats
     user_stats = {}
@@ -1067,10 +1069,12 @@ def admin_permanent_delete_project(project_id, project, project_name):
     # (version_file_sharing), and this deletes one document of the chain at a
     # time, so what another document still names is kept. If that cannot be
     # read nothing is deleted: the protected set would be a guess.
-    others_need = still_needed_here(project, version_file_ids(project))
+    # Listed once: what is deleted is exactly what was asked about.
+    file_ids = list(version_file_ids(project))
+    others_need = still_needed_here(project, file_ids)
     outcome = delete_payload_within_deadline(
         delete_gridfs_file, project, protected_file_ids=others_need,
-        deadline=current_delete_deadline())
+        deadline=current_delete_deadline(), file_ids=file_ids)
     if outcome.remaining:
         # Stop here, before S3 and before the document.  Both are records
         # that the project existed; removing either now would leave the
@@ -1115,7 +1119,7 @@ def admin_permanent_delete_project(project_id, project, project_name):
 
     # Final step, delete the project
     try:
-        collection_handle.delete_one(query)
+        project_samples.delete_version(collection_handle, query)
     except:
         logging.exception('Problem deleting Project document from Mongo.')
         error_message = error_message + " Problem deleting Project document from Mongo. "
@@ -1728,7 +1732,8 @@ def data_qc(request):
         private_projects = list(collection_handle.find(status_query(
             LIVE,
             private={'$in': RESTRICTED_QUERY_VALUES},
-            **{"$or": [{"project_members": username}, {"project_members": useremail}]})))
+            **{"$or": [{"project_members": username}, {"project_members": useremail}]}),
+            project_samples.WHOLE_DOCUMENT))
         for proj in private_projects:
             prepare_project_linkid(proj)
             proj['visibility_display'] = format_visibility_for_display(proj.get('private', True))
@@ -1739,7 +1744,8 @@ def data_qc(request):
     public_sample_count = 0
 
     public_projects = list(collection_handle.find(
-        status_query(LIVE, private={'$in': PUBLIC_QUERY_VALUES})))
+        status_query(LIVE, private={'$in': PUBLIC_QUERY_VALUES}),
+        project_samples.WHOLE_DOCUMENT))
     for proj in public_projects:
         prepare_project_linkid(proj)
         proj['visibility_display'] = format_visibility_for_display(proj.get('private', True))
@@ -1988,7 +1994,8 @@ def admin_project_files_report(request):
     logger.info(f"Searching for files matching pattern: {file_pattern}")
     
     # Get all projects (public and private)
-    all_projects = list(collection_handle.find(STATUS_QUERIES[LIVE]))
+    all_projects = list(collection_handle.find(STATUS_QUERIES[LIVE],
+                                               project_samples.WHOLE_DOCUMENT))
     
     # Initialize S3 client if S3 downloads are enabled
     s3_client = None
