@@ -10,6 +10,8 @@ import hashlib
 import json
 import os
 
+import pytest
+
 from bson.objectid import ObjectId
 
 from caper import feature_index, gene_ids
@@ -192,6 +194,26 @@ def test_suggestions_list_every_match_or_say_how_many_more():
     znf = gene_suggestions('ZNF')
     assert len(znf['suggestions']) == SUGGEST_LIMIT and znf['more'] > 0
     assert len(gene_suggestions('ZNF', limit=10 ** 6)['suggestions']) == SUGGEST_LIMIT + znf['more']
+
+
+def test_blank_text_suggests_nothing_in_the_same_shape():
+    # Clearing the box sends ?q= ; the view spreads the answer into its JSON, so
+    # it must be the dict even when there is nothing to suggest (a bare [] made
+    # /api/gene-suggest/ answer 500: seen on prod and dev 2026-12-21).
+    from caper.gene_ids import gene_suggestions
+    for text in ('', '   ', None):
+        assert gene_suggestions(text) == {'suggestions': [], 'more': 0}
+    assert suggest_genes('') == []
+
+
+@pytest.mark.integration
+def test_gene_suggest_answers_a_blank_query():
+    from django.test import Client
+    client = Client(HTTP_HOST='localhost')
+    for query in ('', '%20'):
+        response = client.get(f'/api/gene-suggest/?q={query}')
+        assert response.status_code == 200
+        assert response.json()['suggestions'] == [] and response.json()['more'] == 0
 
 
 def test_suggestions_rank_a_symbol_above_an_alias_match():
