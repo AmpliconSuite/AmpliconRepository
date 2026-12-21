@@ -72,10 +72,8 @@ EXEMPT_MODULES = {'feature_index.py', 'project_events.py'}
 # sample_data was stored, so --check calls them stale, and every one had rows
 # identical to freshly built ones.  Not proof for a project with a sample that
 # has no features, whose metadata columns come from sample_data.
-KNOWN_UNHOOKED = {
-    ('views.py', 'store_page_fields'):
-        'stores sample_data, normally at the first page view after indexing',
-}
+# store_page_fields was the last entry, hooked 2026-12-21 (tests/test_page_fields_reindex.py).
+KNOWN_UNHOOKED = {}
 
 
 def _indexed_fields():
