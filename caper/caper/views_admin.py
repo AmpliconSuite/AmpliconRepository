@@ -63,6 +63,7 @@ from .project_status import (
     LIVE,
     SOFT_DELETED,
     STATUS_QUERIES,
+    SUPERSEDED,
     classify,
     is_reachable_by_url,
     is_tombstone,
@@ -1555,6 +1556,34 @@ def delete_selected_projects(project_ids, time_budget=BULK_DELETE_TIME_BUDGET,
     return message
 
 
+def deleted_projects_without_head(projects):
+    """Deleted projects that no current version stands for: one document per chain, its newest.
+
+    Older delete code left a whole project as SUPERSEDED-shaped documents
+    (delete=True, current=False), the shape an ordinary old version has too. So
+    they are told apart by their chain: one whose versions include no current
+    document, and none of whose documents a current one names in its history,
+    is a deleted project, not the history of a live one. The page lists
+    SOFT_DELETED documents only, which left these with no way to be restored or
+    removed (#824; 12 chains on prod, 2026-12-21). Tombstones are not listed: a
+    permanent delete of the newest version takes the tombstoned ancestors its
+    history names along.
+    """
+    current = list(projects.find({'current': True}, {'version_chain_id': 1, 'previous_versions': 1}))
+    live_chains = {doc.get('version_chain_id') for doc in current} - {None}
+    named = {str(entry.get('linkid')) for doc in current for entry, _ in iter_previous_versions(doc)}
+    newest = {}
+    for doc in projects.find(STATUS_QUERIES[SUPERSEDED]):
+        chain = doc.get('version_chain_id')
+        if (chain in live_chains) or str(doc['_id']) in named:
+            continue
+        key = chain or doc['_id']
+        order = (str(doc.get('date_created') or ''), doc['_id'])
+        if key not in newest or order > newest[key][0]:
+            newest[key] = (order, doc)
+    return [doc for _, doc in newest.values()]
+
+
 @user_passes_test(lambda u: u.is_staff, login_url="/notfound/")
 def admin_delete_project(request):
     if not request.user.is_staff:
@@ -1641,6 +1670,11 @@ def admin_delete_project(request):
             provenance.confirm(audit_log_handle, purge_event, **purged)
 
     deleted_projects = list(collection_handle.find(STATUS_QUERIES[SOFT_DELETED]))
+    for proj in deleted_projects_without_head(collection_handle):
+        # Removable here, not restorable: un-delete clears only the delete flag,
+        # which on these would leave a project with no current version at all.
+        proj['without_head'] = True
+        deleted_projects.append(proj)
     for proj in deleted_projects:
         prepare_project_linkid(proj)
         # Two different sizes, and the page shows both because they answer
