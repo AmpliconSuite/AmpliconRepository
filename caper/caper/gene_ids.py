@@ -266,7 +266,7 @@ def gene_suggestions(text, limit=SUGGEST_LIMIT):
     """
     upper = str(text or '').strip().upper()
     if not upper:
-        return []
+        return {'suggestions': [], 'more': 0}
     by_name, names = _name_table()
     matched = []
     if upper in by_name:
