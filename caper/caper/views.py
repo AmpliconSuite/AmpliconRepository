@@ -15,6 +15,7 @@ from .background_tasks import _thread_executor, get_background_task_status
 from .context_processor import get_shutdown_pending
 from .shutdown_guard import SHUTDOWN_MESSAGE, RETRY_AFTER as SHUTDOWN_RETRY_AFTER
 from . import version_purge
+from . import feature_index
 from .canonical import project_canonical_url, sample_canonical_url
 from .email_contact import contact_footer_text, reply_to
 from .api_features import FeatureQueryError, parse_reference_builds
@@ -53,7 +54,7 @@ from .user_preferences import update_user_preferences, get_user_preferences, not
 from .site_stats import get_latest_site_statistics
 from .project_events import (
     project_changed, project_content_changed, project_removed,
-    project_visibility_changed,
+    project_visibility_changed, reindex_project,
 )
 from .user_preferences import notify_subscribers_of_project_update
 from .utils import normalize_visibility_field, is_project_private, is_project_public, is_project_hidden_public, format_visibility_for_display, PUBLIC_QUERY_VALUES, RESTRICTED_QUERY_VALUES
@@ -1075,6 +1076,18 @@ def store_page_fields(project, fs=None):
     logging.debug('Inserting Now')
     collection_handle.update_one(query, new_values)
     logging.debug('Insert complete')
+    # sample_data and reference_genome are inputs to the feature index, and a new
+    # version was indexed when its upload finished, before this ran. Without a
+    # reindex the drift check calls the version stale from its first view on, and a
+    # sample with no features keeps the metadata it had before. Off the request:
+    # the first view of a large project should not wait for its search rows.
+    # Only a project the index already holds: this keeps an existing entry true,
+    # and indexing what an upload did not is the upload's business (and the drift
+    # check's, which names a missing project). That skips old versions too.
+    project_id = project['_id']
+    if feature_index.manifest_handle.find_one({'project_id': project_id}, {'_id': 1}):
+        _thread_executor.submit(lambda: reindex_project(project_id),
+                                task_label=f'Reindex after page fields: {project_id}')
     return samples, reference_genome, sample_data, aggregate
 
 
