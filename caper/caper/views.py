@@ -1051,10 +1051,26 @@ def sample_file_or_refusal(request, project_name, sample_name, file_id, kind):
     raise Http404(f"No {kind.upper()} available")
 
 
-def store_page_fields(project, fs=None):
+def page_fields_missing(project):
+    """Whether *project* lacks a field its page works out from the rows and stores.
+
+    A new version gets them at the end of its upload (store_page_fields_at_upload);
+    the page computes them for one that has not, such as a version uploaded
+    before that, or one whose samples an edit removed.
+    """
+    return ('metadata_stored' not in project or
+            'sample_data' not in project or
+            'ecDNA_context' not in project or
+            any('Classifications_counted' not in item for item in project.get('sample_data', [])))
+
+
+def store_page_fields(project, fs=None, reindex=True):
     """Work out and store what a project's page needs, which a version doesn't have until now.
 
-    Normally the first page view does this. *fs* is where to read the archive from.
+    A new version's upload does this before it indexes the version
+    (store_page_fields_at_upload); otherwise the first page view does. *fs* is where
+    to read the archive from. *reindex* False is for the upload, which indexes the
+    version itself right after.
     Returns (samples, reference_genome, sample_data, aggregate).
     """
     initialize_ecDNA_context(project, fs)
@@ -1076,19 +1092,45 @@ def store_page_fields(project, fs=None):
     logging.debug('Inserting Now')
     collection_handle.update_one(query, new_values)
     logging.debug('Insert complete')
-    # sample_data and reference_genome are inputs to the feature index, and a new
-    # version was indexed when its upload finished, before this ran. Without a
-    # reindex the drift check calls the version stale from its first view on, and a
-    # sample with no features keeps the metadata it had before. Off the request:
-    # the first view of a large project should not wait for its search rows.
+    # sample_data and reference_genome are inputs to the feature index. A page view
+    # gets here only for a version indexed without them -- uploaded before the
+    # upload stored them, or one whose samples an edit removed -- and without a
+    # reindex the drift check calls it stale from this view on, and a sample with no
+    # features keeps the metadata it had before. Off the request: the first view of
+    # a large project should not wait for its search rows.
     # Only a project the index already holds: this keeps an existing entry true,
     # and indexing what an upload did not is the upload's business (and the drift
     # check's, which names a missing project). That skips old versions too.
     project_id = project['_id']
-    if feature_index.manifest_handle.find_one({'project_id': project_id}, {'_id': 1}):
+    if reindex and feature_index.manifest_handle.find_one({'project_id': project_id}, {'_id': 1}):
         _thread_executor.submit(lambda: reindex_project(project_id),
                                 task_label=f'Reindex after page fields: {project_id}')
     return samples, reference_genome, sample_data, aggregate
+
+
+def store_page_fields_at_upload(project_id):
+    """Store a new version's page fields as its upload finishes, before it is indexed.
+
+    sample_data and reference_genome are feature-index inputs. Left to the first
+    page view, they arrived after the upload had indexed the version without them,
+    so the version read as stale from then on, and a version nobody opened went
+    without them. Read from the primary: this runs moments after the rows were
+    written, and a replica read can miss them or the archive. Never raises: a
+    failure leaves the fields to the first page view, as before, and the upload
+    goes on. Returns whether the fields were stored.
+    """
+    import gridfs
+    try:
+        project = collection_handle_primary.find_one({'_id': ObjectId(str(project_id))})
+        if project is None:
+            return False
+        project = validate_project(project, str(project_id))
+        store_page_fields(project, fs=gridfs.GridFS(db_handle_primary), reindex=False)
+        return True
+    except Exception:
+        logging.exception('Page fields not stored at upload for %s; the first page view '
+                          'will store them', project_id)
+        return False
 
 
 def project_page(request, project_name, message=''):
@@ -1207,12 +1249,7 @@ def project_page(request, project_name, message=''):
                              and bool(getattr(request.user, 'is_staff', False)))
 
     # Check if metadata needs regeneration
-    needs_metadata = (
-            'metadata_stored' not in project or
-            'sample_data' not in project or
-            'ecDNA_context' not in project or
-            any('Classifications_counted' not in item for item in project.get('sample_data', []))
-    )
+    needs_metadata = page_fields_missing(project)
     logging.info(f'project needs metadata generation: {needs_metadata}')
 
     # Whole rows are read only where something has to be worked out again.
@@ -5585,6 +5622,10 @@ def extract_project_files(tarfile, file_location, project_data_path, project_id,
         derived.update(tool_versions)
 
         project_samples.save_rows(collection_handle, query, runs, set_fields=derived)
+
+        # What the page works out from the rows, stored before the index reads it:
+        # two of those fields are index inputs. See store_page_fields_at_upload.
+        store_page_fields_at_upload(project_id)
 
         # The samples only exist as of this write. The site statistics were
         # taken when the document was inserted and do not change here, but the

@@ -42,7 +42,7 @@ class _Manifest:
         return {'_id': 1} if query.get('project_id') in self.ids else None
 
 
-def _store(monkeypatch, project, indexed):
+def _store(monkeypatch, project, indexed, **kwargs):
     collection = _Recorder()
     executor = _RunNow()
     reindexed = []
@@ -53,7 +53,7 @@ def _store(monkeypatch, project, indexed):
     monkeypatch.setattr(views, 'initialize_ecDNA_context', lambda project, fs=None: None)
     monkeypatch.setattr(views, 'create_aggregate_df',
                         lambda project, samples: (__import__('pandas').DataFrame(), 'aggregate.csv'))
-    views.store_page_fields(project)
+    views.store_page_fields(project, **kwargs)
     return collection, executor, reindexed
 
 
@@ -78,3 +78,48 @@ def test_a_project_the_index_does_not_hold_is_not_indexed_by_a_page_view(monkeyp
     project = _project()
     collection, executor, reindexed = _store(monkeypatch, project, indexed=[])
     assert len(collection.updates) == 1 and reindexed == [] and executor.labels == []
+
+
+def test_the_upload_stores_them_without_queueing_a_second_reindex(monkeypatch):
+    # The upload indexes the version itself right after storing them.
+    project = _project()
+    collection, executor, reindexed = _store(monkeypatch, project, indexed=[project['_id']], reindex=False)
+    assert len(collection.updates) == 1 and reindexed == [] and executor.labels == []
+
+
+class _Primary:
+    def __init__(self, project):
+        self.project = project
+
+    def find_one(self, query, projection=None):
+        return self.project if query.get('_id') == self.project['_id'] else None
+
+
+def test_a_failure_at_upload_leaves_the_fields_to_the_page_and_does_not_raise(monkeypatch):
+    project = _project()
+    monkeypatch.setattr(views, 'collection_handle_primary', _Primary(project))
+
+    def broken(*args, **kwargs):
+        raise RuntimeError('archive unreadable')
+    monkeypatch.setattr(views, 'store_page_fields', broken)
+    assert views.store_page_fields_at_upload(project['_id']) is False
+
+
+def test_the_upload_reads_the_version_from_the_primary_and_skips_the_reindex(monkeypatch):
+    project = _project()
+    calls = []
+    monkeypatch.setattr(views, 'collection_handle_primary', _Primary(project))
+    monkeypatch.setattr(views, 'store_page_fields',
+                        lambda p, fs=None, reindex=True: calls.append((p['_id'], fs is not None, reindex)))
+    assert views.store_page_fields_at_upload(str(project['_id'])) is True
+    assert calls == [(project['_id'], True, False)]
+    assert views.store_page_fields_at_upload(ObjectId()) is False
+
+
+def test_page_fields_missing_names_what_the_page_would_otherwise_work_out():
+    complete = {'metadata_stored': 'Yes', 'ecDNA_context': {},
+                'sample_data': [{'Sample_name': 's1', 'Classifications_counted': {}}]}
+    assert not views.page_fields_missing(complete)
+    for key in ('metadata_stored', 'sample_data', 'ecDNA_context'):
+        assert views.page_fields_missing({k: v for k, v in complete.items() if k != key})
+    assert views.page_fields_missing(dict(complete, sample_data=[{'Sample_name': 's1'}]))

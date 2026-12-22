@@ -489,15 +489,11 @@ def test_a_real_replacement_matches_its_dry_run(real_project, admin, tmp_path):
         result = _wait_for_job(new_id, admin[1])
 
     assert result['state'] == 'finished', result
-    assert result['page_ready'] is False
-    assert result['page_fields'] == {'sample_data': 0, 'reference_genome': None, 'ecDNA_context': 0}
-
-    # What the first page view would have stored, without a page view.
+    # The upload stores what the first page view used to, before it indexes the
+    # version, so a finished version's page is ready and there is nothing to prepare.
+    assert result['page_ready'] is True
     new_id = result['project_id']
-    assert _prepare(new_id, admin[1]).data == {'page_ready': False}
-    deadline = time.time() + POLL_TIMEOUT
-    while not _status(new_id, admin[1]).data['page_ready'] and time.time() < deadline:
-        time.sleep(1)
+    assert _prepare(new_id, admin[1]).data == {'page_ready': True}
     prepared = collection.find_one({'_id': ObjectId(new_id)})
     assert prepared['metadata_stored'] == 'Yes'
     assert prepared['reference_genome'] and prepared['sample_data']
