@@ -192,7 +192,9 @@ function undelete_project(event, project_id, project_name) {
 
             <hr>
             <div stlye="margin-top: 30px">
-                <p>To restore (un-delete) a project, uncheck the 'Deleted' checkbox in the first column.</p>
+                <p>To restore (un-delete) a project, uncheck the 'Deleted' checkbox in the first column.
+                Projects marked <i>no current version</i> were deleted by older code; they can be
+                permanently deleted here but not restored.</p>
                 <p>Clicking the 'delete' button in the last column below will <b>permanently delete</b> a project.  These projects are flagged as deleted in the DB already but this will
             actually delete them and delete their files on the file system and in S3. This cannot be undone. </p>
                 <p>To delete several at once, tick them in the 'Select' column and use
@@ -281,7 +283,11 @@ function undelete_project(event, project_id, project_name) {
                             {% for project in deleted_projects %}
                             <tr>
                                 <td> <input type="checkbox" class="row-select" value="{{ project.linkid }}"></td>
-                                <td> <input type = "checkbox" checked data-shutdown-blocked onchange="undelete_project(event, '{{ project.linkid }}', '{{ project.project_name }}', false)">
+                                <td>{% if project.without_head %}
+                                    <small class="text-muted" title="Deleted by older code, which left no current version. It can be permanently deleted here; restoring it would need a version made current by hand.">no current version</small>
+                                    {% else %}
+                                    <input type = "checkbox" checked data-shutdown-blocked onchange="undelete_project(event, '{{ project.linkid }}', '{{ project.project_name }}', false)">
+                                    {% endif %}
                                    </td>
                                 <td>{{ project.creator }}</td>
                                 <td>{{ project.delete_user }}</td>
