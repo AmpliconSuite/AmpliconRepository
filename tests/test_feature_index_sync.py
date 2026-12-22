@@ -82,6 +82,25 @@ def test_upload_leaves_no_drift(uploaded_project):
 
 
 @pytest.mark.slow
+def test_upload_stores_the_page_fields_before_anyone_opens_it(uploaded_project):
+    """The index must not depend on someone opening the project's page.
+
+    The first page view used to work out sample_data and reference_genome, both
+    index inputs, after the upload had indexed the version without them: from
+    that view on the drift check called it stale (2026-12-21, every new version
+    on dev and prod). The upload now stores them before it indexes, so a project
+    nobody opens is complete, and opening it changes nothing the index reads.
+    """
+    project_id, document = uploaded_project
+    assert document.get('metadata_stored') == 'Yes'
+    assert document.get('sample_data')
+    assert document.get('reference_genome')
+    assert 'ecDNA_context' in document
+    assert not views.page_fields_missing(document)
+    assert ObjectId(project_id) not in feature_index_drift()['stale']
+
+
+@pytest.mark.slow
 def test_deleting_the_project_takes_its_rows_out(uploaded_project, mongo_collection):
     """A soft-deleted project must stop being a search result.
 
