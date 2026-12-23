@@ -8,7 +8,10 @@ the rows live in the project document, here, or both.
 
     {project_id, revision, run_key, position, sample_name, features}
 
-``features`` is the list ``runs`` holds for that key, unchanged.  ``position``
+``features`` is the list ``runs`` holds for that key, unchanged.  A sample
+with adjacent unknown amplification mode regions (#805) also has ``REGIONS``,
+which ``runs`` never holds; every save carries it over from the revision it
+replaces (see ``save``).  ``position``
 is the key's place in ``runs``, because readers show samples in stored order
 and take the first of two samples with one name.  ``sample_name`` is the first
 row's ``Sample_name``, or None where there is none.
@@ -61,6 +64,17 @@ the marker, so a save still under way when the marker goes cannot bring back a
 revision whose samples have been cleaned up."""
 
 BOOKKEEPING = (MARKER, COUNTER, FLOOR)
+
+REGIONS = 'unknown_amp_mode'
+"""A sample document's adjacent unknown amplification mode regions (#805):
+records the upload or the backfill made, never part of the rows.  The marker
+counts the samples that have them (``REGION_SAMPLES``), so a save that carries
+them over can tell a set it read whole from one a clean-up took meanwhile."""
+
+REGION_SAMPLES = 'region_samples'
+
+CARRY = object()
+"""``save``'s default for *regions*: those of the revision being replaced."""
 
 FORMAT = 1
 
@@ -132,10 +146,22 @@ def count_features(sample_rows):
     return sum(len(features or ()) for features in sample_rows.values())
 
 
-def build_marker(revision, sample_rows):
-    return {'format': FORMAT, 'revision': revision,
-            'sample_count': len(sample_rows),
-            'feature_count': count_features(sample_rows)}
+def build_marker(revision, sample_rows, regions=None):
+    marker = {'format': FORMAT, 'revision': revision,
+              'sample_count': len(sample_rows),
+              'feature_count': count_features(sample_rows)}
+    with_regions = len(_regions_kept(sample_rows, regions))
+    if with_regions:
+        # Only when there are some, so a marker without regions is the one
+        # every version had before they existed.
+        marker[REGION_SAMPLES] = with_regions
+    return marker
+
+
+def _regions_kept(sample_rows, regions):
+    """*regions* cut to the samples of *sample_rows* that have any."""
+    return {run_key: records for run_key, records in (regions or {}).items()
+            if records and run_key in sample_rows}
 
 
 def first_sample_name(features):
@@ -144,18 +170,26 @@ def first_sample_name(features):
     return first.get('Sample_name') if isinstance(first, dict) else None
 
 
-def sample_documents(project_id, revision, sample_rows):
-    return [{'_id': ObjectId(), 'project_id': project_id, 'revision': revision,
-             'run_key': run_key, 'position': position,
-             'sample_name': first_sample_name(features), 'features': features}
-            for position, (run_key, features) in enumerate(sample_rows.items())]
+def sample_documents(project_id, revision, sample_rows, regions=None):
+    """The documents of one revision.  *regions* maps run keys to region
+    records; a sample not in *sample_rows* has none to keep."""
+    regions = _regions_kept(sample_rows, regions)
+    documents = []
+    for position, (run_key, features) in enumerate(sample_rows.items()):
+        document = {'_id': ObjectId(), 'project_id': project_id, 'revision': revision,
+                    'run_key': run_key, 'position': position,
+                    'sample_name': first_sample_name(features), 'features': features}
+        if run_key in regions:
+            document[REGIONS] = regions[run_key]
+        documents.append(document)
+    return documents
 
 
 # ---------------------------------------------------------------------------
 # Saving
 # ---------------------------------------------------------------------------
 
-def _write_revision(samples, project_id, revision, sample_rows):
+def _write_revision(samples, project_id, revision, sample_rows, regions=None):
     """Insert one complete set, count it and return its documents' ids.
 
     Removes its own documents on failure.
@@ -164,7 +198,7 @@ def _write_revision(samples, project_id, revision, sample_rows):
     does not come from the counter, so the number alone does not prove whose
     the documents are.
     """
-    documents = sample_documents(project_id, revision, sample_rows)
+    documents = sample_documents(project_id, revision, sample_rows, regions)
     written = [document['_id'] for document in documents]
     try:
         for start in range(0, len(documents), INSERT_BATCH):
@@ -193,8 +227,9 @@ def _discard(samples, query, what):
         return 0
 
 
-def insert_version(projects, doc, sample_rows):
-    """Insert the new project document *doc*, whose samples are *sample_rows*.
+def insert_version(projects, doc, sample_rows, regions=None):
+    """Insert the new project document *doc*, whose samples are *sample_rows*,
+    with *regions* (``{run key: records}``) on those that have any.
 
     The samples go first, so the document never exists without them.  Returns
     the insert result.  *doc* gets its ``_id``, as ``insert_one`` gives it one,
@@ -202,10 +237,10 @@ def insert_version(projects, doc, sample_rows):
     """
     doc.setdefault('_id', ObjectId())
     stored = {key: value for key, value in doc.items() if key not in BOOKKEEPING}
-    stored[MARKER] = build_marker(1, sample_rows)
+    stored[MARKER] = build_marker(1, sample_rows, regions)
     stored[COUNTER] = stored[FLOOR] = 1
     samples = samples_of(projects)
-    written = _write_revision(samples, doc['_id'], 1, sample_rows)
+    written = _write_revision(samples, doc['_id'], 1, sample_rows, regions)
     try:
         return projects.insert_one(stored)
     except DuplicateKeyError:
@@ -241,7 +276,7 @@ def _may_switch(revision, replacing):
     return terms
 
 
-def save(projects, query, sample_rows, update, replacing=ANY_REVISION):
+def save(projects, query, sample_rows, update, replacing=ANY_REVISION, regions=CARRY):
     """Replace the samples of the one document *query* selects.
 
     *update* is the rest of the project document's update, ``{'$set': ...,
@@ -253,25 +288,31 @@ def save(projects, query, sample_rows, update, replacing=ANY_REVISION):
     owe nothing to the stored ones, so a save that is overtaken is simply made
     again: the last one wins.
 
+    *regions* (``{run key: records}``) replaces the samples' regions; by
+    default each sample keeps those it has in the revision being replaced,
+    if it is the same sample (run key and name).  Only an upload and the
+    backfill pass them: no other save knows them, and a save that dropped
+    them would lose them for good.
+
     Returns the update result, with ``matched_count`` 0 when *query* selects
     nothing.  Raises ``SaveConflict`` as well when the version has been deleted
     from its project's history, which leaves a document rows must not go into.
     """
     for _ in range(SAVE_ATTEMPTS):
-        result = _save_once(projects, query, sample_rows, update, replacing)
+        result = _save_once(projects, query, sample_rows, update, replacing, regions)
         if result is not None:
             return result
     raise SaveConflict('the project was saved by others %d times meanwhile' % SAVE_ATTEMPTS)
 
 
-def _save_once(projects, query, sample_rows, update, replacing):
+def _save_once(projects, query, sample_rows, update, replacing, regions=CARRY):
     """``save``, or None when overtaken."""
     found = primary(projects).find_one(query, {'_id': 1, **dict.fromkeys(TOMBSTONE_MARKER_FIELDS, 1)})
     if found is None:
         return NOTHING_MATCHED
     project_id = found['_id']
     if is_tombstone(found):
-        if sample_rows or replacing is not None:
+        if sample_rows or replacing is not None or (regions is not CARRY and regions):
             raise SaveConflict(f'project {project_id} has been deleted')
         # An edit of an emptied project: its own fields can still change.
         return projects.update_one({'$and': [query, STATUS_QUERIES[TOMBSTONE]]}, update)
@@ -283,8 +324,16 @@ def _save_once(projects, query, sample_rows, update, replacing):
         raise SaveConflict(f'project {project_id} was changed by another save')
 
     samples = samples_of(projects)
+    switch_from = replacing
+    if regions is CARRY:
+        regions = _regions_of_revision(samples, project_id, current, sample_rows)
+        if regions is None:
+            return None     # the revision being replaced went meanwhile
+        # Carried from *current*, so only *current* may be replaced: a save
+        # that set other regions meanwhile must not be undone by these.
+        switch_from = current
     try:
-        _write_revision(samples, project_id, revision, sample_rows)
+        _write_revision(samples, project_id, revision, sample_rows, regions)
     except MissingSampleRows:
         # Short because a later save has switched, and a clean-up took this
         # one's samples as it wrote them?
@@ -294,11 +343,11 @@ def _save_once(projects, query, sample_rows, update, replacing):
 
     update = dict(update)
     update['$set'] = {**update.get('$set', {}),
-                      MARKER: build_marker(revision, sample_rows), FLOOR: revision}
+                      MARKER: build_marker(revision, sample_rows, regions), FLOOR: revision}
     # An exception here does not say whether the switch happened, or whether
     # it still will: a timed-out write can land after we look.  So the new
     # revision is left for the sweep, never removed on a guess.
-    result = projects.update_one({'$and': [query, *_may_switch(revision, replacing)]}, update)
+    result = projects.update_one({'$and': [query, *_may_switch(revision, switch_from)]}, update)
     if not result.matched_count:
         _discard(samples, {'project_id': project_id, 'revision': revision},
                  f'the unused revision {revision} of {project_id}')
@@ -313,6 +362,31 @@ def _save_once(projects, query, sample_rows, update, replacing):
 
 def _revision_of(marker):
     return None if marker is None else marker.get('revision')
+
+
+def _regions_of_revision(samples, project_id, marker, sample_rows):
+    """The regions of *marker*'s revision, for the samples of *sample_rows*
+    that are the same samples; None if that revision is no longer all there.
+
+    A sample is the same when its run key and its name both match: an edit
+    that put another sample under a run key gets none of the old one's.
+    """
+    if not marker or not marker.get(REGION_SAMPLES):
+        return {}
+    found = list(primary(samples).find(
+        {'project_id': project_id, 'revision': marker['revision'], REGIONS: {'$exists': True}},
+        {'run_key': 1, 'sample_name': 1, REGIONS: 1}))
+    if len(found) != marker[REGION_SAMPLES]:
+        return None
+    kept = {}
+    for document in found:
+        run_key = document['run_key']
+        if run_key in sample_rows and first_sample_name(sample_rows[run_key]) == document.get('sample_name'):
+            kept[run_key] = document[REGIONS]
+        else:
+            logging.warning('Sample %s of %s is not the one it was; its adjacent unknown '
+                            'amplification mode regions are not kept', run_key, project_id)
+    return kept
 
 
 # ---------------------------------------------------------------------------
@@ -446,6 +520,25 @@ def read_chosen(projects, doc, fields, choose):
     _, chosen = read_samples(projects, doc, read=read)
     return {d['run_key']: d['features']
             for d in sorted(chosen, key=lambda document: document['position'])}
+
+
+def read_regions(projects, doc):
+    """``{run key: region records}`` of *doc*'s version, samples without
+    regions left out.  Refused like rows when the set is not all there."""
+    def read(samples, project_id, marker, _projection):
+        samples, marker = primary(samples), _checked(marker)
+        expected = marker.get(REGION_SAMPLES, 0)
+        if not expected:
+            return {}
+        found = list(samples.find({'project_id': project_id, 'revision': marker['revision'],
+                                   REGIONS: {'$exists': True}},
+                                  {'run_key': 1, 'position': 1, REGIONS: 1}))
+        if len(found) != expected:
+            return None
+        found.sort(key=lambda document: document['position'])
+        return {document['run_key']: document[REGIONS] for document in found}
+
+    return read_samples(projects, doc, read=read)[1]
 
 
 def any_row_has(projects, doc, field):

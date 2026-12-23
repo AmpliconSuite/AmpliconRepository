@@ -47,7 +47,7 @@ import os
 
 from . import project_sample_store as store
 from .project_sample_store import (  # noqa: F401  (part of this module's interface)
-    COLLECTION, COUNTER, FLOOR, MARKER, MissingSampleRows, SaveConflict,
+    CARRY, COLLECTION, COUNTER, FLOOR, MARKER, REGIONS, MissingSampleRows, SaveConflict,
 )
 from .project_status import TOMBSTONE_MARKER_FIELDS, is_tombstone
 from .project_version_cleanup import iter_gridfs_file_ids
@@ -84,6 +84,18 @@ and afterwards it costs the queries the projection was meant to save."""
 WHOLE_DOCUMENT = WITHOUT_ROWS if MODE == SAMPLES else None
 """The projection for loading a document whose rows will be read.  Once they
 come from the sample documents, ``runs`` is up to 16 MB nobody looks at."""
+
+REGION_STATUS = 'unknown_amp_mode'
+"""The project document's record that its version's adjacent unknown
+amplification mode regions (#805) are known: ``{format, regions, samples,
+source}``.  Absent, they are not known (built before the aggregator wrote
+them, and not backfilled), which is not the same as having none."""
+
+REGION_FILES = 'unknown_amp_mode_files'
+"""The project document's list of the region BEDs its version holds,
+``[{Sample_name, unknown_amp_mode_BED_file}]``.  The file ids are kept here
+as well as on the sample documents because every check of which files are in
+use walks the project document; on the samples alone they would look unused."""
 
 RUN_FILE_KEY = 'runs'
 """The key the aggregator's run file (``*_result_data.json``) and the site's
@@ -391,16 +403,23 @@ def set_rows(doc, sample_rows):
     return doc
 
 
-def insert_version(collection, doc):
+def stores_regions():
+    """Whether saves keep adjacent unknown amplification mode regions.  Not
+    in ``runs`` mode: they live only on the sample documents, which that mode
+    does not keep."""
+    return MODE != ONLY_RUNS
+
+
+def insert_version(collection, doc, regions=None):
     """Insert a new project document, rows included.  Returns the insert result.
 
     *doc* carries its rows from ``set_rows``; a placeholder or an empty
-    version carries ``{}``.
+    version carries ``{}``.  *regions*: see ``save_rows``.
     """
     sample_rows = rows(doc)
     if MODE == ONLY_RUNS:
         return collection.insert_one(doc)
-    return store.insert_version(collection, doc, sample_rows)
+    return store.insert_version(collection, doc, sample_rows, regions)
 
 
 def row_path(run_key, index, field):
@@ -414,7 +433,8 @@ def is_row_path(path):
     return path == RUNS or path.startswith(RUNS + '.')
 
 
-def update_version(collection, query, set_fields, unset_fields=(), read_from_doc=None):
+def update_version(collection, query, set_fields, unset_fields=(), read_from_doc=None,
+                   regions=CARRY):
     """One ``update_one`` on a project document whose ``$set`` may write rows.
 
     *set_fields* maps update paths to values, and may write rows whole (see
@@ -446,7 +466,9 @@ def update_version(collection, query, set_fields, unset_fields=(), read_from_doc
     if MODE == ONLY_RUNS or not row_paths:
         if row_paths:
             # These rows are in no revision.  The marker goes, so that nothing
-            # reads the sample documents it named as this version's.
+            # reads the sample documents it named as this version's.  The
+            # regions, which were only there, go with it (see ``regions``);
+            # their files stay listed, or nothing would name them.
             unset_fields.append(MARKER)
         return collection.update_one(query, _update(set_fields, unset_fields))
 
@@ -454,7 +476,10 @@ def update_version(collection, query, set_fields, unset_fields=(), read_from_doc
         return store.save(collection, query, set_fields[RUNS],
                           _update(set_fields, unset_fields),
                           replacing=store.ANY_REVISION if read_from_doc is None
-                          else read_from_doc.get(MARKER))
+                          else read_from_doc.get(MARKER),
+                          regions=regions)
+    if regions is not CARRY:
+        raise ValueError('regions are saved with whole rows, not single fields')
     return _save_row_paths(collection, query, set_fields, unset_fields, row_paths)
 
 
@@ -493,19 +518,46 @@ def _save_row_paths(collection, query, set_fields, unset_fields, row_paths):
 
 
 def save_rows(collection, query, sample_rows, set_fields=None, unset_fields=(),
-              read_from_doc=None):
+              read_from_doc=None, regions=CARRY):
     """Replace a version's rows, and set *set_fields* in the same update.
 
     *set_fields* carries everything derived from the rows (``Oncogenes``,
     ``Classification``, ``sample_data``, ``sample_count``, ...), so the
     document never holds rows and derived fields from two different saves.
     *read_from_doc*: see ``update_version``.
+
+    *regions* (``{run key: records}``) are the samples' adjacent unknown
+    amplification mode regions, for an upload or the backfill to pass with
+    ``REGION_STATUS`` and ``REGION_FILES`` in *set_fields*.  By default each
+    sample keeps the ones it has.  Ignored in ``runs`` mode (``stores_regions``).
     """
     fields = dict(set_fields or {})
     if any(is_row_path(path) for path in fields):
         raise ValueError('set_fields writes rows as well; pass them as sample_rows')
     fields[RUNS] = sample_rows
-    return update_version(collection, query, fields, unset_fields, read_from_doc)
+    return update_version(collection, query, fields, unset_fields, read_from_doc, regions)
+
+
+def regions(doc):
+    """``{run key: region records}`` of *doc*'s version, or None when they are
+    not known (see ``REGION_STATUS``).  Samples without regions are left out.
+
+    *doc* must have been loaded with ``REGION_STATUS`` and ``MARKER``.  Read
+    from the sample documents in every mode that keeps them, as only they
+    hold regions.
+
+    The status counts the samples with regions, and the marker counts those
+    its revision holds.  They differ after a save in ``runs`` mode, which
+    leaves no revision, and after the sample documents were built again from
+    ``runs``, which holds no regions: then they are not known.
+    """
+    status = doc.get(REGION_STATUS)
+    marker = doc.get(MARKER)
+    if not stores_regions() or not isinstance(status, dict) or not isinstance(marker, dict):
+        return None
+    if status.get('samples', 0) != marker.get(store.REGION_SAMPLES, 0):
+        return None
+    return store.read_regions(_projects(), doc)
 
 
 def replace_with_tombstone(collection, project_id, tombstone):

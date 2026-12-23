@@ -43,6 +43,12 @@ DIRECTORY_FILE_KEYS = (
 # Project-level keys.
 PROJECT_FILE_KEYS = ('tarfile',)
 
+# An adjacent unknown amplification mode region's BED (#805), one per region.
+# Named twice: by the region record on its sample document, and by the project
+# document's list of them (project_samples.REGION_FILES), which is the one the
+# file walkers find.
+REGION_FILE_KEYS = ('unknown_amp_mode_BED_file',)
+
 # What the aggregator writes in place of a path for an artifact the run did not
 # produce, e.g. the reconstruction directory of a sample whose upload holds
 # no AA results.
@@ -66,7 +72,7 @@ def _with_underscore_variants(keys):
 
 
 GRIDFS_FILE_KEYS = _with_underscore_variants(
-    FEATURE_FILE_KEYS + DIRECTORY_FILE_KEYS + PROJECT_FILE_KEYS
+    FEATURE_FILE_KEYS + DIRECTORY_FILE_KEYS + PROJECT_FILE_KEYS + REGION_FILE_KEYS
 )
 
 VERSION_HISTORY_FIELDS = (

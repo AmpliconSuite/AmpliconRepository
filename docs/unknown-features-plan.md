@@ -1,8 +1,8 @@
 # AmpliconClassifier "unknown" regions: plan
 
-Status: design settled 2026-12-11 (Jens); storage decided 2026-12-14; phase 0 measured;
-nothing implemented yet. Issue #805. **Storage is blocked on #735** (see "Storage and the
-16 MiB limit").
+Status: design settled 2026-12-11 (Jens); storage decided 2026-12-14 and changed
+2026-12-23 (regions go on the per-sample documents, see "Storage (2026-12-23)");
+phase 0 measured; aggregator done (8.4.0, on prod since 2026-12-14). Issue #805.
 
 ## The gap
 
@@ -140,8 +140,8 @@ Decided 2026-12-14 (Jens):
   (`GRIDFS_FILE_KEYS` and the delete/purge paths).
 - **Backfill every stored version**, not only current ones. Old versions are citable and
   served by the API.
-- **On the project document first.** If that hits the 16 MiB document limit, stop and
-  rethink the order of work rather than switch storage.
+- ~~On the project document first.~~ Replaced 2026-12-23: on the per-sample documents
+  (see "Storage (2026-12-23)").
 
 Record sketch: per sample, per amplicon, `{amplicon_number, genes: [{gene, gene_cn,
 truncated, is_canonical_oncogene, ncbi_id}], unknown_amp_mode_BED_file (GridFS id),
@@ -183,6 +183,38 @@ HMF's metadata. HMF's current size has not been re-measured.
   in each stored archive. Old archive layouts vary, and some hold more than one AC
   generation, so a backfill must check that a region's files come from the same AC run
   as the version's feature rows.
+
+## Storage (2026-12-23)
+
+Jens, 2026-12-23: regions go on the per-sample documents that #735 created, not on the
+project document. While `runs` is still written (in every `PROJECT_SAMPLES` mode, saves
+write both layouts) the feature rows stay on the project document, so region data must
+not go on the rows either: it would put HMF back at the 16 MiB limit.
+
+- **Sample document:** an optional `unknown_amp_mode` list beside `features`, one record
+  per region of that sample: `{amplicon_number, feature, parent_feature_ids, genes,
+  size_bp, unknown_amp_mode_BED_file}`. `genes` and the rest are the aggregator's record
+  unchanged; `bed_file` (a path in the archive) is replaced by the GridFS id, or
+  `Not Provided` without a usable BED.
+- **Every save carries them forward.** A save writes a complete new revision of a
+  version's samples, so the store copies each sample's `unknown_amp_mode` from the
+  revision it replaces, matched by run key and sample name. Only an upload and the
+  backfill set them.
+- **Project document:** `unknown_amp_mode` = `{format, regions, samples, source}` says
+  regions are known for this version (absent: built before aggregator 8.4.0 and not
+  backfilled yet, which is what the warning flag reads). `unknown_amp_mode_files` =
+  `[{Sample_name, unknown_amp_mode_BED_file}]` names every region BED the version
+  holds, written in the same update as the samples. File ownership stays on the
+  project document, where every file-in-use check already looks (`version_file_ids`,
+  `iter_backlinks`, `version_file_sharing`, the purge and orphan scripts), so region
+  BEDs are protected, deleted with their version and reused by a successor by those
+  checks unchanged. About 45 bytes a region: HMF's 710 regions add about 32 KB.
+- **`runs` mode stores no regions.** Its saves drop the sample documents' marker, so
+  there is nowhere to read them from. The status counts the samples with regions and
+  the marker counts those its revision holds; `project_samples.regions()` reads them
+  as not known whenever the two differ (after a `runs`-mode save, or sample documents
+  built again from `runs`). The file list stays, so no file is orphaned, and the
+  backfill restores the regions, reusing the listed files.
 
 ## Where to build it
 
@@ -286,7 +318,16 @@ deliberately taught to read those fields change:
 2. **Aggregator** function + `run.json` block, released, with tests on a
    multi-parent amplicon, an orphan and an archive without regions.
 3. **Site:** storage, index schema bump, search, sample page, API, downloads,
-   docs (llms.txt, API docs, user docs). Local first.
+   docs (llms.txt, API docs, user docs). Local first. In parts:
+   1. Storage and the upload (2026-12-23): uploads since aggregator 8.4.0 store
+      their regions. Known gap: the in-place sample removal fallback (a "replace
+      entire project" with no file) leaves the version's regions "not known",
+      as the status and the marker then count different samples; it never
+      reads as wrong data, and every listed BED stays named.
+   2. Backfill command for stored versions (every version, chain order, so a
+      successor reuses its predecessor's BEDs), with an undo record.
+   3. Index, search toggle and API.
+   4. Sample page sub-row, downloads, the "no region data" warning flag, docs.
 4. **Dev:** deploy, run the backfill, rebuild `feature_index`/`sample_index`,
    and check the probe (reportable counts and feature-row count unchanged).
 5. **Prod:** the backfill is a prod write, so it needs its own ask. Use a state
