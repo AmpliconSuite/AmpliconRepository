@@ -19,6 +19,7 @@ from unittest.mock import patch
 
 import pytest
 from bson.objectid import ObjectId
+from django.test import RequestFactory
 from rest_framework.test import APIRequestFactory
 
 from conftest import (DATASET_SMALL_TAR, DATASET_SMALL_XLSX, POLL_TIMEOUT, _cleanup_project,
@@ -27,7 +28,7 @@ from test_version_file_sharing import _build_tar, versions  # noqa: F401 (a fixt
 
 from caper import project_replace, utils
 from caper.project_status import LIVE, SUPERSEDED, classify, status_flags
-from caper.shutdown_guard import _API_UPLOAD_RE
+from caper.shutdown_guard import is_allowed
 
 pytestmark = pytest.mark.integration
 
@@ -184,10 +185,11 @@ def test_an_unknown_project_is_404(admin):
 
 
 def test_shutdown_mode_covers_the_route_but_not_its_status():
-    assert _API_UPLOAD_RE.match('/upload_api/replace/abc/')
-    assert _API_UPLOAD_RE.match('/upload_api/')
+    post = RequestFactory().post
+    assert not is_allowed(post('/upload_api/replace/abc/'))
+    assert not is_allowed(post('/upload_api/'))
     # A deploy waits for these jobs, so a client must still be able to see them end.
-    assert not _API_UPLOAD_RE.match('/upload_api/replace-status/abc/')
+    assert is_allowed(post('/upload_api/replace-status/abc/'))
 
 
 # ---- The dry run ----
@@ -487,15 +489,11 @@ def test_a_real_replacement_matches_its_dry_run(real_project, admin, tmp_path):
         result = _wait_for_job(new_id, admin[1])
 
     assert result['state'] == 'finished', result
-    assert result['page_ready'] is False
-    assert result['page_fields'] == {'sample_data': 0, 'reference_genome': None, 'ecDNA_context': 0}
-
-    # What the first page view would have stored, without a page view.
+    # The upload stores what the first page view used to, before it indexes the
+    # version, so a finished version's page is ready and there is nothing to prepare.
+    assert result['page_ready'] is True
     new_id = result['project_id']
-    assert _prepare(new_id, admin[1]).data == {'page_ready': False}
-    deadline = time.time() + POLL_TIMEOUT
-    while not _status(new_id, admin[1]).data['page_ready'] and time.time() < deadline:
-        time.sleep(1)
+    assert _prepare(new_id, admin[1]).data == {'page_ready': True}
     prepared = collection.find_one({'_id': ObjectId(new_id)})
     assert prepared['metadata_stored'] == 'Yes'
     assert prepared['reference_genome'] and prepared['sample_data']

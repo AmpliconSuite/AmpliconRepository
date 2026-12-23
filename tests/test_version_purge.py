@@ -239,13 +239,13 @@ def test_the_view_writes_the_tombstone_before_it_purges():
 
 
 def test_every_delete_case_purges_after_its_tombstone():
-    """Per case: the replace_one that writes the tombstone precedes the purge."""
+    """Per case: the write of the tombstone precedes the purge."""
     from caper import views
 
     source = inspect.getsource(views.delete_project_version)
     for start in [source.index('version_purge.start(')]:
         assert source.index('build_deleted_version_tombstone') < start
-    assert source.index('collection_handle.replace_one') < source.index('version_purge.start(')
+    assert source.index('project_samples.replace_with_tombstone') < source.index('version_purge.start(')
 
 
 def test_a_worker_resumes_pending_purges_when_it_boots():

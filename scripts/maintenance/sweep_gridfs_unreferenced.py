@@ -50,7 +50,7 @@ import sys
 from pymongo import MongoClient, ReadPreference
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'caper')))
-from caper import ops_lock  # noqa: E402
+from caper import ops_lock, project_samples  # noqa: E402
 
 from caper.gridfs_backlinks import METADATA_FIELD, PROJECT_ID, iter_backlinks  # noqa: E402
 from caper.project_version_cleanup import delete_gridfs_file_in_batches       # noqa: E402
@@ -231,6 +231,7 @@ def main(argv=None):
     if args.execute:
         ops_lock.require(db, 'sweep_gridfs_unreferenced --execute', args.no_lock)
     projects, fs_files = db['projects'], db['fs.files']
+    project_samples.read_from(projects)
     print('target: %s   %s' % (db.name, 'EXECUTE' if args.execute else 'REPORT-ONLY'))
 
     def progress(documents, files):

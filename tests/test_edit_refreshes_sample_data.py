@@ -96,3 +96,24 @@ def test_the_stored_feature_rows_keep_their_key_spellings(
     for features in after['runs'].values():
         for f in features:
             assert 'Sample type' in f and 'Sample_type' not in f, sorted(f)
+
+
+def test_an_edit_overtaken_by_another_says_so_and_stores_nothing(
+        request_factory, test_user, mongo_collection, stale_project, monkeypatch):
+    """Two people saving one project at once, in the new shape (#735): the
+    second gets the edit page back with a message, not a server error."""
+    from caper import project_samples
+
+    def overtaken(*args, **kwargs):
+        raise project_samples.SaveConflict('changed by another save')
+    monkeypatch.setattr(project_samples, 'save_rows', overtaken)
+    mongo_collection.update_one({'_id': ObjectId(stale_project)}, {'$set': {'alias_name': 'kept'}})
+    before = mongo_collection.find_one({'_id': ObjectId(stale_project)})
+    response = _edit_with_sheet(request_factory, test_user, stale_project, before['project_name'],
+                                'sample_name,cancer_type\nS1,Glioblastoma\n')
+    assert response.status_code == 409
+    assert b'your changes were not saved' in response.content
+    after = mongo_collection.find_one({'_id': ObjectId(stale_project)})
+    assert project_samples.rows(after) == project_samples.rows(before)
+    assert after['date'] == before['date']
+    assert after['alias_name'] == 'kept'

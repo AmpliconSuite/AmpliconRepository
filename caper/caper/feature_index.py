@@ -90,6 +90,7 @@ from django.core.cache import cache
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+from . import project_samples
 from .classifications import is_no_amplicon
 from .harmonize import indexing as harmonize_indexing
 from .harmonize import store as harmonize_store
@@ -370,7 +371,7 @@ def feature_rows_for_project(project, harmonized=None):
     # from reading it raw.
     visibility = normalize_visibility_field(project.get('private'))
     members = list(project.get('project_members') or [])
-    runs = project.get('runs') or {}
+    runs = project_samples.rows(project)
     if not isinstance(runs, dict):
         return []
     # One row per feature here, each carrying its sample's metadata.
@@ -483,6 +484,9 @@ def feature_rows_for_project(project, harmonized=None):
     return rows
 
 
+SAMPLE_NAME_KEYS = ('Sample_name', 'Sample name')
+
+
 def sample_name_of(feature, run_key=''):
     """What this feature row's sample is called.
 
@@ -492,7 +496,7 @@ def sample_name_of(feature, run_key=''):
     it has to get right -- both key spellings, a blank that is not a name, and
     the run key a nameless feature falls back to.
     """
-    for key in ('Sample_name', 'Sample name'):
+    for key in SAMPLE_NAME_KEYS:
         value = feature.get(key) if isinstance(feature, dict) else None
         if value not in (None, ''):
             return str(value)
@@ -528,7 +532,7 @@ def sample_documents_for_project(project, harmonized=None):
     search row for it says too.
     """
     project_id = project.get('_id')
-    runs = project.get('runs') or {}
+    runs = project_samples.rows(project)
     if not isinstance(runs, dict):
         return []
     documents = []
@@ -630,28 +634,16 @@ def project_harmonized_records(project_id, fields):
     return found
 
 
-def project_harmonized_counts(project_id):
-    """``{'samples', 'harmonized', 'cancer_types': {code: samples}}`` for one indexed project.
+def project_harmonized_samples(project_id, fields):
+    """The flat harmonized values of each sample of an indexed project, None for one without.
 
-    Counts samples, not features: one sample-index document per run. A sample
-    whose project's harmonization failed has no harmonized values and counts
-    only in ``samples``; ``cancer_types`` has a ``None`` key for harmonized
-    samples without a cancer type.
+    *fields* are the values read. A sample has none when its project's
+    harmonization failed. One sample-index document per run, read without the
+    records and features that are most of its size.
     """
-    pipeline = [
-        {'$match': {'project_id': project_id, 'schema_version': SCHEMA_VERSION}},
-        {'$group': {'_id': {'code': '$harmonized.cancer_type',
-                            'has': {'$gt': ['$harmonized', None]}},
-                    'n': {'$sum': 1}}},
-    ]
-    counts = {'samples': 0, 'harmonized': 0, 'cancer_types': {}}
-    for row in sample_index_handle.aggregate(pipeline):
-        counts['samples'] += row['n']
-        if row['_id'].get('has'):
-            counts['harmonized'] += row['n']
-            code = row['_id'].get('code')
-            counts['cancer_types'][code] = counts['cancer_types'].get(code, 0) + row['n']
-    return counts
+    projection = {'_id': 0, **{f'harmonized.{field}': 1 for field in fields}}
+    return [doc.get('harmonized') for doc in sample_index_handle.find(
+        {'project_id': project_id, 'schema_version': SCHEMA_VERSION}, projection)]
 
 
 def _row(*, project_id, project_name, project_sample_count, visibility, members, run_key, sample_name,
@@ -770,7 +762,12 @@ def coamp_summary_for_project(project):
       holds the one spelling (8,204 rows, all ``ecDNA``, measured 2026-09-19),
       so the two agree on the data.
     """
-    runs = project.get('runs') or {}
+    return coamp_summary_of_rows(project_samples.rows(project))
+
+
+def coamp_summary_of_rows(runs):
+    """``coamp_summary_for_project`` for rows already in hand; ``{}`` gives
+    the summary of a project with no samples."""
     if not isinstance(runs, dict):
         runs = {}
     references = set()
@@ -954,7 +951,9 @@ def project_digest(project):
         # reported as drift.
         'visibility': normalize_visibility_field(project.get('private')),
         'project_members': sorted(str(member) for member in (project.get('project_members') or [])),
-        'runs': project.get('runs') or {},
+        # Keyed 'runs' because every stored digest was taken with that key:
+        # spelled any other way, every project would read as stale.
+        project_samples.RUNS: project_samples.rows(project),
         'sample_data': project.get('sample_data') or [],
         'harmonization': harmonization_inputs(project),
     }
@@ -969,7 +968,9 @@ INDEX_SOURCE_PROJECTION = {
     'project_name': 1,
     'private': 1,
     'project_members': 1,
-    'runs': 1,
+    # The rows, and the tombstone markers rows() needs to tell a tombstone
+    # from a document loaded without them.
+    **project_samples.WITH_ROWS,
     'sample_data': 1,
     # Read by harmonization only: the lineage its groups are keyed by, and the
     # project's build for a sample whose rows do not name one.

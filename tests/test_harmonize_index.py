@@ -446,14 +446,15 @@ def test_the_evidence_backfill_fills_only_decisions_it_can_vouch_for(indexed, st
     assert project['_id'] not in feature_index_drift()['stale']
 
 
-def test_the_project_readers_count_samples_and_cut_records(indexed):
-    from caper.feature_index import project_harmonized_counts, project_harmonized_records
+def test_the_project_readers_give_each_sample_and_cut_records(indexed):
+    from caper.feature_index import project_harmonized_records, project_harmonized_samples
 
     project = indexed(_project('pytest harmonize O', {'pytest_h_o1': 'Lung Adenocarcinoma',
                                                       'pytest_h_o2': 'Lung Adenocarcinoma',
                                                       'pytest_h_o3': 'zzz not a cancer'}))
-    counts = project_harmonized_counts(project['_id'])
-    assert counts == {'samples': 3, 'harmonized': 3, 'cancer_types': {'LUAD': 2, None: 1}}
+    samples = project_harmonized_samples(project['_id'], ['cancer_type'])
+    assert sorted(str(flat['cancer_type']) for flat in samples) == ['LUAD', 'LUAD', 'None']
+    assert all(set(flat) == {'cancer_type'} for flat in samples)
     records = project_harmonized_records(project['_id'], ['cancer_type', 'sex'])
     assert set(records) == {'pytest_h_o1', 'pytest_h_o2', 'pytest_h_o3'}
     assert set(records['pytest_h_o1']) == {'cancer_type', 'sex'}
@@ -482,9 +483,12 @@ def test_the_metadata_download_appends_standardized_columns(indexed):
     assert summary['available'] and not summary['uploaded_available']
     assert summary['search_project_name'] == '"pytest harmonize P"'
     standard = summary['standard']
-    assert standard['cancer_types'] == [{'name': 'Lung Adenocarcinoma (LUAD)', 'code': 'LUAD', 'count': 1,
-                                         'searchable': True}]
-    assert {f['label']: f['share'] for f in standard['fields']}['Cancer type'] == 100.0
+    (lung,) = standard['cancer_types']
+    assert (lung['name'], lung['code'], lung['count'], lung['searchable']) == (
+        'Lung Adenocarcinoma (LUAD)', 'LUAD', 1, True)
+    # One sample: a field has one value for every sample, or none.
+    assert {fact['label']: fact['value'] for fact in standard['facts']}['Tissue'] == 'Lung'
+    assert 'Age' in standard['unstated']
 
 
 def test_a_whole_project_decision_fills_every_sample_that_states_nothing(indexed, stored, tmp_path):

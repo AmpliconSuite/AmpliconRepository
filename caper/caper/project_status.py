@@ -169,42 +169,6 @@ def is_tombstone(doc):
     return _matches_flags(doc, _TOMBSTONE_MARKERS)
 
 
-def project_runs(doc):
-    """*doc*'s per-sample results, ``{}`` when it has none.
-
-    A tombstone has no ``runs`` key at all -- purging the payload is what that
-    means -- and terminal deletion now produces them, so every reader of this
-    field can be handed one.  Before 2026-08-28 the readers disagreed about
-    whether it was optional: some used ``.get('runs', {})`` and some subscripted
-    it, and the ones that subscripted it raised KeyError the first time an
-    emptied project reached them.  That included validate_project(), which runs
-    on every project page load *before* the empty-project branch, so an emptied
-    project's page 500'd rather than rendering empty.
-
-    One accessor, so the next state that lacks the field reaches one place.
-    """
-    return doc.get('runs') or {}
-
-
-def is_empty_project(doc):
-    """True when *doc* has no sample results to show.
-
-    Document-level emptiness, which is not the chain-level EMPTY of T6: a
-    project is EMPTY when every member of its chain is a tombstone, and this
-    says only that *this* version has nothing to render.  The two coincide on
-    the version a visitor lands on after the last one is deleted, which is how
-    an emptied project gets an empty page instead of a broken one.
-
-    One function because it was two.  project_page() asked for the 'EMPTY?'
-    flag *or* absent runs; edit_project_page() asked only for the flag.  A
-    tombstone has no runs and no flag, so the first said empty and the second
-    said not-empty and then read a field the document does not carry -- the
-    same predicate spelled twice, disagreeing on the state that terminal
-    deletion had just made reachable.
-    """
-    return bool(doc.get('EMPTY?')) or not doc.get('runs')
-
-
 def classify(doc):
     """Return the status of a loaded project document.
 

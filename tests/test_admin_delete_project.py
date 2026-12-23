@@ -41,7 +41,7 @@ def projects(request):
         doc = {
             'project_name': f'{marker}{suffix}',
             'description': '', 'private': True, 'project_members': [],
-            'delete': delete, 'current': True,
+            'delete': delete, 'current': True, 'runs': {},
         }
         if previous_versions is not None:
             doc['previous_versions'] = previous_versions
@@ -636,3 +636,61 @@ def test_an_account_deletion_reports_a_failed_delete_as_an_error(projects, paylo
 
     assert report['deleted'] == []
     assert report['errors'] == [projects.collection.find_one({'_id': project_id})['project_name']]
+
+
+# ---------------------------------------------------------------------------
+# Deleted projects with no current version (#824)
+# ---------------------------------------------------------------------------
+# Older delete code left a whole project as SUPERSEDED-shaped documents
+# (delete=True, current=False) with no current version anywhere in its chain.
+# The page lists SOFT_DELETED documents only, so these could be neither
+# restored nor permanently deleted from it.  Measured on prod 2026-12-21,
+# read-only: 12 such chains (test projects, and copies of CCLE and Contino
+# deleted 2025-10-27 to 2025-11-24).  An ordinary old version of a live project
+# has the same flags; it must not be listed.
+
+def _headless(projects):
+    from caper.views_admin import deleted_projects_without_head
+    return {str(doc['_id']) for doc in deleted_projects_without_head(projects.collection)
+            if str(doc.get('project_name', '')).startswith(projects.marker)}
+
+
+def test_a_chain_with_no_current_version_is_listed_once_by_its_newest_version(projects):
+    from bson import ObjectId
+    chain = ObjectId()
+    older = projects('-old', current=False, version_chain_id=chain, date_created='2024-04-04T10:00:00')
+    newer = projects('-new', current=False, version_chain_id=chain, date_created='2024-04-04T11:00:00')
+    assert _headless(projects) == {str(newer)}
+    assert str(older) not in _headless(projects)
+
+
+def test_an_old_version_of_a_live_project_is_not_listed(projects):
+    from bson import ObjectId
+    chain = ObjectId()
+    projects('-head', delete=False, current=True, version_chain_id=chain)
+    projects('-old', current=False, version_chain_id=chain)
+    assert _headless(projects) == set()
+
+
+def test_an_old_version_named_by_a_live_head_is_not_listed_without_a_chain_id(projects):
+    old = projects('-old', current=False)
+    projects('-head', delete=False, current=True, previous_versions=[{'linkid': str(old)}])
+    assert _headless(projects) == set()
+
+
+def test_a_tombstone_is_not_listed(projects):
+    projects('-gone', current=False, version_deleted_from_history=True, payload_purged=True)
+    assert _headless(projects) == set()
+
+
+def test_the_page_lists_it_without_a_restore_box(projects, request_factory, admin_user):
+    from bson import ObjectId
+    headless = projects('-headless', current=False, version_chain_id=ObjectId())
+    req = request_factory.get(ADMIN_URL, HTTP_HOST='localhost')
+    req.user = admin_user
+    from caper.views import admin_delete_project
+    page = admin_delete_project(req).content.decode()
+    row = page[page.index(str(headless)):]
+    row = row[:row.index('</tr>')]
+    assert 'undelete_project' not in row
+    assert 'set_project_deleted' in row and 'no current version' in row

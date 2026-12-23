@@ -21,6 +21,7 @@ import tarfile
 # One authority for what a project document is.  Every query below that used to
 # spell out 'delete'/'current' by hand now names the predicate it means, so the
 # resolver and the tools that must agree with it read from the same table.
+from . import project_samples
 from .project_status import (
     HEAD_VERSION_QUERY,
     NOT_DELETED_QUERY,
@@ -29,7 +30,6 @@ from .project_status import (
     DELETE_FLAG_QUERY,
     STATUS_QUERIES,
     STATUS_FLAG_FIELDS,
-    project_runs,
     LIVE,
     SUPERSEDED,
     TOMBSTONE,
@@ -115,17 +115,6 @@ def get_db_handle(db_name, host, read_preference=None):
 
 def get_collection_handle(db_handle,collection_name):
     return db_handle[collection_name]
-
-
-def create_run_display(project):
-    """
-    Creates a flattened list of samples with underscores replacing spaces in keys.
-    """
-    return [
-        {key.replace(" ", "_"): value for key, value in sample.items()}
-        for run in project['runs']
-        for sample in project['runs'][run]
-    ]
 
 
 # since we use email and/or username to control project visibility,
@@ -435,41 +424,21 @@ def _fetch_sample_slice(match, sample_name):
     Sample_name}`` index (a few bytes per sample), instead of transferring the
     whole ``runs`` dict.  Returns ``(rows, prev_name, next_name)``.
     """
-    pipeline = [
-        {'$match': match},
-        {'$limit': 1},
-        {'$project': {
-            '_sample_index': {'$map': {
-                'input': {'$objectToArray': '$runs'},
-                'as': 'r',
-                'in': {'k': '$$r.k',
-                       's': {'$arrayElemAt': ['$$r.v.Sample_name', 0]}},
-            }},
-            '_matched': {'$filter': {
-                'input': {'$objectToArray': '$runs'},
-                'as': 'r',
-                'cond': {'$eq': [{'$arrayElemAt': ['$$r.v.Sample_name', 0]},
-                                 sample_name]},
-            }},
-        }},
-    ]
-    doc = next(iter(collection_handle.aggregate(pipeline)), None)
-    if doc is None:
+    found = project_samples.sample_index_and_match(collection_handle, match, sample_name)
+    if found is None:
         return None, None, None
+    sample_index, matched = found
 
     # Sorted by run key so prev/next ordering matches the previous implementation.
-    index = sorted(
-        ((entry.get('k'), entry.get('s')) for entry in doc.get('_sample_index') or []),
-        key=lambda kv: kv[0],
-    )
+    index = sorted(sample_index, key=lambda kv: kv[0])
     position = next(
         (i for i, (_, name) in enumerate(index) if name == sample_name), None)
     if position is None:
         return None, None, None
 
     matched_key = index[position][0]
-    rows = next((entry.get('v') for entry in doc.get('_matched') or []
-                 if entry.get('k') == matched_key), None)
+    rows = next((sample_rows for run_key, sample_rows in matched
+                 if run_key == matched_key), None)
 
     prev_name = index[position - 1][1] if position > 0 else None
     next_name = index[position + 1][1] if position < len(index) - 1 else None
@@ -486,7 +455,7 @@ def _fetch_sample_slice(match, sample_name):
 # largest thing a sample page fetched.  Everything else stays: ``ecDNA_context``
 # (the page reads it), ``sample_downloads`` (the download route increments it),
 # and the lookup-chain fields get_one_project_sans_runs needs.
-SAMPLE_ROUTE_PROJECTION = {'runs': 0, 'sample_data': 0}
+SAMPLE_ROUTE_PROJECTION = {**project_samples.WITHOUT_ROWS, 'sample_data': 0}
 
 
 def _sample_slice_from_index(project_id, sample_name, neighbours=True):
@@ -537,20 +506,8 @@ def get_one_sample_rows(project_name, sample_name):
             if indexed is not None:
                 return project, replace_space_to_underscore(indexed[0])
 
-            pipeline = [
-                {'$match': {'_id': project['_id']}},
-                {'$limit': 1},
-                {'$project': {
-                    '_matched': {'$filter': {
-                        'input': {'$objectToArray': '$runs'},
-                        'as': 'r',
-                        'cond': {'$eq': [
-                            {'$arrayElemAt': ['$$r.v.Sample_name', 0]},
-                            sample_name]},
-                    }},
-                }},
-            ]
-            doc = next(iter(collection_handle.aggregate(pipeline)), None)
+            matched = project_samples.sample_named(
+                collection_handle, {'_id': project['_id']}, sample_name)
     except PyMongoError as exc:
         if getattr(exc, 'timeout', False):
             logging.warning(
@@ -563,11 +520,10 @@ def get_one_sample_rows(project_name, sample_name):
         project, rows, _, _ = get_one_sample(project_name, sample_name)
         return project, rows
 
-    if doc is None:
+    if matched is None:
         return project, None
 
-    matched = doc.get('_matched') or []
-    rows = matched[0].get('v') if matched else None
+    rows = matched[0][1] if matched else None
     if rows:
         rows = replace_space_to_underscore(rows)
     return project, rows
@@ -598,28 +554,15 @@ def fetch_sample_rows_by_name(project_id, sample_names, chunk_size=250):
 
     for start in range(0, len(wanted_all), chunk_size):
         wanted = wanted_all[start:start + chunk_size]
-        pipeline = [
-            {'$match': {'_id': project_id}},
-            {'$limit': 1},
-            {'$project': {
-                '_matched': {'$filter': {
-                    'input': {'$objectToArray': '$runs'},
-                    'as': 'r',
-                    'cond': {'$in': [
-                        {'$arrayElemAt': ['$$r.v.Sample_name', 0]}, wanted]},
-                }},
-            }},
-        ]
         with pymongo.timeout(page_query_timeout()):
-            doc = next(iter(collection_handle.aggregate(pipeline)), None)
-        if doc is None:
+            matched = project_samples.samples_named(
+                collection_handle, {'_id': project_id}, wanted)
+        if matched is None:
             continue
 
         # Sorted by run key, so a duplicated Sample_name resolves the same way
         # _fetch_sample_slice() resolves it.
-        for entry in sorted(doc.get('_matched') or [],
-                            key=lambda e: e.get('k') or ''):
-            rows = entry.get('v')
+        for _run_key, rows in sorted(matched, key=lambda entry: entry[0] or ''):
             if not rows:
                 continue
             name = rows[0].get('Sample_name')
@@ -640,7 +583,7 @@ def _get_one_sample_full_scan(project_name, sample_name):
     project = validate_project(get_one_project(project_name), project_name)
     prepare_project_linkid(project)
 
-    runs = project['runs']
+    runs = project_samples.rows(project)
     sample_keys = sorted(runs.keys())
 
     sample_out = None
@@ -858,6 +801,18 @@ _SAMPLE_DATA_COLUMNS = ['Sample_name', 'Oncogenes', 'Classification', 'Feature_I
 _INVALID_CLASSIFICATIONS = {None, 'NA', 'None', 'Not Provided', ''}
 
 
+def is_nan(value):
+    """True for a float NaN, the value a blank spreadsheet cell becomes in pandas."""
+    return isinstance(value, float) and value != value
+
+
+def nan_to_none(constant):
+    """``json.load(..., parse_constant=nan_to_none)``: Python's json reads the
+    non-standard NaN and Infinity literals as floats, and the site would store
+    them; a run.json written from a table with blank cells carries them."""
+    return None
+
+
 def sample_data_from_feature_list(features_list, present_keys=None):
     """
     extracts sample data from a list of features
@@ -875,12 +830,15 @@ def sample_data_from_feature_list(features_list, present_keys=None):
     2026-09-06) the output is identical and the cost falls from 23.2 to 5.9 us per
     feature row, a factor of 3.9.
 
-    Two details are load-bearing for that "identical", and both are easy to lose:
+    A missing value is ``None``.  It used to be ``float('nan')``, which is what
+    ``pd.DataFrame`` filled in for an absent key, kept on purpose so the output
+    stayed identical to the pandas version.  But NaN is not JSON, pages printed it
+    as "nan", and the schema rejects it: on prod, 2026-12-17, seven live projects
+    held it in ``sample_data``.  A NaN a feature row itself carries (metadata
+    sheets stored blank cells that way before 2026-12-08) is read as missing too.
 
-    - A row missing an optional key yields ``float('nan')``, not ``None``.  That is
-      what ``pd.DataFrame`` filled in for an absent key, so it is what the stored
-      ``project['sample_data']`` documents already contain (views.py writes this
-      function's output to the database).
+    One detail is load-bearing, and easy to lose:
+
     - ``present_keys`` is the set of keys to treat as available columns.  pandas
       took the column list from the whole DataFrame, so which optional fields
       appear in the result depended on *every* row passed in.  A caller that passes
@@ -902,7 +860,7 @@ def sample_data_from_feature_list(features_list, present_keys=None):
     for row in features_list:
         grouped[row.get('Sample_name')].append(row)
 
-    missing = float('nan')  # what pd.DataFrame put in the gaps; see the docstring
+    missing = None  # see the docstring
     sample_data = []
     for sample_name in sorted(grouped):   # pandas groupby sorts its keys
         rows = grouped[sample_name]
@@ -926,7 +884,8 @@ def sample_data_from_feature_list(features_list, present_keys=None):
         for key in ('Sample_type', 'Cancer_type', 'Tissue_of_origin'):
             if key in cols:
                 # pandas read .values[0]: the first row of the group in input order.
-                sample_dict[key] = rows[0].get(key, missing)
+                value = rows[0].get(key, missing)
+                sample_dict[key] = missing if is_nan(value) else value
         sample_data.append(sample_dict)
     return sample_data
 
@@ -1016,7 +975,8 @@ def get_one_project(project_name_or_uuid):
     
     try:
         project = collection_handle.find(
-            combine(NOT_DELETED_QUERY, _id=ObjectId(project_name_or_uuid)))[0]
+            combine(NOT_DELETED_QUERY, _id=ObjectId(project_name_or_uuid)),
+                project_samples.WHOLE_DOCUMENT)[0]
         prepare_project_linkid(project)
         return project
 
@@ -1028,7 +988,8 @@ def get_one_project(project_name_or_uuid):
         ## first try finding the alias name
         try:
             project = collection_handle.find(
-                combine(NOT_DELETED_QUERY, alias_name=project_name_or_uuid))[0]
+                combine(NOT_DELETED_QUERY, alias_name=project_name_or_uuid),
+                project_samples.WHOLE_DOCUMENT)[0]
             prepare_project_linkid(project)
             return project
         except:
@@ -1037,7 +998,8 @@ def get_one_project(project_name_or_uuid):
         ## then find project via project name
         try:
             project = collection_handle.find_one(
-                combine(NOT_DELETED_QUERY, project_name=project_name_or_uuid))
+                combine(NOT_DELETED_QUERY, project_name=project_name_or_uuid),
+                project_samples.WHOLE_DOCUMENT)
             if project is not None:
                 logging.warning(f"Could not lookup project {project_name_or_uuid}, had to use project name!")
                 prepare_project_linkid(project)
@@ -1053,12 +1015,13 @@ def get_one_project(project_name_or_uuid):
     if project is None:
         try:
             project = collection_handle.find_one(
-                combine(PRIOR_VERSION_QUERY, _id=ObjectId(project_name_or_uuid)))
+                combine(PRIOR_VERSION_QUERY, _id=ObjectId(project_name_or_uuid)),
+                project_samples.WHOLE_DOCUMENT)
             if project is not None and deleted_projects.chain_is_deleted(collection_handle, project):
                 # An older version of a deleted project goes with it.
                 return None
             if project is not None:
-                redirected = resolve_redirect_tombstone(project)
+                redirected = resolve_redirect_tombstone(project, project_samples.WHOLE_DOCUMENT)
                 if redirected is not None:
                     return redirected
                 prepare_project_linkid(project)
@@ -1071,12 +1034,13 @@ def get_one_project(project_name_or_uuid):
     if project is None:
         try:
             project = collection_handle.find_one(
-                combine(PRIOR_VERSION_QUERY, project_name=project_name_or_uuid))
+                combine(PRIOR_VERSION_QUERY, project_name=project_name_or_uuid),
+                project_samples.WHOLE_DOCUMENT)
             if project is not None and deleted_projects.chain_is_deleted(collection_handle, project):
                 # An older version of a deleted project goes with it.
                 return None
             if project is not None:
-                redirected = resolve_redirect_tombstone(project)
+                redirected = resolve_redirect_tombstone(project, project_samples.WHOLE_DOCUMENT)
                 if redirected is not None:
                     return redirected
                 prepare_project_linkid(project)
@@ -1415,7 +1379,8 @@ def get_latest_project_version(project):
     current = lineage.latest_version(collection_handle, project,
                                      lineage.POINTER_PROJECTION)
     if current is not None and current.get('_id') != project.get('_id'):
-        current = collection_handle.find_one({'_id': current['_id']})
+        current = collection_handle.find_one({'_id': current['_id']},
+                                             project_samples.WHOLE_DOCUMENT)
     elif current is None:
         # No pointers, so no chain. Removed as a fallback on 2026-09-02: the
         # reverse array scan could not see a pre-April 2024 reference anyway --
@@ -1476,7 +1441,7 @@ def get_one_project_sans_runs(project_name_or_uuid, projection=None):
 
     # Projection to exclude the runs field
     if projection is None:
-        projection = {'runs': 0}
+        projection = project_samples.WITHOUT_ROWS
 
     try:
         project = collection_handle.find(
@@ -1584,61 +1549,70 @@ def flatten(nested, lst=True, sort=True):
 
 def validate_project(project, project_name):
     """
-    Checks the following for a project:
-    1. if keys in project[runs] all contain underscores, if not, replace them with underscores, insert into db
-    2. Checks if Cancer_type exists. if not, initialize to None
+    Normalises a project's ``runs`` in memory, and stores nothing.
+
+    1. Keys that contain spaces are respelled with underscores, and numeric
+       ``Sample_name`` values become strings.  The caller gets the corrected
+       rows in ``project['runs']``; the stored document is left as it is.
+    2. A project with no ``runs`` at all (an emptied one) is returned as it is.
+
+    This is a read path -- every project page load runs it -- so it must not
+    write: saving the ``runs`` read here back as a whole can overwrite an
+    edit stored in between (#809).  The readers of stored ``runs`` accept both
+    spellings, and the paths that store newly uploaded or aggregated rows write
+    the underscored form.  Measured 2026-12-16: 0 of 258 project documents on
+    prod held an old spelling.
     """
-    
+
     # Handle case where project is None
     if project is None:
         logging.error(f"Cannot validate project: project is None for {project_name}")
         return None
 
-    ## check for 1 and numeric Sample_name values
-    #
-    # project_runs() rather than a subscript: this runs on every project page
-    # load, before the empty-project branch, and an emptied project carries no
-    # 'runs' at all.  Subscripting it turned "every version of this project was
-    # deleted" into a 500 -- measured on dev, 2026-08-28.
-    update = False
-    runs = None
-    existing_runs = project_runs(project)
-    for sample in existing_runs.keys():
-        for feature in existing_runs[sample]:
-            # Check for spaces in keys (original check)
-            for key in feature.keys():
-                if ' ' in key:
-                    runs = replace_underscore_keys(existing_runs)
-                    update = True
-                    break
-            
-            # Check for numeric Sample_name values
-            if not update and 'Sample_name' in feature:
-                if isinstance(feature['Sample_name'], (int, float)):
-                    runs = replace_underscore_keys(existing_runs)
-                    update = True
-                    break
-            
-            if update:
-                break
-        if update:
-            break
-    # Hand back the rewritten runs, which is what #181 needed (a sample opened
-    # right after creation looked up underscore keys in the space-keyed copy
-    # still in memory).  Not by re-reading the document: that fetched it a
-    # second time on every page load whether or not anything was rewritten --
-    # 0.6-0.7 s for HMF's 15 MB document, measured on dev 2026-10-16, when 6
-    # of 213 documents on prod would be rewritten at all -- and a re-read can
-    # be served by a replica that has not yet seen this write.
-    if update and runs is not None:
-        new_values = {"$set": {
-            'runs': runs
-        }}
-        query = combine(NOT_DELETED_QUERY, _id=project['_id'])
-        collection_handle.update_one(query, new_values)
-        project['runs'] = runs
+    # project_samples.rows() rather than a subscript: this runs on every
+    # project page load, before the empty-project branch, and an emptied
+    # project carries no 'runs' at all.  Subscripting it turned "every version
+    # of this project was deleted" into a 500 -- measured on dev, 2026-08-28.
+    existing_runs = project_samples.rows(project)
+    if _any_old_spelling(existing_runs):
+        # Handed back in memory, which is what #181 needed (a sample opened
+        # right after creation looked up underscore keys in the space-keyed
+        # copy still in memory).  Not by re-reading the document: that fetched
+        # it a second time on every page load whether or not anything was
+        # rewritten (0.6-0.7 s for HMF's 15 MB document, measured on dev
+        # 2026-10-16), and a re-read can be served by a replica that has not
+        # yet seen a write.
+        project_samples.set_rows(project, replace_underscore_keys(existing_runs))
 
     return project
+
+
+PROJECT_PAGE_ROW_FIELDS = (
+    'Sample_name', 'All_genes', 'Oncogenes', 'Reference_version', 'extra_metadata_from_csv',
+    # As versions written long ago spell them.
+    'Sample name', 'All genes', 'Reference version',
+)
+"""What the project page reads of a feature row.  A field missing here would be
+missing from the page, so ``tests/test_project_page_rows.py`` watches which ones
+the page asks for."""
+
+
+def project_page_rows(project):
+    """*project*'s rows as the project page needs them, spelled as validate_project() does."""
+    sample_rows = project_samples.rows_cut_to(project, PROJECT_PAGE_ROW_FIELDS)
+    return replace_underscore_keys(sample_rows) if _any_old_spelling(sample_rows) else sample_rows
+
+
+def _any_old_spelling(sample_rows):
+    return any(_has_old_spelling(feature)
+               for features in sample_rows.values() for feature in features)
+
+
+def _has_old_spelling(feature):
+    """True for a feature row with a space in a key or a numeric Sample_name."""
+    if any(' ' in key for key in feature.keys()):
+        return True
+    return isinstance(feature.get('Sample_name'), (int, float))
 
 
 def prepare_project_linkid(project):

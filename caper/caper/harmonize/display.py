@@ -6,7 +6,9 @@ anything; it only words what resolution recorded. The uploader's own metadata
 is shown and exported unchanged beside these values, never replaced by them.
 """
 
-from . import query
+from collections import Counter
+
+from . import query, vocab
 
 # The fields in the order the page lists and the TSV exports them. Their words
 # are the search page's (``query.FIELD_LABELS``), so the two pages name a field
@@ -245,26 +247,27 @@ def export_cells(records, prefix='std_'):
 
 # ── The project page's metadata summary ─────────────────────────────────────
 
-# The fields whose share standardized the summary lists, in this order.
-SUMMARY_FIELDS = ('cancer_type', 'specimen_kind', 'disease_state', 'sex', 'age',
-                  'overall_survival', 'assay_analyte', 'assay_read_type')
+# The flat values the summary counts (``project_summary.standardized_breakdowns``).
+SUMMARY_VALUES = ('cancer_type', 'cancer_type_path', 'absent', 'tissue', 'specimen_kind', 'disease_state',
+                  'specimen_site', 'sex', 'age_years', 'pediatric', 'has_os', 'species',
+                  *vocab.MARKERS, *vocab.ASSAY_PARTS)
 
 NOT_STANDARDIZED = 'No standardized cancer type'
 
-# The cancer-type count reads every sample-index document of the project,
-# features included, so it is kept per index state: the key carries the
-# manifest's digest, which every reindex replaces.
+# The summary reads every sample-index document of the project, so it is kept
+# per index state: the key carries the manifest's digest, which every reindex
+# replaces.
 SUMMARY_TTL = 24 * 3600
-_SUMMARY_KEY = 'harmonize:project-summary:v1:{}:{}:{}'
+_SUMMARY_KEY = 'harmonize:project-summary:v2:{}:{}:{}'
 
 
 def standardized_summary(project_id, max_types):
     """The standardized half of the project page's metadata summary, or None when there is none.
 
-    Counts, never sample rows: the share of samples standardized for each of
-    ``SUMMARY_FIELDS``, from the project's manifest, and the samples per
-    standardized cancer type, counted on the sample index. None for a
-    project the index does not hold or whose harmonization failed.
+    Counts, never sample rows: the samples per standardized cancer type, and
+    the breakdowns of the other fields (``project_summary``), counted on the
+    sample index. None for a project the index does not hold or whose
+    harmonization failed.
     """
     from django.core.cache import cache
     from ..feature_index import manifest_handle
@@ -276,36 +279,28 @@ def standardized_summary(project_id, max_types):
     digest = manifest.get('digest')
     if not digest:
         # Mid-reindex: count, but do not keep what may be half a project.
-        return _standardized_summary(project_id, record, max_types)
+        return _standardized_summary(project_id, max_types)
     key = _SUMMARY_KEY.format(project_id, digest, max_types)
     summary = cache.get(key)
     if summary is None:
-        summary = _standardized_summary(project_id, record, max_types)
+        summary = _standardized_summary(project_id, max_types)
         # None is kept as an empty dict, so a project without values is not recounted.
         cache.set(key, summary or {}, SUMMARY_TTL)
     return summary or None
 
 
-def _standardized_summary(project_id, record, max_types):
-    from ..feature_index import project_harmonized_counts
-    from .coverage import VALUE_OUTCOMES
+def _standardized_summary(project_id, max_types):
+    from ..feature_index import project_harmonized_samples
+    from ..project_summary import standardized_breakdowns
 
-    counts = project_harmonized_counts(project_id)
-    harmonized = counts['harmonized']
-    if not harmonized:
+    found = project_harmonized_samples(project_id, SUMMARY_VALUES)
+    samples = [flat for flat in found if flat]
+    if not samples:
         return None
-    coverage = record.get('coverage') or {}
-    samples = record.get('samples') or harmonized
-    labels = dict(FIELDS)
-    fields = []
-    for field in SUMMARY_FIELDS:
-        outcomes = coverage.get(field) or {}
-        valued = sum(n for outcome, n in outcomes.items() if outcome in VALUE_OUTCOMES)
-        fields.append({'label': labels[field], 'samples': valued,
-                       'share': round(100.0 * valued / samples, 1) if samples else 0.0})
+    counts = Counter(flat.get('cancer_type') for flat in samples)
     tree = query._resolver().tree
     types = []
-    for code, n in counts['cancer_types'].items():
+    for code, n in counts.items():
         if code is None:
             continue
         node = tree.nodes.get(code)
@@ -315,13 +310,13 @@ def _standardized_summary(project_id, record, max_types):
     total_types = len(types)
     truncated = total_types > max_types
     types = types[:max_types]
-    unknown = counts['cancer_types'].get(None, 0)
+    unknown = counts[None]
     if unknown:
         types.append({'name': NOT_STANDARDIZED, 'code': None, 'count': unknown, 'searchable': False})
     return {
-        'samples': counts['samples'],
-        'harmonized': harmonized,
-        'fields': fields,
+        'samples': len(found),
+        'harmonized': len(samples),
+        **standardized_breakdowns(samples),
         'cancer_types': types,
         'cancer_types_total': total_types,
         'cancer_types_truncated': truncated,

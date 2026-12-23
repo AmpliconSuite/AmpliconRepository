@@ -6,6 +6,8 @@ from collections import Counter
 import pandas as pd
 
 from .utils import *
+from . import project_samples
+from .project_summary import uploaded_breakdowns
 from .sample_metadata_rows import METADATA_KEY, sample_metadata_of
 
 # Columns that carry sample identity rather than a metadata value. They are
@@ -429,10 +431,11 @@ def metadata_sheet_refusal(metadata_file, project=None):
     if not any(str(c).strip().lower() == 'sample_name' for c in df.columns):
         return ('The metadata sheet has no "sample_name" column. Without it no metadata '
                 'can be matched to samples, so nothing was changed.')
-    if project is None or not project.get('runs'):
+    if project is None or not project_samples.rows(project):
         return None
     known = set(_build_retained_metadata_lookup(get_extra_metadata_from_project(project)))
-    known.update(str(row.get('Sample_name')) for rows in project['runs'].values()
+    known.update(str(row.get('Sample_name'))
+                 for rows in project_samples.rows(project).values()
                  for row in rows or () if row.get('Sample_name'))
     if not set(_build_metadata_lookup_from_dataframe(df)) & known:
         return ('No row of the metadata sheet names a sample of this project, so nothing '
@@ -505,7 +508,7 @@ def get_extra_metadata_from_project(project):
     """
     return {
         sample['Sample_name']: sample['extra_metadata_from_csv']
-        for sample_list in project.get('runs', {}).values()
+        for sample_list in project_samples.rows(project).values()
         for sample in sample_list
         if 'extra_metadata_from_csv' in sample
     }
@@ -521,13 +524,9 @@ def has_sample_metadata(project):
     Returns:
         bool: True if sample metadata exists, False otherwise.
     """
-    if not project or 'runs' not in project:
+    if not project:
         return False
-    for sample_list in project['runs'].values():
-        for sample in sample_list:
-            if 'extra_metadata_from_csv' in sample:
-                return True
-    return False
+    return project_samples.any_row_has(project, 'extra_metadata_from_csv')
 
 
 def _clean_display_value(value):
@@ -551,7 +550,7 @@ def project_sample_names(project):
     are still samples and belong in a coverage denominator.
     """
     names = []
-    for run_key, sample_list in (project.get('runs') or {}).items():
+    for run_key, sample_list in project_samples.rows(project).items():
         name = None
         for feature in sample_list or []:
             if isinstance(feature, dict) and feature.get('Sample_name'):
@@ -563,13 +562,13 @@ def project_sample_names(project):
     return list(dict.fromkeys(names))
 
 
-def _sample_metadata_rows(project):
-    """Yield ``(sample_name, metadata_or_None)`` once per sample in the project.
+def _sample_metadata_rows(sample_rows):
+    """Yield ``(sample_name, metadata_or_None)`` once per sample of a version's rows.
 
     A sample's metadata is on one of its feature rows, or on all of them in a
     version written before sample_metadata_rows.
     """
-    for run_key, sample_list in (project.get('runs') or {}).items():
+    for run_key, sample_list in sample_rows.items():
         name = str(run_key)
         for feature in sample_list or []:
             if not isinstance(feature, dict):
@@ -584,33 +583,41 @@ def metadata_coverage(project):
     """Count how many of a project's samples currently carry uploaded metadata."""
     total = 0
     covered = 0
-    for _, metadata in _sample_metadata_rows(project):
+    for _, metadata in _sample_metadata_rows(project_samples.rows(project)):
         total += 1
         if metadata:
             covered += 1
     return {'total': total, 'covered': covered}
 
 
-def summarize_project_metadata(project):
+def summarize_project_metadata(project, sample_rows=None):
     """Build the aggregate payload behind the project page's metadata summary.
+
+    *sample_rows* are the project's rows where the caller has them; only
+    ``Sample_name`` and ``extra_metadata_from_csv`` are read from them.
 
     The unit is the sample, not the amplicon feature. Only counts are returned —
     never per-sample rows — so the payload stays small enough to embed in the
-    page regardless of project size.
+    page regardless of project size. ``uploaded_breakdowns`` and
+    ``uploaded_facts`` are described in ``project_summary``.
     """
     total = 0
-    covered = 0
     cancer_counts = Counter()
+    described = []
+    if sample_rows is None:
+        sample_rows = project_samples.rows(project)
 
-    for _, metadata in _sample_metadata_rows(project):
+    for _, metadata in _sample_metadata_rows(sample_rows):
         total += 1
         if not metadata:
             continue
-        covered += 1
+        described.append(metadata)
         cancer_counts[
             _clean_display_value(_metadata_value(metadata, 'cancer_type'))
             or UNSPECIFIED_CATEGORY
         ] += 1
+    covered = len(described)
+    breakdowns, facts = uploaded_breakdowns(described)
 
     # Largest first, then alphabetically so equal-sized categories have a stable
     # order across page loads.
@@ -629,6 +636,8 @@ def summarize_project_metadata(project):
         ],
         'cancer_types_truncated': truncated,
         'cancer_types_total': len(ordered),
+        'uploaded_breakdowns': breakdowns,
+        'uploaded_facts': facts,
     }
 
 
@@ -646,7 +655,7 @@ def existing_metadata_preview(project, max_rows=PREVIEW_MAX_ROWS,
     seen_columns = {'sample_name'}
     row_count = 0
 
-    for sample_name, metadata in _sample_metadata_rows(project):
+    for sample_name, metadata in _sample_metadata_rows(project_samples.rows(project)):
         if not metadata:
             continue
         row_count += 1

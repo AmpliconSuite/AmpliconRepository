@@ -17,7 +17,7 @@ from conftest import (
     DATASET_SMALL_TAR,
 )
 
-from caper import views
+from caper import project_samples, views
 from caper.feature_index import (
     feature_index_drift,
     feature_index_handle,
@@ -79,6 +79,25 @@ def test_upload_leaves_no_drift(uploaded_project):
     assert object_id not in drift['missing']
     assert object_id not in drift['stale']
     assert object_id not in drift['orphaned']
+
+
+@pytest.mark.slow
+def test_upload_stores_the_page_fields_before_anyone_opens_it(uploaded_project):
+    """The index must not depend on someone opening the project's page.
+
+    The first page view used to work out sample_data and reference_genome, both
+    index inputs, after the upload had indexed the version without them: from
+    that view on the drift check called it stale (2026-12-21, every new version
+    on dev and prod). The upload now stores them before it indexes, so a project
+    nobody opens is complete, and opening it changes nothing the index reads.
+    """
+    project_id, document = uploaded_project
+    assert document.get('metadata_stored') == 'Yes'
+    assert document.get('sample_data')
+    assert document.get('reference_genome')
+    assert 'ecDNA_context' in document
+    assert not views.page_fields_missing(document)
+    assert ObjectId(project_id) not in feature_index_drift()['stale']
 
 
 @pytest.mark.slow
@@ -219,7 +238,7 @@ def test_an_older_writer_cannot_leave_its_rows_behind_a_newer_one(
     original = feature_index.index_project
 
     def paused_if_old(project):
-        if project['runs']['r'][0]['Sample_name'] == 'OLD-746':
+        if project_samples.rows(project)['r'][0]['Sample_name'] == 'OLD-746':
             read_old.set()
             assert release.wait(30)
         return original(project)
@@ -230,8 +249,8 @@ def test_an_older_writer_cannot_leave_its_rows_behind_a_newer_one(
     older = threading.Thread(target=project_events.reindex_project, args=(overlap_project,))
     older.start()
     assert read_old.wait(10)
-    project_events.collection_handle_primary.update_one(
-        {'_id': overlap_project}, {'$set': {'runs': _overlap_project('NEW-746')['runs']}})
+    project_samples.save_rows(project_events.collection_handle_primary, {'_id': overlap_project},
+                              _overlap_project('NEW-746')['runs'])
     newer = threading.Thread(target=project_events.reindex_project, args=(overlap_project,))
     newer.start()
     newer.join(1.5)
@@ -358,6 +377,7 @@ def test_a_full_rebuild_does_not_remove_a_project_indexed_while_it_runs(scratch_
     from caper import project_events
 
     projects = scratch_index.collection_handle_primary
+    monkeypatch.setattr(project_samples, '_projects', lambda primary=False: projects)
     first = projects.insert_one(_overlap_project('FIRST-746')).inserted_id
     created_during = []
     real = scratch_index.index_project

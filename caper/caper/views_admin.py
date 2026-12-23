@@ -50,8 +50,9 @@ from .utils import (
 )
 from .project_version_cleanup import (
     delete_gridfs_payload_for_project, delete_payload_within_deadline,
-    iter_gridfs_file_ids,
 )
+from . import project_samples
+from .project_samples import version_file_ids
 from .version_file_sharing import still_needed_here
 from . import publication_versions
 from .background_tasks import get_background_task_status
@@ -62,6 +63,7 @@ from .project_status import (
     LIVE,
     SOFT_DELETED,
     STATUS_QUERIES,
+    SUPERSEDED,
     classify,
     is_reachable_by_url,
     is_tombstone,
@@ -319,8 +321,13 @@ def _run_audit_checks(project, latest_entry):
     # answer. Falling through to len({}) would report a confident 0 for a
     # project whose samples simply were not fetched.
     live_sample_count = project.get('sample_count')
-    if live_sample_count is None and 'runs' in project:
-        live_sample_count = len(project['runs'] or {})
+    # A tombstone's payload was purged on purpose: nothing to compare, which
+    # is "missing", not a count of 0 that every log entry would disagree with.
+    if live_sample_count is None and not is_tombstone(project):
+        try:
+            live_sample_count = project_samples.sample_count(project)
+        except project_samples.MissingSampleRows:
+            pass
 
     checks = [
         _make_check('AA Version',          latest_entry.get('AA_version'),          project.get('AA_version'),  versioned=True),
@@ -404,7 +411,8 @@ def admin_featured_projects(request):
 
     # Handle both legacy boolean False and new string 'public'
     public_projects = list(collection_handle_primary.find(
-        status_query(LIVE, private={'$in': PUBLIC_QUERY_VALUES})))
+        status_query(LIVE, private={'$in': PUBLIC_QUERY_VALUES}),
+        project_samples.WHOLE_DOCUMENT))
     for proj in public_projects:
         prepare_project_linkid(proj)
 
@@ -557,7 +565,8 @@ def admin_stats(request):
     users = User.objects.all()
 
     # Get all projects
-    all_projects = list(collection_handle.find(STATUS_QUERIES[LIVE]))
+    all_projects = list(collection_handle.find(STATUS_QUERIES[LIVE],
+                                               project_samples.WHOLE_DOCUMENT))
 
     # Create a dictionary to store user stats
     user_stats = {}
@@ -913,8 +922,14 @@ def admin_backup_download(request, kind):
 # wrapper in views for site stats to keep the import of site_stats.py out of urls.py
 @user_passes_test(lambda u: u.is_staff, login_url="/notfound/")
 def site_stats_regenerate(request):
-    regenerate_site_statistics()
-    return admin_stats(request)
+    # A POST from the button on /admin-stats/. Until #808 it was a link, so a GET
+    # (a followed or prefetched link) rewrote site_statistics; that is now a no-op.
+    if request.method == 'POST':
+        regenerate_site_statistics()
+        messages.success(request, 'Site statistics regenerated.')
+    else:
+        messages.info(request, 'Nothing was changed. Use the button on this page.')
+    return redirect('admin_stats')
 
 
 @user_passes_test(lambda u: u.is_staff, login_url="/notfound/")
@@ -1055,10 +1070,12 @@ def admin_permanent_delete_project(project_id, project, project_name):
     # (version_file_sharing), and this deletes one document of the chain at a
     # time, so what another document still names is kept. If that cannot be
     # read nothing is deleted: the protected set would be a guess.
-    others_need = still_needed_here(project, iter_gridfs_file_ids(project))
+    # Listed once: what is deleted is exactly what was asked about.
+    file_ids = list(version_file_ids(project))
+    others_need = still_needed_here(project, file_ids)
     outcome = delete_payload_within_deadline(
         delete_gridfs_file, project, protected_file_ids=others_need,
-        deadline=current_delete_deadline())
+        deadline=current_delete_deadline(), file_ids=file_ids)
     if outcome.remaining:
         # Stop here, before S3 and before the document.  Both are records
         # that the project existed; removing either now would leave the
@@ -1103,7 +1120,7 @@ def admin_permanent_delete_project(project_id, project, project_name):
 
     # Final step, delete the project
     try:
-        collection_handle.delete_one(query)
+        project_samples.delete_version(collection_handle, query)
     except:
         logging.exception('Problem deleting Project document from Mongo.')
         error_message = error_message + " Problem deleting Project document from Mongo. "
@@ -1336,7 +1353,7 @@ def permanent_delete_size(project, lengths=None):
 
     file_ids = set()
     for _target_id, document in targets:
-        file_ids.update(iter_gridfs_file_ids(document))
+        file_ids.update(version_file_ids(document))
 
     # A version that survives this delete keeps the files it shares with these
     # (version_file_sharing), so they are not freed. If that cannot be read this
@@ -1539,6 +1556,34 @@ def delete_selected_projects(project_ids, time_budget=BULK_DELETE_TIME_BUDGET,
     return message
 
 
+def deleted_projects_without_head(projects):
+    """Deleted projects that no current version stands for: one document per chain, its newest.
+
+    Older delete code left a whole project as SUPERSEDED-shaped documents
+    (delete=True, current=False), the shape an ordinary old version has too. So
+    they are told apart by their chain: one whose versions include no current
+    document, and none of whose documents a current one names in its history,
+    is a deleted project, not the history of a live one. The page lists
+    SOFT_DELETED documents only, which left these with no way to be restored or
+    removed (#824; 12 chains on prod, 2026-12-21). Tombstones are not listed: a
+    permanent delete of the newest version takes the tombstoned ancestors its
+    history names along.
+    """
+    current = list(projects.find({'current': True}, {'version_chain_id': 1, 'previous_versions': 1}))
+    live_chains = {doc.get('version_chain_id') for doc in current} - {None}
+    named = {str(entry.get('linkid')) for doc in current for entry, _ in iter_previous_versions(doc)}
+    newest = {}
+    for doc in projects.find(STATUS_QUERIES[SUPERSEDED]):
+        chain = doc.get('version_chain_id')
+        if (chain in live_chains) or str(doc['_id']) in named:
+            continue
+        key = chain or doc['_id']
+        order = (str(doc.get('date_created') or ''), doc['_id'])
+        if key not in newest or order > newest[key][0]:
+            newest[key] = (order, doc)
+    return [doc for _, doc in newest.values()]
+
+
 @user_passes_test(lambda u: u.is_staff, login_url="/notfound/")
 def admin_delete_project(request):
     if not request.user.is_staff:
@@ -1625,6 +1670,11 @@ def admin_delete_project(request):
             provenance.confirm(audit_log_handle, purge_event, **purged)
 
     deleted_projects = list(collection_handle.find(STATUS_QUERIES[SOFT_DELETED]))
+    for proj in deleted_projects_without_head(collection_handle):
+        # Removable here, not restorable: un-delete clears only the delete flag,
+        # which on these would leave a project with no current version at all.
+        proj['without_head'] = True
+        deleted_projects.append(proj)
     for proj in deleted_projects:
         prepare_project_linkid(proj)
         # Two different sizes, and the page shows both because they answer
@@ -1716,7 +1766,8 @@ def data_qc(request):
         private_projects = list(collection_handle.find(status_query(
             LIVE,
             private={'$in': RESTRICTED_QUERY_VALUES},
-            **{"$or": [{"project_members": username}, {"project_members": useremail}]})))
+            **{"$or": [{"project_members": username}, {"project_members": useremail}]}),
+            project_samples.WHOLE_DOCUMENT))
         for proj in private_projects:
             prepare_project_linkid(proj)
             proj['visibility_display'] = format_visibility_for_display(proj.get('private', True))
@@ -1727,12 +1778,13 @@ def data_qc(request):
     public_sample_count = 0
 
     public_projects = list(collection_handle.find(
-        status_query(LIVE, private={'$in': PUBLIC_QUERY_VALUES})))
+        status_query(LIVE, private={'$in': PUBLIC_QUERY_VALUES}),
+        project_samples.WHOLE_DOCUMENT))
     for proj in public_projects:
         prepare_project_linkid(proj)
         proj['visibility_display'] = format_visibility_for_display(proj.get('private', True))
         public_proj_count = public_proj_count + 1
-        public_sample_count = public_sample_count + len(proj['runs'])
+        public_sample_count = public_sample_count + project_samples.sample_count(proj)
 
     datetime_status = check_datetime(public_projects) + check_datetime(private_projects)
     sample_count_status = check_sample_count_status(private_projects) + check_sample_count_status(public_projects)
@@ -1976,7 +2028,8 @@ def admin_project_files_report(request):
     logger.info(f"Searching for files matching pattern: {file_pattern}")
     
     # Get all projects (public and private)
-    all_projects = list(collection_handle.find(STATUS_QUERIES[LIVE]))
+    all_projects = list(collection_handle.find(STATUS_QUERIES[LIVE],
+                                               project_samples.WHOLE_DOCUMENT))
     
     # Initialize S3 client if S3 downloads are enabled
     s3_client = None
@@ -2095,8 +2148,13 @@ def admin_project_files_report(request):
         'total_projects': len(project_reports)
     }
     
-    saved_reports_collection.insert_one(saved_report)
-    logger.info(f"Auto-saved report for pattern '{file_pattern}' by {request.user.username}")
+    # The search is a read, so it still runs in shutdown mode; only keeping the
+    # report is skipped, as the guard refuses deleting one (shutdown_guard.py).
+    from .context_processor import get_shutdown_pending
+    report_saved = not get_shutdown_pending()
+    if report_saved:
+        saved_reports_collection.insert_one(saved_report)
+        logger.info(f"Auto-saved report for pattern '{file_pattern}' by {request.user.username}")
     
     # Refresh the saved reports list to include the newly saved report
     all_saved_reports = list(saved_reports_collection.find().sort('created_at', -1))
@@ -2117,7 +2175,7 @@ def admin_project_files_report(request):
         'SITE_TITLE': settings.SITE_TITLE,
         'saved_reports': all_saved_reports,
         'is_loaded_report': False,
-        'report_auto_saved': True,
+        'report_auto_saved': report_saved,
         **audit_ctx,
     })
 

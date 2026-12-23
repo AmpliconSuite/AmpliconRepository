@@ -23,6 +23,7 @@ import tarfile
 
 import bson
 
+from . import project_samples
 from .extra_metadata import get_extra_metadata_from_project, process_metadata_no_request
 from .utils import replace_underscore_keys, sample_data_from_feature_list
 
@@ -59,7 +60,7 @@ def _size_with_derived_fields(document):
     """Encoded size of ``document``, plus ``sample_data`` if it isn't there yet."""
     size = len(bson.encode(document))
     if not document.get('sample_data'):
-        rows = [row for rows in document['runs'].values() for row in rows]
+        rows = [row for rows in project_samples.rows(document).values() for row in rows]
         size += len(bson.encode({'sample_data': sample_data_from_feature_list(rows)}))
     return size
 
@@ -71,14 +72,14 @@ def size_after_metadata_edit(project, metadata_file):
     they were. Applies the sheet the way the edit will, so it can raise the same
     error for an unreadable sheet.
     """
-    runs = copy.deepcopy(dict(project.get('runs') or {}))
+    runs = copy.deepcopy(dict(project_samples.rows(project)))
     try:
         runs = process_metadata_no_request(
             runs, metadata_file=metadata_file,
             old_extra_metadata=get_extra_metadata_from_project(project))
     finally:
         metadata_file.seek(0)
-    return _size_with_derived_fields({**project, 'runs': runs})
+    return _size_with_derived_fields(project_samples.set_rows(dict(project), runs))
 
 
 def _read_run_json(archive_path):
@@ -115,14 +116,14 @@ def size_of_new_version(archive_path, metadata_filepath=None, old_extra_metadata
     itself, in its own words.
     """
     run_json = _read_run_json(archive_path)
-    if not run_json or not isinstance(run_json.get('runs'), dict):
+    if not run_json or not isinstance(run_json.get(project_samples.RUN_FILE_KEY), dict):
         return None
-    runs = _as_stored(replace_underscore_keys(run_json['runs']))
+    runs = _as_stored(replace_underscore_keys(run_json[project_samples.RUN_FILE_KEY]))
     # The same call ingestion makes, so the same columns are counted.
     runs = process_metadata_no_request(
         runs, file_path=metadata_filepath, old_extra_metadata=old_extra_metadata,
         remap_name_to_alias=remap_names_to_alias)
-    return _size_with_derived_fields({'runs': runs})
+    return _size_with_derived_fields(project_samples.set_rows({}, runs))
 
 
 def refuse_new_version_over_limit(archive_path, metadata_filepath=None, old_extra_metadata=None,

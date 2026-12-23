@@ -225,6 +225,32 @@ def test_the_chain_lookup_is_indexed():
     assert 'idx_project_version_chain' in apps
 
 
+@pytest.mark.integration
+def test_deleted_versions_are_looked_up_by_index(monkeypatch):
+    """Every project page asks which deleted versions redirect into its chain.
+
+    Measured 2026-12-18 on a restored copy of prod: 113 ms scanning the projects
+    collection, 1 ms with the index.
+    """
+    from caper import utils
+
+    asked = []
+
+    def find(query, projection):
+        asked.append(query)
+        return iter(())
+    monkeypatch.setattr(utils, 'collection_handle', type('Handle', (), {'find': staticmethod(find)}))
+    utils._deleted_version_entries_for_project({'_id': '1'}, [{'_id': '1'}, {'_id': '2'}])
+    [query] = asked
+
+    plan = utils.collection_handle_primary.find(query).explain()['queryPlanner']['winningPlan']
+    stages = []
+    while plan:
+        stages.append((plan['stage'], plan.get('indexName')))
+        plan = plan.get('inputStage')
+    assert ('IXSCAN', 'idx_redirect_to_project') in stages
+
+
 def test_the_page_reads_the_chain_and_not_the_head():
     from pathlib import Path
 

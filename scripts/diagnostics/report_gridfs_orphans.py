@@ -36,6 +36,7 @@ from pymongo import MongoClient
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'caper')))
 
+from caper import project_samples                     # noqa: E402
 from caper.gridfs_ownership import (                  # noqa: E402
     ORDER, RESIDUE_DOCUMENT_GONE, RESIDUE_UNLABELLED, RESIDUE_UNREFERENCED,
     human, survey,
@@ -66,6 +67,7 @@ def main(argv=None):
     if db_name != args.expect_db:
         sys.exit(f'DB_NAME is {db_name!r}, --expect-db said {args.expect_db!r}')
     database = connect(db_name, args.expect_host)
+    project_samples.read_from(database['projects'])
     print(f'target: {db_name} ({args.expect_host})   READ-ONLY')
 
     def progress(documents, files):

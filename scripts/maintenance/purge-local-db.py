@@ -35,6 +35,7 @@ from caper.project_version_cleanup import (
     delete_gridfs_file_in_batches,
 )
 from caper.feature_index import DERIVED_COLLECTIONS
+from caper import project_samples
 from caper.harmonize.store import SEEN_COLLECTION
 from caper.project_status import (
     HEAD_VERSION_QUERY,
@@ -163,7 +164,9 @@ def collect_project_referenced_ids(projects_collection, scope='reachable', strat
     collector = collect_app_gridfs_ids if strategy == 'app-fields' else collect_object_id_strings
     referenced = set()
     for project in iter_projects_for_scope(projects_collection, scope):
-        referenced.update(collector(project))
+        # with_rows: the collectors walk what they are handed, and the sample
+        # rows are moving out of the project document.
+        referenced.update(collector(project_samples.with_rows(project)))
     return referenced
 
 
@@ -238,7 +241,7 @@ def gridfs_file_lengths(db_handle):
 
 def project_reference_usage(project, file_lengths, strategy='recursive'):
     collector = collect_app_gridfs_ids if strategy == 'app-fields' else collect_object_id_strings
-    ids = collector(project)
+    ids = collector(project_samples.with_rows(project))
     total = sum(file_lengths.get(file_id, 0) for file_id in ids)
     return ids, total
 
@@ -289,7 +292,8 @@ def report_gridfs_usage_by_reference_type(db_handle, scope='reachable', limit=50
     for project in iter_projects_for_scope(projects, scope):
         project_id = str(project['_id'])
         project_name = project.get('project_name', '<unnamed>')
-        for file_id, path in collect_gridfs_references_by_path(project):
+        for file_id, path in collect_gridfs_references_by_path(
+                project_samples.with_rows(project)):
             if file_id not in lengths:
                 continue
             bucket = reference_bucket(path)
@@ -413,7 +417,10 @@ def purge_project_data(db_handle, execute=False):
     # leave the feature index describing projects this just deleted.
     # The harmonization seen set is authoritative, not derived, but every entry
     # in it names a lineage of the projects dropped here, so it goes with them.
-    collections = ['projects', *GRIDFS_COLLECTIONS, *DERIVED_COLLECTIONS, SEEN_COLLECTION]
+    # The sample rows' collection holds part of every project, so it goes too;
+    # dropping it while nothing writes it yet is a no-op.
+    collections = ['projects', project_samples.COLLECTION, *GRIDFS_COLLECTIONS,
+                   *DERIVED_COLLECTIONS, SEEN_COLLECTION]
     if not execute:
         print("DRY RUN: would drop collections: " + ', '.join(collections))
         return
@@ -522,6 +529,7 @@ def main():
     for db_name in db_names:
         print(f"{'Purging' if args.execute else 'Inspecting'} {db_name}")
         db_handle, mongo_client = get_db_handle(db_name, args.uri)
+        project_samples.read_from(db_handle['projects'])
         try:
             if args.execute:
                 ops_lock.require(db_handle, 'purge-local-db --execute', args.no_lock)

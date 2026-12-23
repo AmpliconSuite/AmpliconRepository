@@ -63,7 +63,12 @@ def test_summary_survives_a_malformed_runs_field():
     from caper.feature_index import coamp_summary_for_project
     assert coamp_summary_for_project({'runs': 'not a dict'}) == {
         'reference_genome': 'Unknown', 'sample_count': 0, 'ecdna_sample_count': 0}
-    assert coamp_summary_for_project({}) == coamp_summary_for_project({'runs': None})
+    assert coamp_summary_for_project({'runs': None}) == coamp_summary_for_project({'runs': {}})
+    # Missing is not empty: a document loaded without its rows is refused
+    # (caper.project_samples) rather than summarised as a project of none.
+    from caper.project_samples import MissingSampleRows
+    with pytest.raises(MissingSampleRows):
+        coamp_summary_for_project({})
 
 
 # ---------------------------------------------------------------------------
@@ -216,4 +221,6 @@ def test_a_project_without_the_summary_is_read_from_runs(
     summaries = views._coamp_summaries_for([{'_id': indexed_project}])
     assert summaries[indexed_project] == {
         'reference_genome': 'GRCh38', 'sample_count': 3, 'ecdna_sample_count': 2}
-    assert projections == [{'runs': 1}], 'the fallback should read runs and nothing else'
+    from caper.project_samples import WITH_ROWS
+    assert projections == [WITH_ROWS], \
+        'the fallback should read the rows (and the markers rows() needs) and nothing else'

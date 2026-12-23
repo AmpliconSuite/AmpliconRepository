@@ -46,6 +46,15 @@ WRITE_METHODS = {
     'delete_one', 'delete_many', 'find_one_and_update', 'bulk_write',
 }
 
+# The sample-row accessor's writers (caper/caper/project_samples.py), each a
+# write to the collection passed as its first argument.  Every one of them
+# writes rows, or may: rows are what the index is built from.
+ACCESSOR_WRITES = {
+    'save_rows': 'rows',
+    'update_version': 'rows',
+    'insert_version': 'whole document',
+}
+
 EVENT_NAMES = {
     'project_changed', 'project_removed', 'project_visibility_changed',
     'project_content_changed', 'reindex_project',
@@ -56,18 +65,15 @@ EVENT_NAMES = {
 EXEMPT_MODULES = {'feature_index.py', 'project_events.py'}
 
 
-# Writes that change an indexed field and fire no event.  Both were invisible
-# to this test until it read variables (2026-11-24).  Measured that day: 30 of
+# Writes that change an indexed field and fire no event.  Two were invisible
+# to this test until it read variables (2026-11-24); validate_project, one of
+# them, no longer writes (#809).  Measured that day: 30 of
 # 89 projects on prod and 7 of 54 on dev had a digest taken before the project's
 # sample_data was stored, so --check calls them stale, and every one had rows
 # identical to freshly built ones.  Not proof for a project with a sample that
 # has no features, whose metadata columns come from sample_data.
-KNOWN_UNHOOKED = {
-    ('utils.py', 'validate_project'):
-        'respells runs keys with underscores; the builder reads both spellings',
-    ('views.py', 'store_page_fields'):
-        'stores sample_data, normally at the first page view after indexing',
-}
+# store_page_fields was the last entry, hooked 2026-12-21 (tests/test_page_fields_reindex.py).
+KNOWN_UNHOOKED = {}
 
 
 def _indexed_fields():
@@ -109,9 +115,16 @@ def _project_writes():
                 continue
             func = node.func
             if not (isinstance(func, ast.Attribute)
-                    and isinstance(func.value, ast.Name)
-                    and func.value.id == 'collection_handle'
-                    and func.attr in WRITE_METHODS):
+                    and isinstance(func.value, ast.Name)):
+                continue
+            direct = (func.value.id == 'collection_handle'
+                      and func.attr in WRITE_METHODS)
+            through_accessor = (
+                func.value.id == 'project_samples'
+                and func.attr in ACCESSOR_WRITES
+                and node.args and isinstance(node.args[0], ast.Name)
+                and node.args[0].id == 'collection_handle')
+            if not (direct or through_accessor):
                 continue
             enclosing = _enclosing_function(tree, node.lineno)
             # The arguments, and what any of them that is a variable was set to:
@@ -128,7 +141,12 @@ def _project_writes():
                              if re.search(rf"['\"]{f}['\".]", call_text))
             # An insert or a replace writes the whole document, so it touches
             # every indexed field whether or not it names one.
-            whole_document = func.attr in ('insert_one', 'replace_one')
+            whole_document = (func.attr in ('insert_one', 'replace_one')
+                              or (through_accessor
+                                  and ACCESSOR_WRITES[func.attr] == 'whole document'))
+            if through_accessor and ACCESSOR_WRITES[func.attr] == 'rows':
+                from caper.project_samples import RUNS
+                touched = sorted(set(touched) | {RUNS})
             if not touched and not whole_document:
                 continue
             body = ast.unparse(enclosing) if enclosing else ''

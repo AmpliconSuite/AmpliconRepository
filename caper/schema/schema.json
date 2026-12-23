@@ -1,5 +1,6 @@
 {
     "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "A project document in the 'projects' collection, as the site reads it. schema_validate.py checks every document that is not deleted (the live versions, plus any whose status cannot be determined); superseded versions carry delete: true and are skipped. Three shapes are valid: a project with results, an empty project (EMPTY? true, made by 'Create empty project'), and the placeholder an upload or replace writes while it aggregates (aggregation_in_progress present). A project's page fields (metadata_stored with aggregate_df, reference_genome and sample_data) appear together on its first view, so they are required only together. Fields that hold GridFS ids are left untyped: JSON Schema has no ObjectId type, and most of them hold the string 'Not Provided' when there is no file. The Data Repair page's 'Apply' adds only the fields in the top-level 'required' list, with the defaults below; it never adds a field a shape-specific rule requires.",
     "type": "object",
     "properties": {
         "creator": {
@@ -14,12 +15,16 @@
         "description": {
             "type": "string"
         },
-        "tarfile": {},
+        "tarfile": {
+            "description": "GridFS id of the project archive; null on a few projects whose archive was never stored."
+        },
         "date_created": {
-            "type": "string"
+            "type": "string",
+            "description": "ISO 8601 string."
         },
         "date": {
-            "type": "string"
+            "type": "string",
+            "description": "ISO 8601 string: when this version was written."
         },
         "private": {
             "type": "string",
@@ -41,13 +46,33 @@
             "items": {}
         },
         "update_date": {
-            "type": "string"
+            "type": "string",
+            "description": "ISO 8601 string."
         },
         "project_members": {
             "type": "array",
             "items": {
                 "type": "string"
             }
+        },
+        "samples": {
+            "type": "object",
+            "description": "Names this version's documents in the 'project_samples' collection (#735). Written only by the save that stored them; absent on a version that has none yet.",
+            "properties": {
+                "format": {"type": "integer"},
+                "revision": {"type": "integer"},
+                "sample_count": {"type": "integer"},
+                "feature_count": {"type": "integer"}
+            },
+            "required": ["format", "revision", "sample_count", "feature_count"]
+        },
+        "samples_revision_counter": {
+            "type": "integer",
+            "description": "The last revision number handed out; gaps are normal."
+        },
+        "samples_revision_floor": {
+            "type": "integer",
+            "description": "The highest revision that can no longer be switched to."
         },
         "runs": {
             "type": "object",
@@ -65,16 +90,23 @@
                             "AA_amplicon_number": {
                                 "oneOf": [
                                     {
-                                        "type": ["integer", "null"]
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ]
                                     },
                                     {
                                         "const": "NA"
                                     }
                                 ]
                             },
-                            "AA_cycles_file": {},
+                            "AA_cycles_file": {
+                                "description": "GridFS id or 'Not Provided'. Written by aggregators before 8.x (AmpliconClassifier < 2.0); newer output names it Cycles_file."
+                            },
                             "AA_directory": {},
-                            "AA_graph_file": {},
+                            "AA_graph_file": {
+                                "description": "GridFS id or 'Not Provided'. Written by aggregators before 8.x (AmpliconClassifier < 2.0); newer output names it Graph_file."
+                            },
                             "AA_summary_file": {
                                 "type": "string"
                             },
@@ -88,7 +120,10 @@
                             "Captured_interval_length": {
                                 "oneOf": [
                                     {
-                                        "type": ["number", "null"]
+                                        "type": [
+                                            "number",
+                                            "null"
+                                        ]
                                     },
                                     {
                                         "const": "NA"
@@ -96,12 +131,18 @@
                                 ]
                             },
                             "Classification": {
-                                "type": ["string", "null"]
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
                             },
                             "Complexity_score": {
                                 "oneOf": [
                                     {
-                                        "type": ["number", "null"]
+                                        "type": [
+                                            "number",
+                                            "null"
+                                        ]
                                     },
                                     {
                                         "const": "NA"
@@ -115,7 +156,10 @@
                             "Feature_maximum_copy_number": {
                                 "oneOf": [
                                     {
-                                        "type": ["number", "null"]
+                                        "type": [
+                                            "number",
+                                            "null"
+                                        ]
                                     },
                                     {
                                         "const": "NA"
@@ -125,7 +169,10 @@
                             "Feature_median_copy_number": {
                                 "oneOf": [
                                     {
-                                        "type": ["number", "null"]
+                                        "type": [
+                                            "number",
+                                            "null"
+                                        ]
                                     },
                                     {
                                         "const": "NA"
@@ -133,7 +180,10 @@
                                 ]
                             },
                             "Filter_flag": {
-                                "type": ["string", "null"]
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
                             },
                             "Location": {
                                 "type": "array",
@@ -156,20 +206,101 @@
                                 "type": "string"
                             },
                             "Sample_type": {
-                                "type": ["string", "null"]
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
                             },
                             "Tissue_of_origin": {
-                                "type": ["string", "null"]
+                                "type": [
+                                    "string",
+                                    "null"
+                                ],
+                                "description": "A missing value is null. A float NaN here is a defect."
                             },
-                            "cnvkit_directory": {}
+                            "cnvkit_directory": {},
+                            "Graph_file": {
+                                "description": "GridFS id or 'Not Provided'. AmpliconClassifier 2.0 name for AA_graph_file (aggregator commit cf16a2a, 2026-07-15)."
+                            },
+                            "Cycles_file": {
+                                "description": "GridFS id or 'Not Provided'. AmpliconClassifier 2.0 name for AA_cycles_file."
+                            },
+                            "Graph_PDF_file": {
+                                "description": "GridFS id or 'Not Provided'."
+                            },
+                            "Graph_PNG_file": {
+                                "description": "GridFS id or 'Not Provided'."
+                            },
+                            "Cycles_PDF_file": {
+                                "description": "GridFS id or 'Not Provided'."
+                            },
+                            "Cycles_PNG_file": {
+                                "description": "GridFS id or 'Not Provided'."
+                            },
+                            "Reconstruction_directory": {
+                                "description": "GridFS id or 'Not Provided'."
+                            },
+                            "Reconstruction_tool": {
+                                "type": "string"
+                            },
+                            "Reconstruction_version": {
+                                "type": "string"
+                            },
+                            "AmpliconArchitect_version": {
+                                "type": "string"
+                            },
+                            "AmpliconClassifier_version": {
+                                "type": "string"
+                            },
+                            "AmpliconSuite-pipeline_version": {
+                                "type": "string"
+                            },
+                            "AA_version": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            },
+                            "AC_version": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            },
+                            "AS-p_version": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            },
+                            "Contains_viral": {
+                                "type": "string"
+                            },
+                            "NCBI_Gene_IDs": {
+                                "type": "string"
+                            },
+                            "Cancer_type": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ],
+                                "description": "A missing value is null. A float NaN here is a defect: it is not valid JSON and pages show it as 'nan'."
+                            },
+                            "ecDNA_context": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            },
+                            "extra_metadata_from_csv": {
+                                "type": "object"
+                            }
                         },
                         "required": [
                             "AA_PDF_file",
                             "AA_PNG_file",
                             "AA_amplicon_number",
-                            "AA_cycles_file",
                             "AA_directory",
-                            "AA_graph_file",
                             "All_genes",
                             "CNV_BED_file",
                             "Captured_interval_length",
@@ -189,6 +320,36 @@
                             "Sample_type",
                             "Tissue_of_origin",
                             "cnvkit_directory"
+                        ],
+                        "allOf": [
+                            {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "Graph_file"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "AA_graph_file"
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "Cycles_file"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "AA_cycles_file"
+                                        ]
+                                    }
+                                ]
+                            }
                         ]
                     }
                 }
@@ -217,19 +378,30 @@
             "type": "integer"
         },
         "project_downloads": {
-            "type": "object",
+            "type": [
+                "object",
+                "integer"
+            ],
             "additionalProperties": {
                 "type": "integer"
-            }
+            },
+            "description": "Downloads per day, keyed by date. A bare integer is the format before per-day counts; /admin-stats/ converts it when it meets one."
         },
         "sample_downloads": {
-            "type": "object",
+            "type": [
+                "object",
+                "integer"
+            ],
             "additionalProperties": {
                 "type": "integer"
-            }
+            },
+            "description": "Downloads per day, keyed by date. A bare integer is the format before per-day counts; /admin-stats/ converts it when it meets one."
         },
         "alias_name": {
-            "type": ["string", "null"]
+            "type": [
+                "string",
+                "null"
+            ]
         },
         "sample_name_remap_enabled": {
             "type": "boolean"
@@ -238,22 +410,37 @@
             "type": "integer"
         },
         "aggregator_version": {
-            "type": ["string", "null"]
+            "type": [
+                "string",
+                "null"
+            ]
         },
         "Reconstruction_tools": {
-            "type": ["string", "null"]
+            "type": [
+                "string",
+                "null"
+            ]
         },
         "CoRAL_version": {
-            "type": ["string", "null"]
+            "type": [
+                "string",
+                "null"
+            ]
         },
         "aggregate_df": {
-            "type": "string"
+            "type": "string",
+            "description": "Written by the first build of the project page; see metadata_stored."
         },
         "metadata_stored": {
-            "type": "string"
+            "type": [
+                "string",
+                "boolean"
+            ],
+            "description": "Written, with aggregate_df, reference_genome and sample_data, the first time the project page is built (store_page_fields in views.py), so a version nobody has opened has none of the four. The site checks only whether it exists. 'Yes' since create_empty_project was changed to write a string; three empty projects on prod made before that hold true (measured 2026-12-17)."
         },
         "reference_genome": {
-            "type": "string"
+            "type": "string",
+            "description": "Written by the first build of the project page; see metadata_stored."
         },
         "sample_data": {
             "type": "array",
@@ -279,10 +466,30 @@
                         "type": "integer"
                     },
                     "Sample_type": {
-                        "type": ["string", "null"]
+                        "type": [
+                            "string",
+                            "null"
+                        ]
                     },
                     "Tissue_of_origin": {
-                        "type": ["string", "null"]
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "description": "A missing value is null; NaN is a defect."
+                    },
+                    "Cancer_type": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "description": "A missing value is null; NaN is a defect."
+                    },
+                    "Classifications_counted": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
                     }
                 },
                 "required": [
@@ -293,34 +500,169 @@
                     "Sample_type",
                     "Tissue_of_origin"
                 ]
-            }
+            },
+            "description": "Written by the first build of the project page; see metadata_stored."
+        },
+        "status": {
+            "type": "string",
+            "enum": [
+                "LIVE",
+                "SUPERSEDED",
+                "SOFT_DELETED",
+                "TOMBSTONE",
+                "DETACHED"
+            ],
+            "description": "Lifecycle status (caper/caper/project_status.py). Stored alongside the legacy delete/current flags."
+        },
+        "version_chain_id": {
+            "description": "ObjectId shared by every version of one project."
+        },
+        "version_ordinal": {
+            "type": "integer"
+        },
+        "next_version_id": {
+            "description": "ObjectId of the version that superseded this one; null on the live version."
+        },
+        "previous_version_id": {
+            "description": "ObjectId of the version this one replaced, or null."
+        },
+        "is_latest": {
+            "type": "boolean"
+        },
+        "linkid": {
+            "type": "string"
+        },
+        "created_at": {
+            "description": "datetime."
+        },
+        "EMPTY?": {
+            "type": "boolean",
+            "description": "true on a project made by 'Create empty project' that has no samples yet."
+        },
+        "empty": {
+            "type": "boolean"
+        },
+        "featured": {
+            "type": "boolean"
+        },
+        "keep_current": {
+            "type": "boolean",
+            "description": "Owners asked for classifications to be kept up to date (the reclassifier's list)."
+        },
+        "subscribers": {
+            "type": "array"
+        },
+        "privateKey": {
+            "type": "string"
+        },
+        "alias": {
+            "type": "string"
+        },
+        "ecDNA_context": {
+            "type": "object"
+        },
+        "AA_version": {
+            "type": "string"
+        },
+        "AC_version": {
+            "type": "string"
+        },
+        "ASP_version": {
+            "type": "string"
+        },
+        "previous_project_ids": {
+            "type": "array"
+        },
+        "aggregation_in_progress": {
+            "type": "boolean",
+            "description": "Upload placeholder: set while the archive aggregates."
+        },
+        "aggregation_failed": {
+            "type": "boolean",
+            "description": "Upload placeholder whose aggregation failed; error_message says why."
+        },
+        "error_message": {
+            "type": "string"
+        },
+        "owner": {
+            "type": "string"
+        },
+        "original_project_name": {
+            "type": "string"
+        },
+        "rollback_project_id": {
+            "type": "string"
         }
     },
     "required": [
-        "Classification",
         "FINISHED?",
-        "Oncogenes",
-        "aggregate_df",
-        "alias_name",
-        "creator",
         "current",
         "date",
         "date_created",
         "delete",
-        "description",
-        "downloads",
-        "metadata_stored",
-        "previous_versions",
         "private",
         "project_members",
         "project_name",
-        "publication_link",
-        "reference_genome",
         "runs",
         "sample_count",
-        "sample_data",
-        "tarfile",
-        "update_date",
-        "views"
+        "status"
+    ],
+    "allOf": [
+        {
+            "description": "Any project but an upload placeholder.",
+            "if": {
+                "required": [
+                    "aggregation_in_progress"
+                ]
+            },
+            "else": {
+                "required": [
+                    "Classification",
+                    "Oncogenes",
+                    "creator",
+                    "description",
+                    "views"
+                ]
+            }
+        },
+        {
+            "description": "A project with results: neither a placeholder nor an empty project.",
+            "if": {
+                "anyOf": [
+                    {
+                        "required": [
+                            "aggregation_in_progress"
+                        ]
+                    },
+                    {
+                        "properties": {
+                            "EMPTY?": {
+                                "const": true
+                            }
+                        },
+                        "required": [
+                            "EMPTY?"
+                        ]
+                    }
+                ]
+            },
+            "else": {
+                "required": [
+                    "alias_name",
+                    "downloads",
+                    "previous_versions",
+                    "publication_link",
+                    "tarfile",
+                    "update_date"
+                ],
+                "dependencies": {
+                    "metadata_stored": [
+                        "aggregate_df",
+                        "reference_genome",
+                        "sample_data"
+                    ]
+                }
+            }
+        }
     ]
 }

@@ -1034,9 +1034,11 @@ Built (2026-12-08): the sample page lists each field with a value, and each
 field whose text did not match or disagreed, with its source in words and a
 confidence mark; fields nothing stated share one "Not stated" line, and a
 field that does not apply (a model for patient tissue) is left out. The
-project page's metadata summary shows standardized cancer types by default,
-with the uploaded text one click away, and the share of samples standardized
-for eight fields; a type links to a search of the project by OncoTree code.
+project page's metadata summary shows standardized values by default, with the
+uploaded metadata one click away: the samples per cancer type, and (since
+2026-12-15) a breakdown of each other field whose value varies, with the
+fields that have one value on a single line. A value links to a search of the
+project for its samples.
 The TSV appends, after every uploaded column, `std_<field>` columns in the
 API's values (codes, enumeration values) and one `std_<field>_source` per
 field: `source/confidence` (`synonym/medium`, `id_lookup/high`, `human`), or

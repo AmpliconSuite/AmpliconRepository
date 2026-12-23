@@ -59,7 +59,7 @@ import logging
 
 from .gridfs_backlinks import METADATA_FIELD, PROJECT_ID, REUSED_BY, as_object_id, iter_backlinks
 from .project_status import TOMBSTONE, classify
-from .project_version_cleanup import iter_gridfs_file_ids
+from .project_samples import version_file_ids
 
 #: Where a stored file's content hash lives on its fs.files row.
 SHA256 = 'sha256'
@@ -281,7 +281,7 @@ def files_still_needed(projects, fs_files, victim, candidate_ids, also_going=())
         document = projects.find_one({'_id': doc_id})
         if document is None:
             continue
-        needed |= candidates & set(iter_gridfs_file_ids(document))
+        needed |= candidates & set(version_file_ids(document))
         if doc_id in claimed_by and _in_progress(document):
             needed |= claimed_by[doc_id]
     return needed

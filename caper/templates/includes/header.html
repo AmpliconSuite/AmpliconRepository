@@ -3,6 +3,14 @@
     {{ SERVER_IDENTIFICATION_BANNER | safe }}
 </div>
 {% endif %}
+{% if SHUTDOWN_PENDING %}
+{# Shutdown mode (Admin > Server > Shutdown & Registration): every page says so. #}
+<div class="shutdown-banner" role="status"
+     style="width: 100%; background-color: #fff3cd; color: #664d03; border-bottom: 1px solid #ffe69c; text-align: center; padding: 8px 10px; font-weight: 500;">
+    <i class="fa fa-wrench" aria-hidden="true"></i>
+    Site undergoing maintenance. Some features may be unavailable for a few minutes.
+</div>
+{% endif %}
 
 <style>
 /* Modal styles */
@@ -141,24 +149,67 @@
             <ul class="navbar-nav ">
              <li class="dropdown">
                    <a href="#" class="nav-link dropdown-toggle " data-toggle="dropdown" role="button" aria-haspopup="false" >Admin</a>
-                <ul class="dropdown-menu dropdown-menu-right" style="margin-top:0px;">
+                {% comment %}
+                Grouped so the menu says what each tool does before it is opened:
+                reports apart from the tools that change data, and the two
+                irreversible ones last, in red, under their own heading.
+                {% endcomment %}
+                <ul class="dropdown-menu dropdown-menu-right admin-menu" style="margin-top:0px;">
+                    <li class="dropdown-header">Content</li>
                     <li class="dropdown-item "><a href="/admin-all-projects/">All Projects</a></li>
                     <li class="dropdown-item "><a href="/admin-featured-projects">Featured Projects</a></li>
-                    <li class="dropdown-item "><a href="/admin-delete-project">Permanently Delete Projects</a></li>
-                    <li class="dropdown-item "><a href="/admin-delete-user">Delete User</a></li>
+                    <li class="dropdown-item "><a href="/admin-harmonization/">Metadata Harmonization</a></li>
+                    <li class="dropdown-item "><a href="/admin-sendemail">Send Email</a></li>
+
+                    <li class="dropdown-header">Reports</li>
                     <li class="dropdown-item "><a href="/admin-stats">Usage Stats</a></li>
                     <li class="dropdown-item "><a href="/admin-project-files-report/">Project Auditing</a></li>
+                    <li class="dropdown-item "><a href="/admin-audit-log/">Audit Log</a></li>
                     <li class="dropdown-item "><a href="/admin-file-ownership/">File Ownership &amp; Orphans</a></li>
                     <li class="dropdown-item "><a href="/admin-cnv-coverage/">CNV Coverage</a></li>
-                    <li class="dropdown-item "><a href="/admin-harmonization/">Metadata Harmonization</a></li>
-                    <li class="dropdown-item "><a href="/admin-backups/">Download Backups</a></li>
-                    <li class="dropdown-item "><a href="/admin-version-details">Server Details</a></li>
-                    <li class="dropdown-item "><a href="/data-qc">Data Quality Check</a></li>
-                    <li class="dropdown-item "><a href="/admin-clear-cache/">Cache Management</a></li>
-                    <li class="dropdown-item "><a href="/admin-sendemail">Send Email</a></li>
-                    <li class="dropdown-item "><a href="/admin-prepare-shutdown">Server Settings</a></li>
 
+                    <li class="dropdown-header">Maintenance (changes data)</li>
+                    <li class="dropdown-item "><a href="/data-qc">Data Repair</a></li>
+                    <li class="dropdown-item "><a href="/admin-clear-cache/">Cache Management</a></li>
+
+                    <li class="dropdown-header">Server</li>
+                    <li class="dropdown-item "><a href="/admin-prepare-shutdown">Shutdown &amp; Registration</a></li>
+                    <li class="dropdown-item "><a href="/admin-version-details">Server Details</a></li>
+                    <li class="dropdown-item "><a href="/admin-backups/">Download Backups</a></li>
+
+                    <li class="dropdown-header admin-menu-danger-header">Permanent removal</li>
+                    <li class="dropdown-item admin-menu-danger"><a href="/admin-delete-project">Permanently Delete Projects</a></li>
+                    <li class="dropdown-item admin-menu-danger"><a href="/admin-delete-user">Delete User</a></li>
                 </ul>
+                <style>
+                    /* style.css forces every menu link grey with !important, so
+                       the danger colour needs the same weight to show. */
+                    .custom-bootstrap-menu .admin-menu {
+                        max-height: calc(100vh - 80px);
+                        overflow-y: auto;
+                    }
+                    .custom-bootstrap-menu .admin-menu .dropdown-header {
+                        font-size: 0.72rem;
+                        font-weight: 600;
+                        letter-spacing: 0.04em;
+                        text-transform: uppercase;
+                        color: #6c757d;
+                        padding: 0.6rem 1rem 0.2rem;
+                    }
+                    .custom-bootstrap-menu .admin-menu .dropdown-header:not(:first-child) {
+                        border-top: 1px solid #e9ecef;
+                        margin-top: 0.3rem;
+                    }
+                    .custom-bootstrap-menu .admin-menu .admin-menu-danger-header {
+                        color: #b02a37;
+                    }
+                    .custom-bootstrap-menu .admin-menu .admin-menu-danger > a {
+                        color: #b02a37 !important;
+                    }
+                    .custom-bootstrap-menu .admin-menu .admin-menu-danger > a:hover {
+                        color: #842029 !important;
+                    }
+                </style>
 
                 </li>
             </ul>

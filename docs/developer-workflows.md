@@ -138,6 +138,27 @@ On prod the container is `amplicon-prod` and the database `caper`; `on` and
 `off` there are prod writes. Its docstring explains why "no running tasks" means
 no task younger than about an hour.
 
+While the flag is on, every page shows a maintenance banner, and
+`caper/caper/shutdown_guard.py` refuses on the server every POST, PUT, PATCH or
+DELETE that it does not list as allowed. That covers uploads, deletes, account
+deletion, the data-QC repairs, featuring a project, clearing caches, the
+per-project settings, and any form added later. A batch sample download that
+would be emailed is refused by `batch_sample_download` itself.
+
+Allowed: searching, downloads and the download check, choosing projects for a
+co-amplification graph, the upload page's metadata-sheet check, signing in and
+out and the rest of `/accounts/` (except closing an account and changing an
+email address), the API token, the replace tool's status and keep-current
+reads, the previews of schema repairs and of a user deletion, and this toggle.
+Reading pages still writes the view and download counters and a project page's
+cached fields; that is allowed on purpose.
+
+A browser form is sent back with the refusal message; a JSON caller or a page
+script gets a 503 with `Retry-After`. Before 2026-12-17 the guard listed what it
+refused instead, and that list missed featuring, cache clearing and deleting a
+saved audit report. Management commands and maintenance scripts don't go
+through the web server; the operator lock covers those.
+
 ## Running manage.py on a server
 
 Every `manage.py` start, a read-only `shell` or `--check` included, runs the

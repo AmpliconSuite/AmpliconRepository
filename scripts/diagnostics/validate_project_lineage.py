@@ -67,13 +67,17 @@ from caper.project_status import (                                 # noqa: E402
     PRIOR_VERSION_QUERY, SUPERSEDED, TOMBSTONE, classify,
     is_reachable_by_url, iter_lineage_references,
 )
+from caper.project_samples import (                                # noqa: E402
+    RUNS, ROW_FIELDS, MissingSampleRows, version_file_ids,
+)
 from caper.project_version_cleanup import iter_gridfs_file_ids     # noqa: E402
-from caper import project_fields                                   # noqa: E402
+from caper import project_fields, project_samples                  # noqa: E402
 
 # Fields big enough to matter: a project document averages 690 KB on production
 # and almost all of that is these three.  The invariants below need none of them
-# except the GridFS ids inside 'runs', which get their own streaming pass.
-_HEAVY_FIELDS = ('runs', 'aggregate_df', 'sample_data')
+# except the GridFS ids inside the sample rows, which get their own streaming
+# pass.
+_HEAVY_FIELDS = (RUNS, 'aggregate_df', 'sample_data')
 
 # GridFS ids are looked up in batches rather than one query per file: prod
 # holds 1,065,019 files and a per-file round trip would take hours.
@@ -145,12 +149,25 @@ class Snapshot:
         # doc id -> the GridFS ids it names.  Streamed one document at a time so
         # the heavy field is never held for more than one document.
         self.gridfs_ids = {}
+        self.rows_missing = []     # ids of documents I22 reports
         self.gridfs_skipped = skip_gridfs
         if not skip_gridfs:
-            cursor = collection.find({}, {field: 1 for field in _HEAVY_FIELDS +
-                                          ('tarfile',)}).batch_size(10)
+            # ROW_FIELDS carries the tombstone markers as well as the rows:
+            # without them a tombstone, which has no rows, cannot be told from
+            # a document whose rows were left out, and the accessor refuses it.
+            fields = set(_HEAVY_FIELDS) | set(ROW_FIELDS) | {'tarfile'}
+            cursor = collection.find({}, {field: 1 for field in fields}).batch_size(10)
             for doc in cursor:
-                ids = sorted(set(iter_gridfs_file_ids(doc)))
+                try:
+                    ids = sorted(set(version_file_ids(doc)))
+                except MissingSampleRows:
+                    # I22's finding.  The document has no rows to walk, so
+                    # its other fields are walked one by one: the files it
+                    # does name still count for I12-I14 and I21, rather than
+                    # one malformed document stopping every check.
+                    self.rows_missing.append(doc['_id'])
+                    ids = sorted({oid for key, value in doc.items()
+                                  for oid in iter_gridfs_file_ids(value, key)})
                 if ids:
                     self.gridfs_ids[doc['_id']] = ids
 
@@ -1029,6 +1046,25 @@ class Invariant:
 
 _POINTERS = 'previous_version_id / next_version_id'
 
+def _check_i22(snap):
+    """Every document that is not a TOMBSTONE carries its sample rows.
+
+    The application reads a missing ``runs`` on a document that is not a
+    tombstone as an error, not as a version with no samples
+    (``caper.project_samples``): read as empty, it would tell a file deleter
+    that none of the version's sample files are in use.  That is safe only
+    while no such document exists, which is what this checks.  Measured
+    2026-12-17 on the primary, none existed: every document without the field
+    was a tombstone, 16 of 258 on prod and 14 of 187 on dev.
+    """
+    if snap.gridfs_skipped:
+        raise Unavailable('a run without --skip-gridfs')
+    return [Finding('I22', doc_id, snap.name(doc_id),
+                    'not a TOMBSTONE, and carries no sample rows: the '
+                    'application refuses to read it')
+            for doc_id in snap.rows_missing]
+
+
 INVARIANTS = (
     Invariant('I1', 'Every project document has status, current, delete, '
                     'version_chain_id, version_ordinal, is_latest -- all present',
@@ -1080,6 +1116,8 @@ INVARIANTS = (
                      'version sits beside it', check=_check_i20),
     Invariant('I21', 'No GridFS file is named by documents of more than one project',
               check=_check_i21),
+    Invariant('I22', 'Every document that is not a TOMBSTONE carries its sample rows',
+              check=_check_i22),
 )
 
 
@@ -1230,6 +1268,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     database, label = _connect(args.expect_db)
+    project_samples.read_from(database['projects'])
     lines = []
 
     def out(text=''):

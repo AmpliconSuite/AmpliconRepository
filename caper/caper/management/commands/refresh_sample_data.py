@@ -28,7 +28,7 @@ from bson import ObjectId, json_util
 from bson.errors import InvalidId
 from django.core.management.base import BaseCommand, CommandError
 
-from caper import feature_index, ops_lock
+from caper import feature_index, ops_lock, project_samples
 from caper.project_status import LIVE, status_query
 from caper.utils import (collection_handle_primary, replace_space_to_underscore,
                          sample_data_from_feature_list)
@@ -97,8 +97,10 @@ class Command(BaseCommand):
         query = status_query(LIVE, **fields)
 
         stale = []
-        for project in projects.find(query, {'project_name': 1, 'runs': 1, 'sample_data': 1, 'date': 1}):
-            new = rebuilt_sample_data(project.get('runs'))
+        projection = {'project_name': 1, 'sample_data': 1, 'date': 1,
+                      **{field: 1 for field in project_samples.ROW_FIELDS}}
+        for project in projects.find(query, projection):
+            new = rebuilt_sample_data(project_samples.rows(project))
             counts = changed_cells(project.get('sample_data'), new)
             if counts:
                 stale.append((project, new, counts))

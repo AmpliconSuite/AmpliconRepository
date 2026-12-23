@@ -23,13 +23,8 @@ from caper.project_status import LIVE, SUPERSEDED, TOMBSTONE, classify
 from test_project_version_cleanup import FakeHistoryCollection
 
 
-class Collection(FakeHistoryCollection):
-    """The fake, plus the ``.database.name`` the script asserts on."""
-
-    class _Database:
-        name = 'caper-dev'
-
-    database = _Database()
+# Its ``.database.name`` is the one the script asserts on.
+Collection = FakeHistoryCollection
 
 
 class _LockChecks(list):
@@ -64,13 +59,18 @@ def chain_of_two(purged=True):
     if purged:
         tombstone['payload_purged'] = True
     else:
+        # A version removed from history whose payload survives kept its whole
+        # document, sample rows included: the old path set the marker and
+        # removed nothing.
         tombstone['tarfile'] = ObjectId()
+        tombstone['runs'] = {}
     head = {
         '_id': head_id, 'project_name': 'p', 'date': '2026-02-01T00:00:00.000000',
         'delete': False, 'current': True,
         'version_chain_id': chain_id, 'version_ordinal': 2,
         'previous_version_id': old_id, 'next_version_id': None,
         'is_latest': True, 'previous_versions': [], 'tarfile': ObjectId(),
+        'runs': {},
     }
     return tombstone, head
 

@@ -3,6 +3,7 @@ import re
 
 from pymongo import MongoClient
 from .utils import *
+from . import project_samples
 from .project_status import LIVE, status_query
 from .sample_suggestions import MIN_QUERY, MAX_QUERY, match_rank, normalize_name
 from .sample_metadata_rows import with_metadata_on_every_row
@@ -410,7 +411,7 @@ def perform_search(genequery=None,
 
         _apply_project_name_query(query_obj, name_query)
 
-        private_projects = list(collection_handle.find(query_obj))
+        private_projects = list(collection_handle.find(query_obj, project_samples.WHOLE_DOCUMENT))
     else:
         private_projects = []
 
@@ -418,7 +419,7 @@ def perform_search(genequery=None,
 
     _apply_project_name_query(public_query, name_query)
 
-    public_projects = list(collection_handle.find(public_query))
+    public_projects = list(collection_handle.find(public_query, project_samples.WHOLE_DOCUMENT))
 
     # visibility_display drives the Private/Unlisted tag on the results table.  The
     # private list holds both 'private' and 'hidden_public' projects, so the tag is
@@ -433,11 +434,11 @@ def perform_search(genequery=None,
     for proj in private_projects:
         prepare_project_linkid(proj)
         proj['visibility_display'] = format_visibility_for_display(proj.get('private', True))
-        proj['sample_count_display'] = len(proj.get('runs') or {})
+        proj['sample_count_display'] = project_samples.sample_count(proj)
     for proj in public_projects:
         prepare_project_linkid(proj)
         proj['visibility_display'] = format_visibility_for_display(proj.get('private', False))
-        proj['sample_count_display'] = len(proj.get('runs') or {})
+        proj['sample_count_display'] = project_samples.sample_count(proj)
 
     # Fetch sample data based on new metadata fields
     public_sample_data = get_samples_from_features(
@@ -713,7 +714,7 @@ def get_samples_from_features(projects, genequery, classquery, metadata_sample_n
         # page rendered href="" -- one reverse() per project, not per row.
         project_url = reverse('project_page',
                               kwargs={'project_name': str(project_linkid)})
-        features = project['runs']
+        features = project_samples.rows(project)
         features_list = replace_space_to_underscore(with_metadata_on_every_row(features))
 
         # Collect zero-feature samples from the runs dict.

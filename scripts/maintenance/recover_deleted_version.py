@@ -75,7 +75,7 @@ from caper.project_status import (                                   # noqa: E40
     is_tombstone,
     status_flags,
 )
-from caper.project_version_cleanup import iter_gridfs_file_ids       # noqa: E402
+from caper.project_samples import version_file_ids                   # noqa: E402
 from caper.utils import collection_handle                            # noqa: E402
 
 # Everything build_deleted_version_tombstone() writes to mark a deleted
@@ -112,7 +112,7 @@ def describe(label, doc):
               f"{'  is_latest' if doc.get('is_latest') else ''}")
     else:
         print("  chain        : no lineage pointers on this document")
-    files = list(iter_gridfs_file_ids(doc))
+    files = list(version_file_ids(doc))
     print(f"  GridFS files : {len(files)}")
 
 

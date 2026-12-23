@@ -44,11 +44,13 @@ import logging
 from bson import ObjectId
 
 from .gridfs_backlinks import METADATA_FIELD, PROJECT_ID, as_object_id
-from .project_version_cleanup import iter_gridfs_file_ids
+from .project_samples import version_file_ids
 
 
 def _named_by(document):
-    return {str(file_id) for file_id in iter_gridfs_file_ids(document or {})}
+    if document is None:
+        return set()
+    return {str(file_id) for file_id in version_file_ids(document)}
 
 
 def discard_failed_upload_payload(projects, files, delete_file, project_id,
@@ -71,9 +73,15 @@ def discard_failed_upload_payload(projects, files, delete_file, project_id,
             if not candidate_id:
                 continue
             try:
-                document = projects.find_one({'_id': ObjectId(str(candidate_id))})
+                candidate_oid = ObjectId(str(candidate_id))
             except Exception:
-                document = None
+                # Not an ObjectId, so no document can have it as _id.
+                continue
+            # A lookup that fails is not a lookup that found nothing: it
+            # raises to the handler below, which keeps the whole payload. Read
+            # as "no such document", it would release the files the rollback
+            # version still names.
+            document = projects.find_one({'_id': candidate_oid})
             if document is not None:
                 keep |= _named_by(document)
 

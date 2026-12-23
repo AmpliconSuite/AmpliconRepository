@@ -71,9 +71,10 @@ from caper import ops_lock  # noqa: E402
 from caper.project_version_cleanup import (
     GRIDFS_FILE_KEYS,
     delete_gridfs_file_in_batches,
-    iter_gridfs_file_ids,
     protected_id_strings,
 )
+from caper import project_samples
+from caper.project_samples import version_file_ids
 from caper.publication_versions import is_protected
 # Same reason for project_status: every protection rule below used to be a
 # hand-written copy of a query in caper/utils.py, and the copy is what drifted.
@@ -339,7 +340,7 @@ def collect_retained_file_ids(all_projects, orphaned_ids):
     for project in all_projects:
         if str(project['_id']) in orphaned_ids:
             continue
-        for file_id in iter_gridfs_file_ids(project):
+        for file_id in version_file_ids(project):
             retained.add(str(file_id))
     return retained
 
@@ -350,8 +351,9 @@ def delete_gridfs_files_for_project(delete_file, project,
     Delete every GridFS file the *project* document names — the tarfile, the
     per-sample feature files, and the directory-shaped payloads.
 
-    The traversal is the application's own: `iter_gridfs_file_ids` walks the
-    whole document rather than a list of key names maintained here.  The
+    The traversal is the application's own: `version_file_ids` walks the
+    whole document, sample rows included, rather than a list of key names
+    maintained here.  The
     hand-written list this replaced was missing 8 canonical keys, including
     'Run metadata JSON' (120,726 live values on prod) and
     'Reconstruction directory' (33,758) — every cleanup silently left those
@@ -372,7 +374,7 @@ def delete_gridfs_files_for_project(delete_file, project,
     file_ids = []
     seen = set()
     shared = 0
-    for file_id in iter_gridfs_file_ids(project):
+    for file_id in version_file_ids(project):
         if file_id in seen:
             continue
         seen.add(file_id)
@@ -498,6 +500,7 @@ def main():
     if args.execute:
         ops_lock.require(db_handle, 'cleanup_orphaned_projects --execute', args.no_lock)
     collection = db_handle['projects']
+    project_samples.read_from(collection)
 
     # This script opens its own connection, so it binds the application's
     # batched deleter to its own collections rather than reaching for
@@ -571,6 +574,10 @@ def main():
     # cleaned up.  See collect_retained_file_ids() for why this is empty of
     # consequence today and will not stay that way.
     retained_file_ids = collect_retained_file_ids(all_projects, orphaned_ids)
+    # Every orphan's rows are read now, before Phase 2 deletes anything, so a
+    # document loaded without them stops the run instead of stopping it halfway.
+    for project in orphaned_lookup.values():
+        project_samples.rows(project)
     logger.info(f"  GridFS ids held by surviving projects : "
                 f"{len(retained_file_ids)}")
 
@@ -637,7 +644,7 @@ def main():
                 logger.info("    [DRY RUN] Would delete MongoDB document")
             else:
                 try:
-                    collection.delete_one({'_id': ObjectId(pid)})
+                    project_samples.delete_version(collection, {'_id': ObjectId(pid)})
                     logger.info("    Deleted MongoDB document")
                 except Exception as e:
                     logger.error(f"    Failed to delete MongoDB document: {e}")

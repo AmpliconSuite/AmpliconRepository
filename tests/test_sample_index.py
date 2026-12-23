@@ -23,7 +23,7 @@ property the fallback depends on.
 import pytest
 from bson.objectid import ObjectId
 
-from caper import feature_index, utils
+from caper import feature_index, project_samples, utils
 from caper.feature_index import (
     DERIVED_COLLECTIONS,
     DERIVED_DRIFT_CHECKS,
@@ -133,7 +133,13 @@ def test_the_name_is_the_first_feature_that_has_one():
 
 def test_runs_that_is_not_a_dict_yields_no_documents():
     assert sample_documents_for_project({'_id': ObjectId(), 'runs': []}) == []
-    assert sample_documents_for_project({'_id': ObjectId()}) == []
+    assert sample_documents_for_project({'_id': ObjectId(), 'runs': 'not a dict'}) == []
+
+
+def test_a_project_loaded_without_its_rows_is_refused_not_indexed_as_empty():
+    from caper.project_samples import MissingSampleRows
+    with pytest.raises(MissingSampleRows):
+        sample_documents_for_project({'_id': ObjectId()})
 
 
 def test_the_copy_is_a_derived_collection_the_drift_check_covers():
@@ -303,7 +309,7 @@ def test_reindexing_replaces_the_copy(indexed_project, mongo_collection):
     assert sample_index_handle.count_documents({'project_id': project_id}) == len(RUNS)
 
     renamed = dict(indexed_project)
-    renamed['runs'] = {'only_run': [_feature('epsilon', 'epsilon_amplicon1')]}
+    project_samples.set_rows(renamed, {'only_run': [_feature('epsilon', 'epsilon_amplicon1')]})
     index_project(renamed)
     remaining = list(sample_index_handle.find({'project_id': project_id}))
     assert [d['run_key'] for d in remaining] == ['only_run']

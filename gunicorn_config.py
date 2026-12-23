@@ -181,3 +181,12 @@ def post_fork(server, worker):
                 "Resumed %d interrupted version payload purge(s)", resumed)
     except Exception:
         server.log.exception("Could not resume pending version payload purges")
+
+    # Sample documents an interrupted save or delete left behind (#735). The
+    # first worker only: the sweep is safe to repeat but reads every set.
+    if worker.age == 1:
+        try:
+            from caper.project_samples import start_sweep
+            start_sweep()
+        except Exception:
+            server.log.exception("Could not start the sweep of leftover sample documents")

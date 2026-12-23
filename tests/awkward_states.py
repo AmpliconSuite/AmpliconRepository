@@ -55,8 +55,10 @@ if os.path.join(_REPO_ROOT, 'caper') not in sys.path:
 
 from bson import ObjectId                                  # noqa: E402
 
+from caper import project_samples                          # noqa: E402
 from caper.project_status import (                         # noqa: E402
-    DETACHED, LIVE, SOFT_DELETED, SUPERSEDED, TOMBSTONE, status_flags,
+    DETACHED, LIVE, SOFT_DELETED, SUPERSEDED, TOMBSTONE, is_tombstone,
+    status_flags,
 )
 
 # Stamped on every document and every GridFS file this module writes.  Purging
@@ -105,10 +107,15 @@ class Shape:
 def _document(name, flags, **extra):
     """A project document with the fields every consumer assumes are present.
 
-    Deliberately small: no ``runs``, because the awkward states are all about
-    the status and lineage fields, and a realistic 690 KB document would make
-    the fixtures slow to build and hard to read.  Shapes that need a
+    Deliberately small: no sample rows, because the awkward states are all
+    about the status and lineage fields, and a realistic 690 KB document would
+    make the fixtures slow to build and hard to read.  Shapes that need a
     payload say so with ``PAYLOAD``.
+
+    No rows is an empty ``runs``, not an absent one, except on a tombstone.
+    That is what every database holds (measured 2026-12-17: every document
+    without the field is a tombstone, on prod, dev and local), and the
+    application refuses a document that is neither (``project_samples``).
     """
     doc = {
         'project_name': name,
@@ -132,6 +139,8 @@ def _document(name, flags, **extra):
     }
     doc.update(flags)
     doc.update(extra)
+    if not is_tombstone(doc):
+        doc.setdefault(project_samples.RUNS, {})
     return doc
 
 

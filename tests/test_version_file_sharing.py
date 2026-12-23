@@ -310,6 +310,64 @@ def test_admin_permanent_delete_keeps_what_another_version_names(versions):
     assert not _rows(_ids(v1) - _ids(v2))
 
 
+def test_a_permanent_delete_takes_only_files_it_asked_about(versions, monkeypatch):
+    """The version is saved again in between, and now names a file of v1's."""
+    from caper import project_samples, views_admin
+    v1, v2 = versions(), versions(changed={'S1', 'S2'})
+    shared = sorted(_ids(v1) - _ids(v2), key=str)[0]
+    document = utils.collection_handle_primary.find_one({'_id': v2['_id']})
+    real, asked = views_admin.still_needed_here, []
+
+    def still_needed(project, file_ids):
+        asked.extend(file_ids)
+        answer = real(project, asked)
+        rows = project_samples.rows(utils.collection_handle_primary.find_one({'_id': v2['_id']}))
+        next(iter(rows.values()))[0]['Feature_BED_file'] = shared
+        project_samples.save_rows(utils.collection_handle_primary, {'_id': v2['_id']}, rows)
+        return answer
+    monkeypatch.setattr(views_admin, 'still_needed_here', still_needed)
+    views_admin.admin_permanent_delete_project(str(v2['_id']), document, 'x')
+    assert shared not in asked
+    assert set(_rows(_ids(v1))) == _ids(v1), 'a file of the surviving version was deleted'
+
+
+def test_deleting_versions_in_the_new_shape_takes_their_samples_and_nothing_else(
+        versions, request_factory, test_user, monkeypatch):
+    """Through the site's own views: a version deleted from the history table,
+    then the project deleted for good (#735)."""
+    from caper import project_samples
+    from caper.views_admin import admin_permanent_delete_project
+    monkeypatch.setattr(project_samples, 'MODE', project_samples.SAMPLES)
+    projects = utils.collection_handle_primary
+    samples = project_samples.store.samples_of(projects)
+    v1, v2, v3 = versions(), versions(changed={'S2'}), versions()
+    ids = [v['_id'] for v in (v1, v2, v3)]
+
+    def stored():
+        return [samples.count_documents({'project_id': i}) for i in ids]
+
+    def files_of(project_id):
+        """Loaded as pages load it, so the answer comes from the samples."""
+        return set(project_samples.version_file_ids(
+            projects.find_one({'_id': project_id}, {'runs': 0})))
+    assert stored() == [2, 2, 2]
+    files = [files_of(i) for i in ids]
+    assert all(files)
+
+    request = request_factory.post(f'/project/{ids[2]}/delete_version/{ids[0]}')
+    request.user = test_user
+    assert views.delete_project_version(request, str(ids[2]), str(ids[0])).status_code == 200
+    assert stored() == [0, 2, 2]
+    assert classify(projects.find_one({'_id': ids[0]})) == TOMBSTONE
+    assert [set(_rows(files_of(i))) for i in ids[1:]] == files[1:], 'a file in use was deleted'
+
+    document = projects.find_one({'_id': ids[1]}, {'runs': 0})
+    admin_permanent_delete_project(str(ids[1]), document, document['project_name'])
+    assert stored() == [0, 0, 2]
+    assert set(_rows(files_of(ids[2]))) == files[2]
+    assert not _rows(files[1] - files[2]), 'a file only the deleted version named is left'
+
+
 def _length(file_ids):
     return sum(row.get('length', 0) for row in _rows(file_ids).values())
 
