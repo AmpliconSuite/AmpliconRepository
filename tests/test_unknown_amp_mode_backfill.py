@@ -353,3 +353,57 @@ def test_an_archive_made_from_a_directory_s_dot_is_read(stored_archive, tmp_path
             tmp_path / 'results' / 'run.json')
     finally:
         delete_gridfs_file(archive)
+
+
+# ---------------------------------------------------------------------------
+# Samples renamed to aliases after AC ran (PCAWG-Kim2023 on dev, 12-23: 0 of
+# 313 samples matched by name, all 1,155 regions dropped)
+# ---------------------------------------------------------------------------
+
+ALIASED = {'sample_1': [{'Sample name': 'ALIAS1', 'Feature ID': 'U1_amplicon1_ecDNA_1',
+                         'Classification': 'ecDNA', 'AA amplicon number': 1},
+                        {'Sample name': 'ALIAS1', 'Feature ID': 'U1_amplicon2_Linear_1',
+                         'Classification': 'Linear amplification', 'AA amplicon number': 2}]}
+
+
+def test_a_renamed_sample_pairs_with_the_name_its_feature_ids_begin_with():
+    assert backfill.renamed_samples(ALIASED) == {'U1': 'ALIAS1'}
+    assert backfill.renamed_samples(json.loads(RUN)['runs']) == {}
+
+
+def test_a_name_that_pairs_with_two_is_left_unmatched():
+    runs = {'a': [{'Sample name': 'X', 'Feature ID': 'U1_amplicon1_ecDNA_1'}],
+            'b': [{'Sample name': 'Y', 'Feature ID': 'U1_amplicon2_BFB_1'}],
+            'c': [{'Sample name': 'Z', 'Feature ID': 'U2_amplicon1_ecDNA_1'},
+                  {'Sample name': 'Z', 'Feature ID': 'U3_amplicon1_ecDNA_1'}]}
+    assert backfill.renamed_samples(runs) == {}
+
+
+@pytest.mark.integration
+def test_a_renamed_sample_s_regions_are_found_and_filed_under_its_alias(tmp_path):
+    work = tmp_path / 'work'
+    (work / 'results').mkdir(parents=True)
+    (work / 'results' / 'run.json').write_text(json.dumps({'runs': ALIASED}))
+    (work / 'results' / 'U1_gene_list.tsv').write_text(GENES.replace('S1\t', 'U1\t'))
+    (work / 'results' / 'U1_amplicon1_unknown_1_intervals.bed').write_text('chr11\t1\t500\n')
+    block, base = backfill.block_from_archive(str(work / 'results' / 'run.json'), ALIASED,
+                                              None, str(work))
+    assert list(block['regions']) == ['ALIAS1'] and block['report']['renamed_samples'] == 1
+    regions, report = unknown_amp_mode.prepare(block, ALIASED, base, lambda path, sample: ObjectId())
+    assert report['not_in_project'] == 0
+    (record,) = regions['sample_1']
+    assert record['parent_feature_ids'] == ['U1_amplicon1_ecDNA_1']
+    assert isinstance(record[BED_KEY], ObjectId)
+
+
+def test_an_archive_s_own_block_under_ac_names_is_filed_under_aliases():
+    block = {'format': 1, 'regions': {'U1': [{'amplicon_number': 1}]}, 'report': {}}
+    moved, count = backfill._under_row_names(block, ALIASED)
+    assert list(moved['regions']) == ['ALIAS1'] and count == 1
+    assert list(block['regions']) == ['U1']     # the caller's block is not changed
+
+
+def test_resource_forks_are_not_taken_for_ac_files():
+    assert not backfill._wanted('c/._COLO320DM_LC_gene_list.tsv')
+    assert not backfill._wanted('c/._COLO320DM_LC_amplicon1_unknown_1_intervals.bed')
+    assert backfill._wanted('c/COLO320DM_LC_gene_list.tsv')

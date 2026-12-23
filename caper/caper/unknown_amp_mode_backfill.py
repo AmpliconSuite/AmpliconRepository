@@ -34,6 +34,7 @@ import datetime
 import json
 import logging
 import os
+import re
 import shutil
 import tarfile
 import tempfile
@@ -74,7 +75,45 @@ NOT_SAVED = (NO_RUN_FILE, NO_AC_FILES, UNREADABLE, CHANGED, LISTED_WITHOUT_STATU
 
 def _wanted(name):
     base = os.path.basename(name)
+    if base.startswith('._'):
+        return False    # macOS resource forks that tar on a Mac adds; never AC's
     return base == 'run.json' or base.endswith(GENE_LIST_SUFFIX) or is_region_bed(base)
+
+
+_PARENT_FEATURE_ID = re.compile(r'^(?P<sample>.+)_amplicon\d+_(?:ecDNA|BFB)_\d+$')
+
+
+def renamed_samples(archive_runs):
+    """``{name in AC's files: Sample name in the rows}`` for samples renamed after AC ran.
+
+    Renaming to aliases changes ``Sample name`` and never ``Feature ID``, which
+    still begins with the name AC wrote its files under.  Only one-to-one pairs
+    count; a name that pairs with two is left unmatched.
+    """
+    pairs = {}
+    for rows in archive_runs.values():
+        for row in rows or ():
+            match = _PARENT_FEATURE_ID.match(str(row.get('Feature ID', '')))
+            name = row.get('Sample name')
+            if match and name is not None and match['sample'] != str(name):
+                pairs.setdefault(match['sample'], set()).add(str(name))
+    one_to_one = {ac: names.pop() for ac, names in pairs.items() if len(names) == 1}
+    taken = [name for name in one_to_one.values()]
+    return {ac: name for ac, name in one_to_one.items() if taken.count(name) == 1}
+
+
+def _under_row_names(block, archive_runs):
+    """*block* with regions filed under AC's names moved to the rows' names."""
+    renamed = renamed_samples(archive_runs)
+    if not renamed or not isinstance(block, dict) or not isinstance(block.get('regions'), dict):
+        return block, 0
+    row_names = {str(row.get('Sample name')) for rows in archive_runs.values() for row in rows or ()}
+    regions, moved = {}, 0
+    for sample, records in block['regions'].items():
+        if str(sample) not in row_names and str(sample) in renamed:
+            sample, moved = renamed[str(sample)], moved + 1
+        regions.setdefault(sample, []).extend(records or ())
+    return {**block, 'regions': regions}, moved
 
 
 def _plain(name):
@@ -128,7 +167,7 @@ def block_from_archive(run_file, archive_runs, block, root):
     """
     results_dir = os.path.dirname(run_file)
     if block is not None:
-        return block, results_dir
+        return _under_row_names(block, archive_runs)[0], results_dir
     base = results_dir
     gene_lists, beds = find_inputs(base)
     if not gene_lists and not beds:
@@ -136,9 +175,16 @@ def block_from_archive(run_file, archive_runs, block, root):
         gene_lists, beds = find_inputs(base)
     if not gene_lists and not beds:
         return None, None
-    return unknown_amp_mode_regions(
-        gene_lists, beds, (row for rows in archive_runs.values() for row in rows),
-        relative_to=base), base
+    rows = [row for found in archive_runs.values() for row in found or ()]
+    # Each parent row once more under the name AC used, so a renamed sample's
+    # regions find their parents; they are then filed under the row's name.
+    ac_name = {name: ac for ac, name in renamed_samples(archive_runs).items()}
+    rows += [{**row, 'Sample name': ac_name[str(row.get('Sample name'))]}
+             for row in rows if str(row.get('Sample name')) in ac_name]
+    made = unknown_amp_mode_regions(gene_lists, beds, rows, relative_to=base)
+    made, moved = _under_row_names(made, archive_runs)
+    made.setdefault('report', {})['renamed_samples'] = moved
+    return made, base
 
 
 def _parent_amplicons(rows):
@@ -300,6 +346,7 @@ def backfill_version(projects, fs, fs_files, doc, *, apply, undo_log=None, delet
         for key in ('beds_not_stored', 'not_in_project', 'without_parent_row'):
             report[key] = prepared.get(key, 0)
         report['dropped_without_parent'] = len(made.get('dropped_without_parent') or ())
+        report['renamed_samples'] = made.get('renamed_samples', 0)
         stored_rows = project_samples.rows(doc)
         regions = kept_for_version(regions, archive_runs, stored_rows, report)
         report['regions'] = sum(len(records) for records in regions.values())
