@@ -175,7 +175,11 @@ def block_from_archive(run_file, archive_runs, block, root):
         gene_lists, beds = find_inputs(base)
     if not gene_lists and not beds:
         return None, None
-    rows = [row for found in archive_runs.values() for row in found or ()]
+    # The aggregator reads amplicon numbers as ints; older stored run.json files
+    # hold floats (3.0), which it would take for no number and drop every region.
+    rows = [{**row, 'AA amplicon number': amplicon_int(row.get('AA amplicon number'))}
+            if isinstance(row.get('AA amplicon number'), float) else row
+            for found in archive_runs.values() for row in found or ()]
     # Each parent row once more under the name AC used, so a renamed sample's
     # regions find their parents; they are then filed under the row's name.
     ac_name = {name: ac for ac, name in renamed_samples(archive_runs).items()}
@@ -187,15 +191,29 @@ def block_from_archive(run_file, archive_runs, block, root):
     return made, base
 
 
+def amplicon_int(value):
+    """An AA amplicon number as an int: ``3``, ``'3'``, ``'amplicon3'``, and the
+    ``3.0`` that older stored run.json files hold; None for anything else."""
+    text = str(value).strip()
+    if text.startswith('amplicon'):
+        text = text[len('amplicon'):]
+    try:
+        return int(text)
+    except ValueError:
+        try:
+            number = float(text)
+        except ValueError:
+            return None
+        return int(number) if number.is_integer() else None
+
+
 def _parent_amplicons(rows):
     found = set()
     for row in rows or ():
         if str(row.get('Classification', '')).strip() in ('ecDNA', 'BFB'):
-            amplicon = row.get('AA_amplicon_number', row.get('AA amplicon number'))
-            try:
-                found.add(int(str(amplicon).replace('amplicon', '')))
-            except ValueError:
-                pass
+            amplicon = amplicon_int(row.get('AA_amplicon_number', row.get('AA amplicon number')))
+            if amplicon is not None:
+                found.add(amplicon)
     return found
 
 

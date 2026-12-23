@@ -4,6 +4,7 @@ The fixture project is uploaded as the site does it, which stores its regions;
 each test then makes it look like a version stored before that, and backfills.
 """
 
+import collections
 import json
 
 import pytest
@@ -407,3 +408,29 @@ def test_resource_forks_are_not_taken_for_ac_files():
     assert not backfill._wanted('c/._COLO320DM_LC_gene_list.tsv')
     assert not backfill._wanted('c/._COLO320DM_LC_amplicon1_unknown_1_intervals.bed')
     assert backfill._wanted('c/COLO320DM_LC_gene_list.tsv')
+
+
+# Older stored run.json files hold amplicon numbers as floats (CCLE, CUGA, HMF
+# on dev, 12-23): the aggregator's own parsing drops every region of those.
+
+def test_amplicon_numbers_are_read_in_every_stored_spelling():
+    assert [backfill.amplicon_int(v) for v in (3, '3', 'amplicon3', 3.0, '3.0', 3.5, None, 'x')] == \
+        [3, 3, 3, 3, 3, None, None, None]
+
+
+@pytest.mark.integration
+def test_float_amplicon_numbers_still_find_their_parents(tmp_path):
+    runs = json.loads(RUN)['runs']
+    runs['sample_1'][0]['AA amplicon number'] = 1.0
+    work = tmp_path / 'work'
+    (work / 'results').mkdir(parents=True)
+    (work / 'results' / 'run.json').write_text(json.dumps({'runs': runs}))
+    (work / 'results' / 'p_gene_list.tsv').write_text(GENES)
+    block, _ = backfill.block_from_archive(str(work / 'results' / 'run.json'), runs, None, str(work))
+    assert [r['amplicon_number'] for r in block['regions']['S1']] == [1]
+    assert not block['report']['dropped_without_parent']
+    stored = {'sample_1': [{'Sample_name': 'S1', 'Classification': 'ecDNA', 'AA_amplicon_number': 1.0,
+                            'Feature_ID': 'S1_amplicon1_ecDNA_1'}]}
+    report = collections.Counter()
+    regions = {'sample_1': [{'amplicon_number': 1, 'parent_feature_ids': ['S1_amplicon1_ecDNA_1']}]}
+    assert backfill.kept_for_version(regions, runs, stored, report) == regions
