@@ -86,9 +86,12 @@ _PARENT_FEATURE_ID = re.compile(r'^(?P<sample>.+)_amplicon\d+_(?:ecDNA|BFB)_\d+$
 def renamed_samples(archive_runs):
     """``{name in AC's files: Sample name in the rows}`` for samples renamed after AC ran.
 
-    Renaming to aliases changes ``Sample name`` and never ``Feature ID``, which
-    still begins with the name AC wrote its files under.  Only one-to-one pairs
-    count; a name that pairs with two is left unmatched.
+    Aggregator 8.3.0 and later rename ``Feature ID``, the gene list and the
+    result table along with ``Sample name``; earlier ones renamed only
+    ``Sample name``, so in archives they wrote ``Feature ID`` still begins with
+    the name AC wrote its files under (402 samples in the two dev versions
+    with renamed samples, both from 2023-2024; measured 2026-12-23).  Only one-to-one pairs count; a name that pairs with
+    two is left unmatched.
     """
     pairs = {}
     for rows in archive_runs.values():
@@ -373,8 +376,11 @@ def backfill_version(projects, fs, fs_files, doc, *, apply, undo_log=None, delet
         entries_before = list(doc.get(REGION_FILES) or ())
         listed_before = {entry.get(BED_KEY) for entry in entries_before}
         if not apply:
-            report['beds_to_store'] = sum(isinstance(r[BED_KEY], _Pending)
-                                          for records in regions.values() for r in records)
+            # At most: a predecessor saved earlier in the same run may share
+            # some, and a dry run has stored none to share (1,113 of 5,144 on
+            # dev, 2026-12-23).
+            report['beds_to_store_at_most'] = sum(isinstance(r[BED_KEY], _Pending)
+                                                  for records in regions.values() for r in records)
             report['listed_before'] = len(entries_before)
             return WOULD_SAVE, report
 
