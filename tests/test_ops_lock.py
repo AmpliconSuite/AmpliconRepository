@@ -396,6 +396,7 @@ WRITE_TOOLS = [
     'caper/caper/management/commands/project_samples.py',
     'caper/caper/management/commands/refresh_sample_data.py',
     'caper/caper/management/commands/repair_nan_metadata.py',
+    'caper/caper/management/commands/unknown_amp_mode.py',
 ]
 
 
