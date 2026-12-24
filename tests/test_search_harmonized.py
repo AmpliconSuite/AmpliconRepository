@@ -629,7 +629,7 @@ def test_the_values_rows_carry_are_pinned_to_the_schema_version():
     from caper.harmonize.indexing import flat_values
     resolver = query._resolver()
     keys = sorted(flat_values(resolver.resolve({}, {}), resolver.rules))
-    assert (feature_index.SCHEMA_VERSION, keys) == (10, [
+    assert (feature_index.SCHEMA_VERSION, keys) == (11, [
         'absent', 'age_years', 'assay_analyte', 'assay_read_type', 'assay_resolution', 'assay_strategy',
         'cancer_type', 'cancer_type_path', 'codel_1p19q', 'disease_state', 'groupings', 'h3_status',
         'has_os', 'idh_status', 'min_confidence_rank',

@@ -48,6 +48,12 @@ import pandas as pd
 from bson.objectid import ObjectId
 
 from .feature_index import (
+    FEATURE_ONLY,
+    IN_UNKNOWN_FEATURE,
+    ON_FEATURE,
+    UNKNOWN_FEATURE_GENES,
+    UNKNOWN_FEATURE_GENES_DISPLAY,
+    WITH_UNKNOWN_FEATURES,
     feature_index_handle,
     gene_term_clause,
     index_access_filter,
@@ -74,7 +80,7 @@ def can_serve(extra_metadata=None, **_ignored):
 # Gene terms
 # ---------------------------------------------------------------------------
 
-def _gene_clause(term):
+def _gene_clause(term, where=FEATURE_ONLY):
     """One gene term as a query clause.
 
     A term naming one gene matches that gene's NCBI Gene ID, so it finds the
@@ -91,11 +97,15 @@ def _gene_clause(term):
     has no wildcards: a ``*`` is literal text here, and the search page stops
     such a query before it gets this far (``gene_ids.BLOCKING_OUTCOMES``).
     """
-    clause, _resolution = gene_term_clause(term)
-    return clause or {'genes': term.upper()}
+    clause, _resolution = gene_term_clause(term, where)
+    if clause:
+        return clause
+    fallback = [{field: term.upper()} for field in
+                (('genes',) if where == FEATURE_ONLY else ('genes', UNKNOWN_FEATURE_GENES))]
+    return fallback[0] if len(fallback) == 1 else {'$or': fallback}
 
 
-def _gene_query(genequery):
+def _gene_query(genequery, where=FEATURE_ONLY):
     """Translate a gene query, preserving today's operator precedence.
 
     ``&`` wins over ``|`` regardless of position and the loser stays literal
@@ -110,15 +120,15 @@ def _gene_query(genequery):
 
     if '&' in genequery:
         terms = [term.strip() for term in genequery.split('&') if term.strip()]
-        clauses = [_gene_clause(term) for term in terms]
+        clauses = [_gene_clause(term, where) for term in terms]
         return clauses[0] if len(clauses) == 1 else {'$and': clauses}
 
     if '|' in genequery:
         terms = [term.strip() for term in genequery.split('|') if term.strip()]
-        clauses = [_gene_clause(term) for term in terms]
+        clauses = [_gene_clause(term, where) for term in terms]
         return clauses[0] if len(clauses) == 1 else {'$or': clauses}
 
-    return _gene_clause(genequery)
+    return _gene_clause(genequery, where)
 
 
 # ---------------------------------------------------------------------------
@@ -251,8 +261,11 @@ def _metadata_query(field_paths, pattern):
 def build_index_query(genequery=None, project_name=None, classquery=None, project_ids=None,
                       metadata_sample_name=None, metadata_sample_type=None,
                       metadata_cancer_type=None, metadata_tissue_origin=None,
-                      access=None, harmonized=None):
+                      access=None, harmonized=None, gene_where=FEATURE_ONLY):
     """The whole search as one query, or None when nothing can match.
+
+    *gene_where*: where a gene may match (``api_features.FEATURE_ONLY`` or
+    ``WITH_UNKNOWN_FEATURES``).
 
     None is returned rather than a query that matches nothing, because a name
     query that resolves to no names is a different situation from an empty
@@ -263,7 +276,7 @@ def build_index_query(genequery=None, project_name=None, classquery=None, projec
     if access:
         clauses.append(access)
 
-    gene_clause = _gene_query(genequery)
+    gene_clause = _gene_query(genequery, gene_where)
     if gene_clause:
         clauses.append(gene_clause)
 
@@ -370,6 +383,10 @@ def _result_row(row, project_url, cells=None):
         'project_name': row.get('project_name'),
         'project_linkid': row.get('project_id'),
         'project_url': project_url,
+        # #805: whether the searched gene is on this feature or only in its
+        # neighboring unknown amplification mode region, and that unknown feature's genes.
+        'matched_in': row.get('matched_in', ON_FEATURE),
+        'unknown_amp_mode_genes': row.get(UNKNOWN_FEATURE_GENES_DISPLAY) or [],
     }
 
 
@@ -431,10 +448,17 @@ def search_from_index(genequery=None, project_name=None, classquery=None, projec
                       metadata_sample_name=None, metadata_sample_type=None,
                       metadata_cancer_type=None, metadata_tissue_origin=None,
                       extra_metadata=None, include_no_amp=True, no_filter=False,
-                      user=None, gene_same_sample=False, harmonized=None):
+                      user=None, gene_same_sample=False, harmonized=None,
+                      include_unknown_amp_mode=False):
     """``perform_search``, served from the feature index.
 
-    Returns the same four keys with the same contents. The public/private split
+    Returns the same four keys with the same contents, and a fifth,
+    ``unknown_amp_mode``: ``{included, feature_samples, unknown_feature_only_samples}``,
+    the samples matching a gene on a feature and those matching it only in
+    a neighboring unknown amplification mode region (None when that could not
+    be counted).  With *include_unknown_amp_mode* the latter are among the
+    results, each row saying ``matched_in``; without it, they are what
+    asking for them would add. The public/private split
     is done on the rows rather than by running the query twice: one indexed
     query returns everything this user may see, and ``visibility`` on each row
     says which bucket it belongs in. The old path issues two queries because it
@@ -453,26 +477,66 @@ def search_from_index(genequery=None, project_name=None, classquery=None, projec
     if len(same_sample_terms) > 1:
         genequery = '|'.join(same_sample_terms)
 
-    def query_for(genes):
+    def query_for(genes, where=FEATURE_ONLY):
         query = build_index_query(
             genequery=genes, project_name=project_name, project_ids=project_ids, classquery=classquery,
             metadata_sample_name=metadata_sample_name,
             metadata_sample_type=metadata_sample_type,
             metadata_cancer_type=metadata_cancer_type,
             metadata_tissue_origin=metadata_tissue_origin,
-            access=access, harmonized=harmonized)
+            access=access, harmonized=harmonized, gene_where=where)
         if query is not None and filters:
             query = {'$and': [query, filters]} if query else filters
         return query
 
-    query = query_for(genequery)
-    if query is not None and len(same_sample_terms) > 1:
-        from .api_features import sample_keys_for_and
-        base = query_for(None)
-        keys = sample_keys_for_and(same_sample_terms, [base] if base else [])
-        query = {'$and': [query, {'sample_key': {'$in': sorted(keys)}}]} if keys else None
+    def search_query(where):
+        query = query_for(genequery, where)
+        if query is not None and len(same_sample_terms) > 1:
+            from .api_features import sample_keys_for_and
+            base = query_for(None)
+            keys = sample_keys_for_and(same_sample_terms, [base] if base else [], where)
+            query = {'$and': [query, {'sample_key': {'$in': sorted(keys)}}]} if keys else None
+        return query
+
+    # The genes of neighboring unknown amplification mode regions (#805) are
+    # matched only when asked for.  Either way the search says how many more
+    # samples they add, or would add: matching them only widens each gene
+    # term, so the feature-only rows are a subset of the others.
+    feature_query = search_query(FEATURE_ONLY)
+    widened = feature_query
+    countable = True
+    if genequery:
+        try:
+            widened = search_query(WITH_UNKNOWN_FEATURES)
+        except Exception as error:
+            from .api_features import FeatureQueryError
+            # A same-sample AND the unknown features widen past what it will intersect:
+            # refused when asked for, otherwise left uncounted.
+            if include_unknown_amp_mode or not isinstance(error, FeatureQueryError):
+                raise
+            countable = False
+    query = widened if include_unknown_amp_mode else feature_query
 
     rows = [] if query is None else list(feature_index_handle.find(query))
+
+    on_feature = None
+    if include_unknown_amp_mode and query is not feature_query:
+        on_feature = set() if feature_query is None else {
+            row['_id'] for row in feature_index_handle.find(feature_query, {'_id': 1})}
+    for row in rows:
+        row['matched_in'] = ON_FEATURE if on_feature is None or row['_id'] in on_feature \
+            else IN_UNKNOWN_FEATURE
+    keys = {row.get('sample_key') for row in rows}
+    feature_keys = {row.get('sample_key') for row in rows if row['matched_in'] == ON_FEATURE}
+    if not countable:
+        unknown_feature_only_samples = None
+    elif include_unknown_amp_mode:
+        unknown_feature_only_samples = len(keys - feature_keys)
+    elif widened is None or widened is feature_query:
+        unknown_feature_only_samples = 0
+    else:
+        from .api_features import distinct_sample_count
+        unknown_feature_only_samples = distinct_sample_count(widened) - len(keys)
 
     public_rows, private_rows = [], []
     for row in rows:
@@ -500,4 +564,9 @@ def search_from_index(genequery=None, project_name=None, classquery=None, projec
                                for row in public_rows],
         'private_sample_data': [_result_row(row, urls.get(row.get('project_id')), cells)
                                 for row in private_rows],
+        'unknown_amp_mode': {
+            'included': bool(include_unknown_amp_mode),
+            'feature_samples': len(feature_keys),
+            'unknown_feature_only_samples': unknown_feature_only_samples,
+        },
     }

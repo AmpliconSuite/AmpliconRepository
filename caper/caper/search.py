@@ -320,6 +320,15 @@ def feature_index_search_enabled():
     return bool(getattr(settings, 'USE_FEATURE_INDEX_SEARCH', False))
 
 
+class UnknownFeatureSearchUnavailable(Exception):
+    """A search asked to include neighboring unknown amplification mode regions,
+    which only the feature index holds, and it cannot serve the search now."""
+
+    message = ("Genes in neighboring unknown amplification mode regions are found through the "
+               "search index, which is not available right now. Try again in a few minutes, "
+               "or search without them.")
+
+
 def perform_search(genequery=None,
                    project_name=None,
                    project_ids=None,
@@ -333,22 +342,29 @@ def perform_search(genequery=None,
                    no_filter=False,
                    user=None,
                    gene_same_sample=False,
-                   harmonized=None):
+                   harmonized=None,
+                   include_unknown_amp_mode=False):
     """*harmonized*: filters as ``harmonize.query.parse`` returns them.
 
     Those are answered by the feature index only: the harmonized values exist
     on its rows and nowhere a project document can be filtered on. When the
     index cannot serve the search, it raises HarmonizedSearchUnavailable rather
     than return results the filters were silently left out of.
+
+    *include_unknown_amp_mode*: also match genes in neighboring unknown
+    amplification mode regions (#805), which only the index holds; refused
+    the same way, with UnknownFeatureSearchUnavailable.
     """
-    if harmonized:
+    if harmonized or include_unknown_amp_mode:
         from .feature_index import index_is_usable
         from .harmonize.query import HarmonizedSearchUnavailable
         from .search_index import can_serve, search_from_index
 
         if not (feature_index_search_enabled() and can_serve(extra_metadata=extra_metadata)
                 and index_is_usable()):
-            raise HarmonizedSearchUnavailable()
+            if harmonized:
+                raise HarmonizedSearchUnavailable()
+            raise UnknownFeatureSearchUnavailable()
         return search_from_index(
             genequery=genequery, project_name=project_name, project_ids=project_ids,
             classquery=classquery, metadata_sample_name=metadata_sample_name,
@@ -357,7 +373,7 @@ def perform_search(genequery=None,
             metadata_tissue_origin=metadata_tissue_origin,
             extra_metadata=extra_metadata, include_no_amp=include_no_amp,
             no_filter=no_filter, user=user, gene_same_sample=gene_same_sample,
-            harmonized=harmonized)
+            harmonized=harmonized, include_unknown_amp_mode=include_unknown_amp_mode)
 
     # The indexed path answers the same question by reading rows that were
     # copied out of these documents, instead of reading the documents. It is

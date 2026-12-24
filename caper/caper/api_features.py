@@ -58,9 +58,15 @@ from .harmonize import query as harmonized_query
 from .request_url import absolute_url
 from .gene_ids import ambiguous_message, not_tracked_message
 from .feature_index import (
-    REFERENCE_EQUIVALENCE, feature_index_handle, gene_term_clause,
-    index_access_filter, index_is_usable, normalize_gene, sample_index_handle,
+    FEATURE_ONLY, IN_UNKNOWN_FEATURE, REFERENCE_EQUIVALENCE, UNKNOWN_FEATURE_GENES_DISPLAY, UNKNOWN_FEATURES_KNOWN,
+    WITH_UNKNOWN_FEATURES, feature_index_handle, gene_term_clause, index_access_filter,
+    index_is_usable, normalize_gene, sample_index_handle,
 )
+
+# Where a gene term matches: on the feature, as always, or with this also in
+# the feature's neighboring unknown amplification mode region (#805,
+# feature_index.UNKNOWN_FEATURE_GENES).
+INCLUDE_UNKNOWN_FEATURES_PARAM = 'include_unknown_amp_mode'
 
 # A page is capped so that one request cannot ask for the corpus.  500 is not a
 # performance limit -- it is the point past which a caller should be using the
@@ -92,6 +98,7 @@ ROW_FIELDS = (
     'complexity_score', 'captured_interval_length',
     'sample_type', 'cancer_type', 'tissue_of_origin', 'harmonized_values', 'project_url',
     'sample_url', 'sample_page_url',
+    'unknown_amp_mode_genes', 'unknown_amp_mode_known', 'matched_in',
 )
 DEFAULT_FIELDS = ROW_FIELDS
 
@@ -105,7 +112,7 @@ ACCEPTED_PARAMS = frozenset({
     'project_id', 'project_name', 'sample_name', 'sample_name_contains',
     'sample_type', 'cancer_type',
     'tissue_of_origin', 'reference_build', 'fields', 'limit', 'cursor',
-    'count_only',
+    'count_only', INCLUDE_UNKNOWN_FEATURES_PARAM,
     # DRF's own content negotiation reads this one; it is not ours to refuse.
     'format',
     # Harmonized sample metadata (harmonize/query.py): filters on the values
@@ -497,8 +504,10 @@ def _build_alias_index():
 _ALIAS_BY_CANONICAL = _build_alias_index()
 
 
-def _gene_term(term):
+def _gene_term(term, where=FEATURE_ONLY):
     """The row clause for one gene term, or a 400 when it names no single gene.
+
+    *where*: ``FEATURE_ONLY`` or ``WITH_UNKNOWN_FEATURES`` (``gene_term_clause``).
 
     A term is resolved to an NCBI Gene ID (``feature_index.gene_term_clause``),
     so MIEN1 also finds the hg19 rows that call it C17orf37.  The preferred
@@ -509,7 +518,7 @@ def _gene_term(term):
     AmpliconSuite does not annotate is a 400 saying so -- an unrecognised value
     is an error here, never an empty result.
     """
-    clause, resolution = gene_term_clause(term)
+    clause, resolution = gene_term_clause(term, where)
     if clause is not None:
         return clause
     if resolution['outcome'] == 'ambiguous':
@@ -525,7 +534,7 @@ def _any(clauses):
     return clauses[0] if len(clauses) == 1 else {'$or': clauses}
 
 
-def _gene_clauses(gene_any, gene_all, same_amp):
+def _gene_clauses(gene_any, gene_all, same_amp, where=FEATURE_ONLY):
     """The gene half of the query, as clauses on a single row.
 
     ``gene_any`` is one OR over the terms.  ``gene_all`` with ``same_amp`` is
@@ -536,9 +545,9 @@ def _gene_clauses(gene_any, gene_all, same_amp):
     """
     clauses = []
     if gene_any:
-        clauses.append(_any([_gene_term(g) for g in gene_any]))
+        clauses.append(_any([_gene_term(g, where) for g in gene_any]))
     if gene_all:
-        terms = [_gene_term(g) for g in gene_all]
+        terms = [_gene_term(g, where) for g in gene_all]
         if same_amp:
             clauses.append(_and(terms))
         else:
@@ -567,7 +576,7 @@ def gene_terms_report(params):
     return report
 
 
-def sample_keys_for_and(genes, base_clauses):
+def sample_keys_for_and(genes, base_clauses, where=FEATURE_ONLY):
     """Samples carrying every one of ``genes`` across any of their features.
 
     A sample's genes are spread over its amplicons, so "MYC and CDK4 in the same
@@ -585,7 +594,7 @@ def sample_keys_for_and(genes, base_clauses):
 
     keys = None
     for gene in genes:
-        clause = _and(list(base_clauses) + [_gene_term(gene)])
+        clause = _and(list(base_clauses) + [_gene_term(gene, where)])
         found = set()
         cursor = feature_index_handle.find(clause, {'sample_key': 1, '_id': 0})
         for row in cursor:
@@ -807,6 +816,15 @@ def row_to_dict(row, fields, request=None):
         'project_url': _absolute(request, f'/api/v1/projects/{linkid}/') if linkid else None,
         'sample_url': _sample_url(request, linkid, sample_name),
         'sample_page_url': _sample_page_url(request, linkid, sample_name),
+        # The genes of this feature's neighboring unknown amplification mode
+        # unknown feature (#805), in their source spelling; a gene search matches them
+        # only with include_unknown_amp_mode.  Empty when the feature is no
+        # unknown feature's parent, or when the version's unknown features are not known --
+        # which unknown_amp_mode_known says.
+        'unknown_amp_mode_genes': row.get(UNKNOWN_FEATURE_GENES_DISPLAY) or [],
+        'unknown_amp_mode_known': bool(row.get(UNKNOWN_FEATURES_KNOWN)),
+        # 'feature' when the row is returned without include_unknown_amp_mode.
+        'matched_in': row.get('matched_in', 'feature'),
     }
     return {field: available[field] for field in fields}
 
@@ -982,6 +1000,105 @@ def decode_key_cursor(value):
             "'cursor' is not a cursor this endpoint issued.", 'invalid_cursor')
 
 
+def _gene_query(base, gene_any, gene_all, same_amp, where):
+    """The query for these gene parameters over *base*, or None when nothing
+    can match (a same-sample AND no sample satisfies)."""
+    query = _and(base + _gene_clauses(gene_any, gene_all, same_amp, where))
+    # A gene AND that is not confined to one amplification is a question about a
+    # sample, not about a row, so it needs a second pass.  It runs against the
+    # non-gene filters only -- narrowed by project, classification and metadata,
+    # but not by the row-level gene clauses, which would silently turn it into
+    # same_amp.
+    if gene_all and not same_amp:
+        keys = sample_keys_for_and(gene_all, base, where)
+        if not keys:
+            return None
+        query = _and(base + _gene_clauses(gene_any, gene_all, same_amp, where)
+                     + [{'sample_key': {'$in': sorted(keys)}}])
+    return query
+
+
+class GeneQueries:
+    """A request's query with and without the unknown feature genes (#805).
+
+    ``feature`` is the query as it always was; ``with_unknown_features`` also matches
+    a gene in a feature's neighboring unknown amplification mode region.  Either
+    is None when nothing can match.  ``query`` is the one the request asked
+    for (``include_unknown_amp_mode``).
+
+    A row is ``matched_in: feature`` when ``feature`` returns it, so the rows
+    labelled ``unknown-amp-mode`` are exactly what leaving the parameter off
+    leaves out -- for a same-sample AND that includes a row matching on the
+    feature whose sample has the other gene only in an unknown feature.  The unknown feature
+    match only widens each term, so ``feature`` is a subset of
+    ``with_unknown_features`` and what the unknown features add is a difference of two counts.
+    """
+
+    def __init__(self, params, base, gene_any, gene_all, same_amp):
+        self.included = parse_bool(params.get(INCLUDE_UNKNOWN_FEATURES_PARAM), INCLUDE_UNKNOWN_FEATURES_PARAM)
+        self.has_genes = bool(gene_any or gene_all)
+        self.feature = _gene_query(base, gene_any, gene_all, same_amp, FEATURE_ONLY)
+        self.with_unknown_features = self.feature
+        self.widened = True
+        if self.has_genes:
+            try:
+                self.with_unknown_features = _gene_query(base, gene_any, gene_all, same_amp, WITH_UNKNOWN_FEATURES)
+            except FeatureQueryError:
+                # A same-sample AND the unknown features widen past MAX_AND_SAMPLE_KEYS.
+                # Refused when asked for; otherwise the request is answered as
+                # it was before unknown features, and the report says it could not count.
+                if self.included:
+                    raise
+                self.widened = False
+        self.query = self.with_unknown_features if self.included else self.feature
+
+    def report(self, count_of):
+        """``{included, count, sample_count}``: what the unknown features add (or would)."""
+        if not self.widened:
+            return {'included': self.included, 'count': None, 'sample_count': None}
+        if not self.has_genes or self.with_unknown_features is None:
+            return {'included': self.included, 'count': 0, 'sample_count': 0}
+        counted = {}
+
+        def count(query, what):
+            key = (id(query), what)
+            if key not in counted:
+                counted[key] = count_of(query, what) if query is not None else 0
+            return counted[key]
+
+        return {'included': self.included,
+                'count': count(self.with_unknown_features, 'rows') - count(self.feature, 'rows'),
+                'sample_count': (count(self.with_unknown_features, 'samples')
+                                 - count(self.feature, 'samples'))}
+
+    def on_feature(self, field, values):
+        """Which of *values* of *field* (``_id`` or ``sample_key``) the
+        feature-only query returns."""
+        if not self.included or not values:
+            return set(values)
+        if self.feature is None:
+            return set()
+        return set(feature_index_handle.distinct(
+            field, _and([self.feature, {field: {'$in': list(values)}}])))
+
+
+def _matched_in(on_feature):
+    return 'feature' if on_feature else IN_UNKNOWN_FEATURE
+
+
+def _count_of(counts):
+    """A ``count_of(query, what)`` that reuses the counts already taken."""
+    def count_of(query, what):
+        for known, rows, samples in counts:
+            found = rows if what == 'rows' else samples
+            if known is query and found is not None:
+                return found
+        if what == 'rows':
+            return feature_index_handle.count_documents(query)
+        return distinct_sample_count(query)
+    return count_of
+
+
 def search_feature_samples(params, user, request=None):
     """``GET /api/v1/features/samples/`` -- the same search, one row per sample.
 
@@ -1016,15 +1133,12 @@ def search_feature_samples(params, user, request=None):
     after = decode_key_cursor(params.get('cursor'))
 
     base = non_gene_clauses(**filters_from_params(params, user))
-    query = _and(base + _gene_clauses(gene_any, gene_all, same_amp))
-
-    if gene_all and not same_amp:
-        keys = sample_keys_for_and(gene_all, base)
-        if not keys:
-            return {'count': 0, 'results': [], 'next_cursor': None,
-                    'vocabulary': harmonized_query.release()}
-        query = _and(base + _gene_clauses(gene_any, gene_all, same_amp)
-                     + [{'sample_key': {'$in': sorted(keys)}}])
+    genes = GeneQueries(params, base, gene_any, gene_all, same_amp)
+    query = genes.query
+    if query is None:
+        return {'count': 0, 'results': [], 'next_cursor': None,
+                'unknown_amp_mode': genes.report(_count_of([])),
+                'vocabulary': harmonized_query.release()}
 
     total = distinct_sample_count(query)
 
@@ -1052,10 +1166,13 @@ def search_feature_samples(params, user, request=None):
     groups = groups[:limit]
 
     records = harmonized_records([g['_id'] for g in groups])
+    on_feature = genes.on_feature('sample_key', [g['_id'] for g in groups])
     return {
         'count': total,
-        'results': [dict(_sample_to_row(g, request), harmonized=records.get(g['_id']))
+        'results': [dict(_sample_to_row(g, request), harmonized=records.get(g['_id']),
+                         matched_in=_matched_in(g['_id'] in on_feature))
                     for g in groups],
+        'unknown_amp_mode': genes.report(_count_of([(query, None, total)])),
         'next_cursor': (encode_key_cursor(groups[-1]['_id'])
                         if (has_more and groups) else None),
         'vocabulary': harmonized_query.release(),
@@ -1130,26 +1247,21 @@ def search_features(params, user, request=None):
     after = decode_cursor(params.get('cursor'))
 
     base = non_gene_clauses(**filters_from_params(params, user))
-    query = _and(base + _gene_clauses(gene_any, gene_all, same_amp))
-
-    # A gene AND that is not confined to one amplification is a question about a
-    # sample, not about a row, so it needs a second pass.  It runs against the
-    # non-gene filters only -- narrowed by project, classification and metadata,
-    # but not by the row-level gene clauses, which would silently turn it into
-    # same_amp.
-    if gene_all and not same_amp:
-        keys = sample_keys_for_and(gene_all, base)
-        if not keys:
-            return _empty_response(fields, count_only)
-        query = _and(base + _gene_clauses(gene_any, gene_all, same_amp)
-                     + [{'sample_key': {'$in': sorted(keys)}}])
+    genes = GeneQueries(params, base, gene_any, gene_all, same_amp)
+    query = genes.query
+    if query is None:
+        return dict(_empty_response(fields, count_only),
+                    unknown_amp_mode=genes.report(_count_of([])))
 
     total = feature_index_handle.count_documents(query)
+    samples = distinct_sample_count(query)
+    unknown_features = genes.report(_count_of([(query, total, samples)]))
     if count_only:
         return {
             'count': total,
-            'sample_count': distinct_sample_count(query),
+            'sample_count': samples,
             'reference_builds': reference_build_facet(query),
+            'unknown_amp_mode': unknown_features,
             'vocabulary': harmonized_query.release(),
         }
 
@@ -1162,13 +1274,17 @@ def search_features(params, user, request=None):
 
     has_more = len(rows) > limit
     rows = rows[:limit]
+    on_feature = genes.on_feature('_id', [row['_id'] for row in rows])
+    for row in rows:
+        row['matched_in'] = _matched_in(row['_id'] in on_feature)
 
     return {
         'count': total,
-        'sample_count': distinct_sample_count(query),
+        'sample_count': samples,
         'results': [row_to_dict(row, fields, request) for row in rows],
         'next_cursor': encode_cursor(rows[-1]['_id']) if (has_more and rows) else None,
         'reference_builds': reference_build_facet(query),
+        'unknown_amp_mode': unknown_features,
         'vocabulary': harmonized_query.release(),
     }
 

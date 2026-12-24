@@ -129,6 +129,14 @@
 {% block extra_js %}
 <script>
     $(document).ready(function () {
+        // "Include them": the same search, with the unknown feature genes (#805).
+        $('#include-unknown-features').on('click', function () {
+            const box = document.getElementById('adv-include-unknown-features');
+            const form = document.getElementById('searchForm');
+            if (!box || !form) return;
+            box.checked = true;
+            form.requestSubmit ? form.requestSubmit() : form.submit();
+        });
         // Use native event listener for Bootstrap 5 tab events
         var tabEl = document.getElementById('search-result-tabs');
         if (tabEl) {
@@ -344,7 +352,10 @@
                         const c = CLASS_COLOURS[d];
                         return `<span class="gs-cls${c ? '' : ' gs-cls-none'}"${c ? ` style="color:${c}"` : ''} title="${esc(row[2])}">${esc(d)}</span>`;
                     }},
-                    {data: 3, render: function (d, type, row) { return type === 'display' ? genesCell(d, row[10]) : d; }},
+                    {data: 3, render: function (d, type, row) {
+                        if (type !== 'display') return d;
+                        return genesCell(d, row[10]);
+                    }},
                     {data: 5, render: recorded(1)},
                     {data: 6, render: recorded(2)},
                     {data: 7, render: recorded(4)},
@@ -888,6 +899,18 @@
             {% endfor %}
         </div>
         {% endif %}
+        {% if unknown_amp_mode %}
+        {# #805: genes in neighboring unknown amplification mode regions; views._unknown_feature_note. #}
+        <div class="gene-note unknown-feature-note" id="unknown-feature-note">
+            {% if unknown_amp_mode.included %}
+                <b>{{ unknown_amp_mode.feature_samples }}</b> sample{{ unknown_amp_mode.feature_samples|pluralize }} with {{ unknown_amp_mode.genes }} on an amplification{% if unknown_amp_mode.unknown_feature_only_samples %},
+                plus <b>{{ unknown_amp_mode.unknown_feature_only_samples }}</b> where {% if unknown_amp_mode.unknown_feature_only_samples == 1 %}it is{% else %}they are{% endif %} only in a neighboring unknown amplification mode region{% endif %}.{% include "includes/unknown_feature_help.html" %}
+            {% else %}
+                <b>{{ unknown_amp_mode.unknown_feature_only_samples }}</b> more sample{{ unknown_amp_mode.unknown_feature_only_samples|pluralize }} {% if unknown_amp_mode.unknown_feature_only_samples == 1 %}has{% else %}have{% endif %} {{ unknown_amp_mode.genes }} in a neighboring unknown amplification mode region.{% include "includes/unknown_feature_help.html" %}
+                <button type="button" class="btn btn-sm btn-link p-0 align-baseline" id="include-unknown-features">Include {% if unknown_amp_mode.unknown_feature_only_samples == 1 %}it{% else %}them{% endif %}</button>
+            {% endif %}
+        </div>
+        {% endif %}
         {# The selection buttons act on one tab's samples, so they sit on the tab row and show with that tab. #}
         <div class="adv-tabrow">
         <ul class="nav nav-tabs" id="search-result-tabs">
@@ -1067,6 +1090,7 @@
     .gene-pick-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
     .cancer-pick-list { max-height: 16em; overflow-y: auto; }
     .gs-raw { color: #777; font-style: italic; }
+    .unknown-feature-note { margin-bottom: 8px; }
     .gs-cls { font-weight: 600; white-space: nowrap; }
     .gs-cls-none { font-weight: 400; color: #414042; }
     .gs-raw-key { font-size: 0.8rem; color: #555; margin: 4px 0; }

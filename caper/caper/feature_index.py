@@ -114,10 +114,37 @@ from .visibility import (
 # what it emits.  The version is folded into every digest, so a builder change
 # invalidates every stored row and the drift check reports the whole corpus as
 # stale -- which is correct: it is stale, against the new builder.
-SCHEMA_VERSION = 10  # 7: gene_ids on every row (NCBI Gene IDs from caper/gene_map)
+SCHEMA_VERSION = 11  # 7: gene_ids on every row (NCBI Gene IDs from caper/gene_map)
                      # 8: harmonized sample metadata on every row and sample document
                      # 9: specimen_site among the harmonized values filtered on
                      # 10: the glioma markers idh_status, h3_status, codel_1p19q
+                     # 11: neighboring unknown amplification mode region genes on parent rows
+
+# A feature row's neighboring unknown amplification mode regions (#805): the genes
+# of the copy-number-filtered segments of its amplicon that AmpliconClassifier
+# left outside the ecDNA or BFB, on each such feature of the amplicon (its
+# parents).  Fields of their own, never merged into 'genes': a search matches
+# them only when asked to (``gene_term_clause``'s *where*), so by default
+# "CCND1 on this ecDNA" still means on it.  Same three spellings as the
+# feature's genes: matched, as Gene IDs, and displayed.
+UNKNOWN_FEATURE_GENES = 'unknown_amp_mode_genes'
+UNKNOWN_FEATURE_GENE_IDS = 'unknown_amp_mode_gene_ids'
+UNKNOWN_FEATURE_GENES_DISPLAY = 'unknown_amp_mode_genes_display'
+# Whether the version's unknown features are known at all (project_samples.regions).
+# False on a version built before the aggregator reported them and not
+# backfilled: its rows carry no unknown feature genes because nothing is known, which
+# is not the same as having none.
+UNKNOWN_FEATURES_KNOWN = 'unknown_amp_mode_known'
+
+# Where a gene term may match, for ``gene_term_clause``.
+ON_FEATURE = 'feature'
+IN_UNKNOWN_FEATURE = 'unknown-amp-mode'
+_GENE_FIELDS = {
+    ON_FEATURE: ('genes', 'gene_ids'),
+    IN_UNKNOWN_FEATURE: (UNKNOWN_FEATURE_GENES, UNKNOWN_FEATURE_GENE_IDS),
+}
+FEATURE_ONLY = (ON_FEATURE,)
+WITH_UNKNOWN_FEATURES = (ON_FEATURE, IN_UNKNOWN_FEATURE)
 
 FEATURE_INDEX_COLLECTION = 'feature_index'
 SAMPLE_INDEX_COLLECTION = 'sample_index'
@@ -349,11 +376,44 @@ def _sample_metadata_lookup(project):
     return lookup
 
 
-def feature_rows_for_project(project, harmonized=None):
+def _unknown_feature_genes_by_parent(unknown_features):
+    """``{(run key, feature id): [gene name, ...]}`` from a version's unknown features.
+
+    An unknown feature names its parents, the ecDNA/BFB feature rows of its amplicon, and
+    every parent gets the unknown feature's genes.  A feature is in one amplicon, so it
+    normally has one unknown feature; were there more, their genes are joined in order.
+    """
+    found = {}
+    for run_key, records in (unknown_features or {}).items():
+        for record in records or ():
+            names = [str((gene or {}).get('gene') or '').replace("'", '').strip()
+                     for gene in record.get('genes') or ()]
+            for parent in record.get('parent_feature_ids') or ():
+                found.setdefault((str(run_key), str(parent)), []).extend(
+                    name for name in names if name)
+    return found
+
+
+def _unknown_feature_source(unknown_features):
+    """What of *unknown_features* the rows are built from, for the digest: per sample,
+    each record's parents and gene names.  A BED re-stored under another id
+    changes no row, so it is not drift."""
+    if unknown_features is None:
+        return None
+    return {str(run_key): [[list(map(str, record.get('parent_feature_ids') or ())),
+                            [(gene or {}).get('gene') for gene in record.get('genes') or ()]]
+                           for record in records or ()]
+            for run_key, records in unknown_features.items()}
+
+
+def feature_rows_for_project(project, harmonized=None, unknown_features=None):
     """Every indexable row for one project document.  Pure; no database access.
 
     *harmonized* is ``harmonize_for_index``'s ``samples``; a sample it does not
     name, and every sample when it is None, gets ``harmonized: None``.
+
+    *unknown_features* is ``project_samples.regions(project)``, read by the caller so
+    that this stays pure: None when the version's unknown features are not known.
 
     One row per feature, plus one row per zero-feature sample.  The zero-feature
     rows are not padding: a sample that was analysed and found to carry no focal
@@ -389,6 +449,8 @@ def feature_rows_for_project(project, harmonized=None):
     project_sample_count = len(runs)
     metadata_keys = _metadata_key_map(runs)
     harmonized = harmonized or {}
+    unknown_features_known = unknown_features is not None
+    unknown_feature_genes_of = _unknown_feature_genes_by_parent(unknown_features)
 
     def flat(sample_name):
         found = harmonized.get(sample_name)
@@ -425,6 +487,7 @@ def feature_rows_for_project(project, harmonized=None):
                 extra_metadata=cached.get('extra_metadata_from_csv') or {},
                 has_amplicon=False,
                 harmonized=flat(run_key),
+                unknown_features_known=unknown_features_known,
             ))
             continue
 
@@ -446,6 +509,9 @@ def feature_rows_for_project(project, harmonized=None):
             reference_build = normalize_reference(get('Reference_version', 'Reference version'))
             genes = _gene_list(feature)
             sample_name = sample_name_of(feature, run_key)
+            feature_id = str(get('Feature_ID', 'Feature ID') or '')
+            unknown_feature_display = unknown_feature_genes_of.get((str(run_key), feature_id), [])
+            unknown_feature_genes = _gene_list({'genes': unknown_feature_display}, 'genes')
             rows.append(_row(
                 project_id=project_id,
                 project_name=project_name,
@@ -454,7 +520,7 @@ def feature_rows_for_project(project, harmonized=None):
                 members=members,
                 run_key=run_key,
                 sample_name=sample_name,
-                feature_id=str(get('Feature_ID', 'Feature ID') or ''),
+                feature_id=feature_id,
                 classification=classification,
                 genes=genes,
                 # The same genes as NCBI Gene IDs, through the map of AC's
@@ -479,6 +545,10 @@ def feature_rows_for_project(project, harmonized=None):
                 has_amplicon=not is_no_amplicon(classification)
                 and bool(str(get('Feature_ID', 'Feature ID') or '')),
                 harmonized=flat(sample_name),
+                unknown_features_known=unknown_features_known,
+                unknown_feature_genes=unknown_feature_genes,
+                unknown_feature_gene_ids=gene_ids_of(reference_build, unknown_feature_genes),
+                unknown_feature_genes_display=unknown_feature_display,
             ))
 
     return rows
@@ -649,7 +719,8 @@ def project_harmonized_samples(project_id, fields):
 def _row(*, project_id, project_name, project_sample_count, visibility, members, run_key, sample_name,
          feature_id, classification, genes, gene_ids, genes_display, oncogenes,
          oncogenes_display, locations, reference_build, numbers, metadata,
-         extra_metadata, has_amplicon, harmonized=None):
+         extra_metadata, has_amplicon, harmonized=None, unknown_features_known=False,
+         unknown_feature_genes=(), unknown_feature_gene_ids=(), unknown_feature_genes_display=()):
     """Assemble one index document.
 
     ``sample_name_lower`` and ``project_name_lower`` are stored rather than
@@ -708,6 +779,12 @@ def _row(*, project_id, project_name, project_sample_count, visibility, members,
         # the project's harmonization failed. The
         # provenance records are on the sample document only.
         'harmonized': harmonized,
+        # Genes of this feature's neighboring unknown amplification mode region,
+        # empty on a feature that is no unknown feature's parent (see UNKNOWN_FEATURE_GENES).
+        UNKNOWN_FEATURE_GENES: list(unknown_feature_genes),
+        UNKNOWN_FEATURE_GENE_IDS: list(unknown_feature_gene_ids),
+        UNKNOWN_FEATURE_GENES_DISPLAY: list(unknown_feature_genes_display),
+        UNKNOWN_FEATURES_KNOWN: unknown_features_known,
         'schema_version': SCHEMA_VERSION,
     }
 
@@ -718,7 +795,7 @@ def _row(*, project_id, project_name, project_sample_count, visibility, members,
 HUMAN_BUILDS = ('hg19', 'hg38')
 
 
-def gene_term_clause(term):
+def gene_term_clause(term, where=FEATURE_ONLY):
     """``(clause or None, resolution)`` for one searched gene term.
 
     One gene: its Gene ID, which reaches every name AC gave it in human
@@ -728,16 +805,30 @@ def gene_term_clause(term):
     appears in non-human results (a mouse-only gene): its spelling there, and
     the resolution says so.  Otherwise None: the term is ambiguous or names
     nothing AmpliconSuite annotates, and the caller decides what to say.
+
+    *where* is where the gene may be: on the feature (``ON_FEATURE``, the
+    default and the only place a search looked before #805), in its neighboring
+    unknown amplification mode region (``IN_UNKNOWN_FEATURE``), or either.
     """
     resolution = resolve_gene_term(term)
     upper = normalize_gene(term)
-    non_human = {'genes': upper, 'reference_build': {'$nin': list(HUMAN_BUILDS)}}
+
+    def each(build):
+        clauses = [build(*_GENE_FIELDS[place]) for place in where]
+        return clauses[0] if len(clauses) == 1 else {'$or': clauses}
+
+    def non_human(names, _ids):
+        return {names: upper, 'reference_build': {'$nin': list(HUMAN_BUILDS)}}
+
     if resolution['outcome'] == 'gene':
-        return {'$or': [{'gene_ids': resolution['gene']['gene_id']}, non_human]}, resolution
+        gene_id = resolution['gene']['gene_id']
+        return each(lambda names, ids: {'$or': [{ids: gene_id}, non_human(names, ids)]}), resolution
     if resolution['outcome'] == 'name_only':
-        return {'genes': upper}, resolution
-    if resolution['outcome'] == 'not_tracked' and feature_index_handle.find_one(non_human, {'_id': 1}):
-        return non_human, {'outcome': 'non_human_name', 'term': resolution['term'], 'name': upper}
+        return each(lambda names, _ids: {names: upper}), resolution
+    if resolution['outcome'] == 'not_tracked':
+        clause = each(non_human)
+        if feature_index_handle.find_one(clause, {'_id': 1}):
+            return clause, {'outcome': 'non_human_name', 'term': resolution['term'], 'name': upper}
     return None, resolution
 
 
@@ -927,8 +1018,13 @@ def _store_harmonization(project, harmonized, record):
     return dict(record, seen_added=added)
 
 
-def project_digest(project):
+_READ_UNKNOWN_FEATURES = object()
+
+
+def project_digest(project, unknown_features=_READ_UNKNOWN_FEATURES):
     """A hash of exactly what feature_rows_for_project reads.
+
+    *unknown_features* as passed to the builder; read from the project when not given.
 
     The point is that a change which would alter the rows changes this, and a
     change which would not -- a download counter ticking, a new version pointer
@@ -957,6 +1053,12 @@ def project_digest(project):
         'sample_data': project.get('sample_data') or [],
         'harmonization': harmonization_inputs(project),
     }
+    if unknown_features is _READ_UNKNOWN_FEATURES:
+        unknown_features = project_samples.regions(project)
+    if unknown_features is not None:
+        # Only when known, so a project without unknown features keeps the digest the
+        # same builder gave it before unknown features existed.
+        source[project_samples.REGION_STATUS] = _unknown_feature_source(unknown_features)
     encoded = json.dumps(source, sort_keys=True, default=str).encode('utf-8')
     return hashlib.sha1(encoded).hexdigest()
 
@@ -971,6 +1073,9 @@ INDEX_SOURCE_PROJECTION = {
     # The rows, and the tombstone markers rows() needs to tell a tombstone
     # from a document loaded without them.
     **project_samples.WITH_ROWS,
+    # Whether the version's neighboring unknown amplification mode regions are
+    # known; project_samples.regions() reads them only then.
+    project_samples.REGION_STATUS: 1,
     'sample_data': 1,
     # Read by harmonization only: the lineage its groups are keyed by, and the
     # project's build for a sample whose rows do not name one.
@@ -1071,6 +1176,12 @@ def ensure_feature_index_indexes():
     """
     feature_index_handle.create_index([('genes', 1), ('classification', 1)], name='ix_genes_class')
     feature_index_handle.create_index([('gene_ids', 1), ('classification', 1)], name='ix_gene_ids_class')
+    # The unknown feature genes, for a search that includes them and for the count of
+    # what one that does not would add.  One array per index, as above.
+    feature_index_handle.create_index([(UNKNOWN_FEATURE_GENES, 1), ('classification', 1)],
+                                      name='ix_unknown_feature_genes_class')
+    feature_index_handle.create_index([(UNKNOWN_FEATURE_GENE_IDS, 1), ('classification', 1)],
+                                      name='ix_unknown_feature_gene_ids_class')
     feature_index_handle.create_index([('project_id', 1)], name='ix_project')
     feature_index_handle.create_index([('sample_name', 1)], name='ix_sample_name')
     feature_index_handle.create_index([('sample_key', 1)], name='ix_sample_key')
@@ -1100,7 +1211,8 @@ def index_project(project):
     project_id = project.get('_id')
     harmonized, harmonization = harmonize_for_index(project)
     samples_harmonized = harmonized.samples if harmonized else None
-    rows = feature_rows_for_project(project, samples_harmonized)
+    unknown_features = project_samples.regions(project)
+    rows = feature_rows_for_project(project, samples_harmonized, unknown_features)
     samples = sample_documents_for_project(project, samples_harmonized)
     # Until the last write below, the rows are not the ones the digest describes.
     # Without this a failure part way leaves the old digest matching the
@@ -1121,7 +1233,7 @@ def index_project(project):
         {'$set': {
             'project_id': project_id,
             'project_name': project.get('project_name'),
-            'digest': project_digest(project),
+            'digest': project_digest(project, unknown_features),
             'row_count': len(rows),
             'coamp': coamp_summary_for_project(project),
             'harmonization': harmonization,

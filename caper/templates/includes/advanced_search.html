@@ -173,7 +173,14 @@ The overlay is inside the form, so whatever is set there is submitted.
     {% for x in hs.extra %}<span class="adv-chip adv-chip-x" title="Set by the link this search came from"><input type="hidden" name="{{ x.name }}" value="{{ x.value }}">{{ x.text }}<button type="button" aria-label="Remove {{ x.text }}">&times;</button></span>{% endfor %}
     <span class="adv-samphint"></span>
     <a href="#" class="adv-clear" hidden>Clear all</a>
-    <span class="adv-stale" hidden aria-live="polite">Changed: click Update search to see the new results</span>
+    <span class="adv-r3-end">
+      <span class="adv-stale" hidden aria-live="polite">Changed: click Update search to see the new results</span>
+      {# #805: off by default, so a gene search means on the amplification itself. #}
+      <label class="adv-unknown-feature">
+        <input type="checkbox" name="include_unknown_amp_mode" value="1" id="adv-include-unknown-features"{% if user_query.include_unknown_amp_mode %} checked{% endif %}>
+        <span>Include neighboring unknown amplification mode regions</span>{% include "includes/unknown_feature_help.html" %}
+      </label>
+    </span>
   </div>
 
   <div class="adv-ov" hidden>
