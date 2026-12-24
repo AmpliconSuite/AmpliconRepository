@@ -125,7 +125,7 @@ from .aggregation_failure import aggregation_error_message
 from .gridfs_backlinks import put_with_backlink
 from .version_file_sharing import PredecessorFiles, file_digest, still_needed_here
 from .upload_cleanup import discard_failed_upload_payload
-from . import project_samples
+from . import project_samples, unknown_amp_mode
 from .project_samples import is_empty as project_is_empty, version_file_ids
 from .project_status import (
     DELETE_FLAG_QUERY,
@@ -5350,7 +5350,8 @@ def extract_project_files(tarfile, file_location, project_data_path, project_id,
                     break
         
         with open(run_path, 'r') as run_json:
-           runs = samples_to_dict(run_json)
+            # NaN in run.json would be stored as a float NaN; see utils.nan_to_none.
+            runs, region_block = unknown_amp_mode.read_run_file(run_json, parse_constant=nan_to_none)
 
         if samples_to_remove:
             runs = remove_samples_from_runs(runs, samples_to_remove)
@@ -5558,6 +5559,42 @@ def extract_project_files(tarfile, file_location, project_data_path, project_id,
                     if directory_key == 'Reconstruction directory':
                         feature['AA directory'] = id_var
 
+        # AC's adjacent unknown amplification mode regions (#805): their BEDs
+        # go in with the rest, so a failure below discards them and a deletion
+        # of the predecessor meanwhile is caught below.  Never fails the upload.
+        regions = None
+        if project_samples.stores_regions():
+            region_ids_written, region_ids_reused = [], []
+
+            def store_region_bed(path, sample_name):
+                with open(path, 'rb') as bed_file:
+                    bed_id, written, _length = store(
+                        bed_file, sample_name, unknown_amp_mode.BED_KEY,
+                        opener=lambda p=path: open(p, 'rb'))
+                if written:
+                    region_ids_written.append(bed_id)
+                else:
+                    region_ids_reused.append(bed_id)
+                return bed_id
+
+            try:
+                regions, region_report = unknown_amp_mode.prepare(
+                    region_block, runs, f'{project_data_path}/results', store_region_bed)
+                uploaded_file_ids.extend(region_ids_written)
+                if regions is not None:
+                    logging.info(f"Adjacent unknown amplification mode regions of {project_id}: "
+                                 f"{region_report}")
+            except Exception:
+                logging.exception(f"Adjacent unknown amplification mode regions of {project_id} "
+                                  f"not stored; the version is saved without them")
+                discard_unrecorded_gridfs_files(delete_gridfs_file, region_ids_written)
+                # Nothing will name the reused ones either: not to be stored
+                # again below if the predecessor goes meanwhile.
+                for reused_id in region_ids_reused:
+                    if reused_sources.get(reused_id, (None, None))[1] == unknown_amp_mode.BED_KEY:
+                        del reused_sources[reused_id]
+                regions = None
+
         gfs_end_time = time.time()
         # Files, MiB and s/MiB, so a change in write speed shows up as a number
         # (scripts/diagnostics/report_upload_rates.py reads the same figures from fs.files
@@ -5593,6 +5630,7 @@ def extract_project_files(tarfile, file_location, project_data_path, project_id,
                             feature[key] = replacement[value]
             logging.warning(f"{len(lost)} reused file(s) were deleted before project "
                             f"{project_id} named them; stored them again")
+            unknown_amp_mode.replace_bed_ids(regions, replacement)
         logging.info("All features processed. Updating project in database...")
 
         # Now update the project with the updated runs
@@ -5621,7 +5659,12 @@ def extract_project_files(tarfile, file_location, project_data_path, project_id,
 
         derived.update(tool_versions)
 
-        project_samples.save_rows(collection_handle, query, runs, set_fields=derived)
+        if regions is not None:
+            derived.update(unknown_amp_mode.project_fields(regions, runs, 'upload'))
+            project_samples.save_rows(collection_handle, query, runs, set_fields=derived,
+                                      regions=regions)
+        else:
+            project_samples.save_rows(collection_handle, query, runs, set_fields=derived)
 
         # What the page works out from the rows, stored before the index reads it:
         # two of those fields are index inputs. See store_page_fields_at_upload.

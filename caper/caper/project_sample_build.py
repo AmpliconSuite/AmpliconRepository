@@ -122,7 +122,10 @@ def _differences(runs, marker, found):
              != bson.encode({'v': store.first_sample_name(s['features'])})]
     if names:
         differ.append(f'sample_name of {len(names)} sample(s), first {names[0]!r}')
-    expected = store.build_marker(marker['revision'], runs)
+    # Regions are on the sample documents only, so the marker's count of them
+    # is checked against those.
+    regions = {s['run_key']: s[store.REGIONS] for s in found if s.get(store.REGIONS)}
+    expected = store.build_marker(marker['revision'], runs, regions)
     if bson.encode(marker) != bson.encode(expected):
         differ.append(f'marker says {marker!r}, the rows say {expected!r}')
     return (DIFFERENT if differ else SAME), differ

@@ -998,3 +998,163 @@ def test_an_undo_leaves_the_documents_as_they_were(projects):
     assert build.undo(projects) == 3
     assert stored() == before
     assert store.samples_of(projects).name not in projects.database.list_collection_names()
+
+
+# ---------------------------------------------------------------------------
+# Adjacent unknown amplification mode regions (#805)
+# ---------------------------------------------------------------------------
+
+def _region(amplicon=1, bed=None):
+    return {'amplicon_number': amplicon, 'feature': 'unknown_1', 'parent_feature_ids': ['f'],
+            'genes': [{'gene': 'CCND1', 'gene_cn': 9.0, 'truncated': None,
+                       'is_canonical_oncogene': True, 'ncbi_id': None}],
+            'size_bp': 1000, 'unknown_amp_mode_BED_file': bed or ObjectId()}
+
+
+def _with_regions(projects, project_id, regions, sample_rows=None):
+    """Save *regions* the way an upload does: with the status and the file list."""
+    sample_rows = sample_rows or project_samples.rows(_load(projects, project_id))
+    files = [{'Sample_name': first['Sample_name'] if (first := (sample_rows[k] or [None])[0]) else k,
+              'unknown_amp_mode_BED_file': record['unknown_amp_mode_BED_file']}
+             for k, records in regions.items() for record in records]
+    status = {'format': 1, 'regions': sum(map(len, regions.values())),
+              'samples': len(regions), 'source': 'test'}
+    project_samples.save_rows(projects, {'_id': project_id}, sample_rows,
+                              {project_samples.REGION_STATUS: status,
+                               project_samples.REGION_FILES: files},
+                              regions=regions)
+
+
+def _regions(projects, project_id):
+    return project_samples.regions(_load(projects, project_id))
+
+
+def test_regions_are_read_from_the_samples_they_were_saved_with(projects):
+    project_id = _new(projects)
+    regions = {'sample_2': [_region()], 'sample_4': [_region(1), _region(2)]}
+    _with_regions(projects, project_id, regions)
+    assert _regions(projects, project_id) == regions
+    marker = _load(projects, project_id)[store.MARKER]
+    assert marker[store.REGION_SAMPLES] == 2
+    _complete(projects, project_id, project_samples.rows(_load(projects, project_id)))
+
+
+def test_a_version_never_given_regions_has_none_known(projects):
+    project_id = _new(projects)
+    assert _regions(projects, project_id) is None
+    assert store.REGION_SAMPLES not in _load(projects, project_id)[store.MARKER]
+
+
+@pytest.mark.parametrize('how', ['whole', 'single field'])
+def test_every_later_save_keeps_the_regions(projects, how):
+    project_id = _new(projects)
+    regions = {'sample_2': [_region()]}
+    _with_regions(projects, project_id, regions)
+    if how == 'whole':
+        changed = _rows('second')
+        project_samples.save_rows(projects, {'_id': project_id}, changed, {'Oncogenes': ['MYC']})
+    else:
+        project_samples.update_version(projects, {'_id': project_id},
+                                       {project_samples.row_path('sample_2', 0, 'tag'): 'edited'})
+    assert len(_revisions(projects, project_id)) >= 2
+    assert _regions(projects, project_id) == regions
+
+
+def test_a_different_sample_under_the_same_run_key_gets_none(projects):
+    project_id = _new(projects)
+    _with_regions(projects, project_id, {'sample_2': [_region()]})
+    renamed = _rows('second')
+    for row in renamed['sample_2']:
+        row['Sample_name'] = 'someone else'
+    project_samples.save_rows(projects, {'_id': project_id}, renamed, {})
+    # The status still counts one sample, the revision none: not known, never
+    # read as "none".
+    assert _regions(projects, project_id) is None
+
+
+def test_regions_of_a_sample_the_save_leaves_out_go_with_it(projects):
+    project_id = _new(projects)
+    _with_regions(projects, project_id, {'sample_2': [_region()], 'sample_4': [_region()]})
+    fewer = {key: rows for key, rows in _rows('second').items() if key != 'sample_4'}
+    project_samples.save_rows(projects, {'_id': project_id}, fewer, {})
+    assert _load(projects, project_id)[store.MARKER][store.REGION_SAMPLES] == 1
+    assert _regions(projects, project_id) is None     # the status said two
+
+
+def test_regions_can_be_replaced_and_emptied(projects):
+    project_id = _new(projects)
+    _with_regions(projects, project_id, {'sample_2': [_region()]})
+    _with_regions(projects, project_id, {'sample_4': [_region(3)]})
+    assert list(_regions(projects, project_id)) == ['sample_4']
+    _with_regions(projects, project_id, {})
+    assert _regions(projects, project_id) == {}
+    assert store.REGION_SAMPLES not in _load(projects, project_id)[store.MARKER]
+
+
+def test_a_set_missing_region_documents_is_refused_not_read_as_fewer(projects):
+    project_id = _new(projects)
+    _with_regions(projects, project_id, {'sample_2': [_region()], 'sample_4': [_region()]})
+    revision = _load(projects, project_id)[store.MARKER]['revision']
+    store.samples_of(projects).update_one(
+        {'project_id': project_id, 'revision': revision, 'run_key': 'sample_4'},
+        {'$unset': {store.REGIONS: ''}})
+    with pytest.raises(MissingSampleRows):
+        _regions(projects, project_id)
+    # A save that would carry them over is refused too, rather than dropping one.
+    with pytest.raises(SaveConflict):
+        project_samples.save_rows(projects, {'_id': project_id}, _rows('second'), {})
+
+
+def test_a_save_in_runs_mode_leaves_them_not_known(projects, mode):
+    project_id = _new(projects)
+    _with_regions(projects, project_id, {'sample_2': [_region()]})
+    mode(ONLY_RUNS)
+    project_samples.save_rows(projects, {'_id': project_id}, _rows('second'), {})
+    assert _regions(projects, project_id) is None
+    mode(BOTH)
+    # Built again from `runs`, which never held them: still not known.
+    assert build.convert(projects, project_id) == build.CONVERTED
+    assert _regions(projects, project_id) is None
+    # Their files are still named, so nothing deletes them.
+    doc = projects.find_one({'_id': project_id})
+    listed = doc[project_samples.REGION_FILES]
+    assert {entry['unknown_amp_mode_BED_file'] for entry in listed} <= set(
+        project_samples.version_file_ids(doc))
+
+
+def test_the_file_walkers_find_the_region_beds(projects):
+    project_id = _new(projects)
+    bed = ObjectId()
+    _with_regions(projects, project_id, {'sample_2': [_region(bed=bed)]})
+    doc = projects.find_one({'_id': project_id})
+    assert bed in set(project_samples.version_file_ids(doc))
+    assert (bed, 'S2', 'unknown_amp_mode_BED_file') in set(iter_backlinks(doc))
+
+
+def test_a_carrying_save_never_undoes_regions_set_meanwhile(projects, monkeypatch):
+    """A save that carries regions over replaces only the revision it read them from.
+
+    Here another save, which took its revision first, switches to new regions
+    while this one is reading the old ones; this one must not then switch to
+    a copy of the old ones."""
+    project_id = _new(projects)
+    _with_regions(projects, project_id, {'sample_2': [_region(1)]})
+    newer = {'sample_4': [_region(5)]}
+    reserved, _ = store.take_revision(projects, project_id)      # the other save's number
+    real, calls = store._regions_of_revision, []
+
+    def overtaken(samples, pid, marker, sample_rows):
+        found = real(samples, pid, marker, sample_rows)
+        if not calls:
+            calls.append(1)
+            rows = project_samples.rows(_load(projects, project_id))
+            store._write_revision(samples, pid, reserved, rows, newer)
+            projects.update_one({'_id': pid}, {'$set': {
+                store.MARKER: store.build_marker(reserved, rows, newer), store.FLOOR: reserved,
+                project_samples.REGION_STATUS: {'format': 1, 'regions': 1, 'samples': 1}}})
+        return found
+
+    monkeypatch.setattr(store, '_regions_of_revision', overtaken)
+    project_samples.save_rows(projects, {'_id': project_id}, _rows('second'), {'Oncogenes': ['X']})
+    assert calls
+    assert _regions(projects, project_id) == newer

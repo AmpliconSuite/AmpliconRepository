@@ -73,7 +73,9 @@ def test_every_field_measured_on_prod_or_dev_is_classified():
 ADDED_SINCE_THE_CENSUS = frozenset({
     'publication_tag', 'keep_current',
     # 2026-12: where a version's sample documents are (#735)
-    'samples', 'samples_revision_counter', 'samples_revision_floor'})
+    'samples', 'samples_revision_counter', 'samples_revision_floor',
+    # 2026-12: a version's adjacent unknown amplification mode regions (#805)
+    'unknown_amp_mode', 'unknown_amp_mode_files'})
 
 
 def test_nothing_is_declared_that_was_never_seen():
