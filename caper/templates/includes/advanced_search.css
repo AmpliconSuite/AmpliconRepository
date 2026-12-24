@@ -233,7 +233,9 @@
 .adv-updating .results-container{opacity:.45;pointer-events:none;transition:opacity .15s}
 .adv-f[hidden],.adv-col h3[hidden],.adv-body[hidden]{display:none!important}
 
-/* #805: the unknown feature toggle sits under the genes, quiet until asked for. */
-.adv-search .adv-unknown-feature { display: flex; align-items: center; gap: 5px; margin: 4px 0 0 2px; font-size: 0.85em; color: #555; cursor: pointer; }
+/* #805: the unknown feature toggle sits at the end of the frame's last row, beside the Update search notice. */
+.adv-search .adv-r3-end { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+.adv-search .adv-r3-end .adv-stale { margin-left: 0; }
+.adv-search .adv-unknown-feature { display: flex; align-items: center; gap: 5px; margin: 0; font-size: 12.5px; color: #555; cursor: pointer; white-space: nowrap; }
 .adv-search .adv-unknown-feature input { margin: 0; }
 .adv-search .unknown-feature-help, .unknown-feature-note .unknown-feature-help { margin: 0 2px 0 4px; cursor: help; }
