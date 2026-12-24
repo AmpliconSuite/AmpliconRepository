@@ -302,7 +302,9 @@
             const found = (regionText ? regionText.split(', ') : [])
                 .filter(gene => searchTerms.some(term => geneMatchesTerm(gene.toUpperCase(), term)));
             const what = found.length ? found.map(g => `<mark>${esc(g)}</mark>`).join(', ') + ' in the ' : '';
-            return `<div class="gs-region">${what}<span class="gs-region-tag" title="A segment of this amplicon outside the ecDNA or BFB, whose amplification mode AmpliconClassifier could not determine">adjacent region</span></div>`;
+            const help = document.querySelector('.region-help');
+            const title = help ? help.getAttribute('title') : '';
+            return `<div class="gs-region">${what}<span class="gs-region-tag" title="${esc(title)}">adjacent region</span></div>`;
         }
 
         // A sample table: its rows come as JSON (views._results_table) and
@@ -913,9 +915,9 @@
         <div class="gene-note region-note" id="region-note">
             {% if unknown_amp_mode.included %}
                 <b>{{ unknown_amp_mode.feature_samples }}</b> sample{{ unknown_amp_mode.feature_samples|pluralize }} with {{ unknown_amp_mode.genes }} on an amplification{% if unknown_amp_mode.region_only_samples %},
-                plus <b>{{ unknown_amp_mode.region_only_samples }}</b> where {% if unknown_amp_mode.region_only_samples == 1 %}it is{% else %}they are{% endif %} only in an adjacent unknown amplification mode region of an ecDNA or BFB amplicon (marked <span class="gs-region-tag">adjacent region</span>){% endif %}.
+                plus <b>{{ unknown_amp_mode.region_only_samples }}</b> where {% if unknown_amp_mode.region_only_samples == 1 %}it is{% else %}they are{% endif %} only in an adjacent unknown amplification mode region (marked <span class="gs-region-tag">adjacent region</span>){% endif %}.{% include "includes/region_help.html" %}
             {% else %}
-                <b>{{ unknown_amp_mode.region_only_samples }}</b> more sample{{ unknown_amp_mode.region_only_samples|pluralize }} {% if unknown_amp_mode.region_only_samples == 1 %}has{% else %}have{% endif %} {{ unknown_amp_mode.genes }} in an adjacent unknown amplification mode region of an ecDNA or BFB amplicon.
+                <b>{{ unknown_amp_mode.region_only_samples }}</b> more sample{{ unknown_amp_mode.region_only_samples|pluralize }} {% if unknown_amp_mode.region_only_samples == 1 %}has{% else %}have{% endif %} {{ unknown_amp_mode.genes }} in an adjacent unknown amplification mode region.{% include "includes/region_help.html" %}
                 <button type="button" class="btn btn-sm btn-link p-0 align-baseline" id="include-regions">Include {% if unknown_amp_mode.region_only_samples == 1 %}it{% else %}them{% endif %}</button>
             {% endif %}
         </div>

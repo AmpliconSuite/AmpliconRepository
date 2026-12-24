@@ -236,3 +236,4 @@
 /* #805: the region toggle sits under the genes, quiet until asked for. */
 .adv-search .adv-region { display: flex; align-items: center; gap: 5px; margin: 4px 0 0 2px; font-size: 0.85em; color: #555; cursor: pointer; }
 .adv-search .adv-region input { margin: 0; }
+.adv-search .region-help, .region-note .region-help { margin: 0 2px 0 4px; cursor: help; }
