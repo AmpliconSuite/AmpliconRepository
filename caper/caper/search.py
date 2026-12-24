@@ -324,7 +324,7 @@ class UnknownFeatureSearchUnavailable(Exception):
     """A search asked to include neighboring unknown amplification mode regions,
     which only the feature index holds, and it cannot serve the search now."""
 
-    message = ("Genes in neighboring unknown amplification mode regions are found through the "
+    message = ("Genes in unassigned regions are found through the "
                "search index, which is not available right now. Try again in a few minutes, "
                "or search without them.")
 

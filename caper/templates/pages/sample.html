@@ -13,7 +13,7 @@
         const unknownFeatures = unknownEl ? JSON.parse(unknownEl.textContent) : {};
         const ufHelp = document.querySelector('.unknown-feature-help');
         const ufTitle = ufHelp ? ufHelp.getAttribute('title')
-            : 'Neighboring unknown amplification mode regions border a BFB or an ecDNA but could not be confidently assigned to it.';
+            : 'Unassigned regions border a BFB or an ecDNA but could not be confidently assigned to it. AmpliconClassifier reports them as unknown amplification mode.';
         const bedBase = $('#uf-bed-base').data('href') || '';
         const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
             c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
@@ -51,7 +51,7 @@
                 const size = r.size;
                 return $('<tr class="uf-child"></tr>').append([
                     cell(''),
-                    cell(`<span class="uf-branch" aria-hidden="true">&#8627;</span><span class="uf-name">Neighboring region</span>`
+                    cell(`<span class="uf-branch" aria-hidden="true">&#8627;</span><span class="uf-name">Unassigned region</span>`
                          + `<i class="far fa-question-circle uf-help" tabindex="0" title="${esc(ufTitle)}" aria-label="${esc(ufTitle)}"></i>`
                          + (shared.length ? `<span class="uf-shared">Shared with ${shared.map(esc).join(', ')}</span>` : '')),
                     cell('<span class="uf-class">Unassigned</span>'),
@@ -625,7 +625,7 @@
                     {# href set by JS (updateGenomeLinks); no space before a comma; past six intervals the rest fold. #}
                     {% for coord in feature.Location %}{% if forloop.counter == 7 %}<span class="loc-rest" hidden>{% endif %}{% if not forloop.first %}, {% endif %}<a class="genome-link" data-position="{{ coord }}" href="#" target="_blank">{{ coord }}</a>{% if forloop.last and forloop.counter > 6 %}</span><button type="button" class="loc-more" aria-expanded="false" data-more="{{ forloop.counter|add:'-6' }}">{{ forloop.counter|add:'-6' }} more intervals</button>{% endif %}{% endfor %}
                     {% with size=feature.Captured_interval_length|bp_size %}{% if size %}<div class="uf-size">Size: {{ size }}</div>{% endif %}{% endwith %}
-                    {% if feature.Feature_ID in unknown_features %}{% with n=unknown_features|lookup:feature.Feature_ID|length %}<button type="button" class="uf-toggle" data-feature="{{ feature.Feature_ID }}" aria-expanded="false">{% if n > 1 %}{{ n }} neighboring regions{% else %}Neighboring region{% endif %}</button>{% endwith %}{% endif %}
+                    {% if feature.Feature_ID in unknown_features %}{% with n=unknown_features|lookup:feature.Feature_ID|length %}<button type="button" class="uf-toggle" data-feature="{{ feature.Feature_ID }}" aria-expanded="false">{% if n > 1 %}{{ n }} unassigned regions{% else %}Unassigned region{% endif %}</button>{% endwith %}{% endif %}
                 </td>
 
                 <td>
@@ -648,7 +648,7 @@
     </table>
 
     {% if unknown_features_not_recorded %}
-    <p class="uf-not-recorded">Neighboring unknown amplification mode regions were not recorded for this project version.{% include "includes/unknown_feature_help.html" %}</p>
+    <p class="uf-not-recorded">Unassigned regions were not recorded for this project version.{% include "includes/unknown_feature_help.html" %}</p>
     {% endif %}
     {% if unknown_features %}{{ unknown_features|json_script:"unknown-features" }}{% endif %}
     {# #805: the region BEDs' route; the file id goes after it. #}

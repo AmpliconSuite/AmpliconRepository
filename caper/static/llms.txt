@@ -89,8 +89,8 @@ Three consequences of a row being a feature:
   questions with different counts.
 - **A gene matches on the feature itself, unless you ask for more.** When
   AmpliconClassifier finds ecDNA or BFB, amplified segments that border it
-  but could not be confidently assigned to it form a neighboring unknown
-  amplification mode region, and its genes are not among the feature's
+  but could not be confidently assigned to it form an unassigned region
+  (AmpliconClassifier's unknown amplification mode), and its genes are not among the feature's
   `genes`. Each row lists them as
   `unknown_amp_mode_genes`; `include_unknown_amp_mode=true` makes a gene
   search match them too. Such rows say `matched_in: "unknown-amp-mode"`, and
@@ -179,7 +179,7 @@ whether a question needs the download:
   which end it lost). Rows
   join to the API's `feature_id` by their `sample_name`, `amplicon_number`
   and `feature` columns, underscore-joined. Rows whose `feature` is
-  `unknown_N` are a neighboring unknown amplification mode region's genes,
+  `unknown_N` are an unassigned region's genes,
   the API's `unknown_amp_mode_genes`, with their copy number.
 - **The reconstruction itself** — `*_cycles.txt` (the segments, their copy
   numbers, and the paths and cycles AmpliconArchitect assembled from them)
@@ -187,7 +187,7 @@ whether a question needs the download:
   any question about structure: which segments, in what order, joined how.
 - **Feature intervals as BED** — `*_classification_bed_files/`, one file per
   feature, the same intervals as `locations` in a form tools can read, plus
-  one `unknown_N` file per neighboring unknown amplification mode region.
+  one `unknown_N` file per unassigned region.
   Absent from some older archives.
 - **Per-amplicon classification detail** —
   `*_amplicon_classification_profiles.tsv`, the scores and calls behind each

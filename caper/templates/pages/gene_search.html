@@ -355,7 +355,7 @@
                     {data: 3, render: function (d, type, row, meta) {
                         if (type !== 'display') return d;
                         return genesCell(d, row[10]) + (row.length > 11
-                            ? `<button type="button" class="uf-toggle" data-row="${meta.row}" aria-expanded="false">Neighboring region</button>` : '');
+                            ? `<button type="button" class="uf-toggle" data-row="${meta.row}" aria-expanded="false">Unassigned region</button>` : '');
                     }},
                     {data: 5, render: recorded(1)},
                     {data: 6, render: recorded(2)},
@@ -370,7 +370,7 @@
             // closes or opens any.
             const ufHelp = document.querySelector('.unknown-feature-help');
             const ufTitle = ufHelp ? ufHelp.getAttribute('title')
-                : 'Neighboring unknown amplification mode regions border a BFB or an ecDNA but could not be confidently assigned to it.';
+                : 'Unassigned regions border a BFB or an ecDNA but could not be confidently assigned to it. AmpliconClassifier reports them as unknown amplification mode.';
             const ufClosed = new Set();
             function regionRow(row) {
                 // The label sits in the Project cell and runs on into the Sample
@@ -379,7 +379,7 @@
                 // cell's content is in a zero-width box, so that opening a region
                 // never widens a column.
                 const cells = ['',
-                    `<span class="uf-branch" aria-hidden="true">&#8627;</span><span class="uf-name">Neighboring region</span>`
+                    `<span class="uf-branch" aria-hidden="true">&#8627;</span><span class="uf-name">Unassigned region</span>`
                     + `<i class="far fa-question-circle uf-help" tabindex="0" title="${esc(ufTitle)}" aria-label="${esc(ufTitle)}"></i>`,
                     '', '<span class="uf-class">Unassigned</span>',
                     genesCell(row[11], ''), '', '', '', ''];
@@ -950,9 +950,9 @@
         <div class="gene-note unknown-feature-note" id="unknown-feature-note">
             {% if unknown_amp_mode.included %}
                 <b>{{ unknown_amp_mode.feature_samples }}</b> sample{{ unknown_amp_mode.feature_samples|pluralize }} with {{ unknown_amp_mode.genes }} on an amplification{% if unknown_amp_mode.unknown_feature_only_samples %},
-                plus <b>{{ unknown_amp_mode.unknown_feature_only_samples }}</b> where {% if unknown_amp_mode.unknown_feature_only_samples == 1 %}it is{% else %}they are{% endif %} only in a neighboring unknown amplification mode region{% endif %}.{% include "includes/unknown_feature_help.html" %}
+                plus <b>{{ unknown_amp_mode.unknown_feature_only_samples }}</b> where {% if unknown_amp_mode.unknown_feature_only_samples == 1 %}it is{% else %}they are{% endif %} only in an unassigned region{% endif %}.{% include "includes/unknown_feature_help.html" %}
             {% else %}
-                <b>{{ unknown_amp_mode.unknown_feature_only_samples }}</b> more sample{{ unknown_amp_mode.unknown_feature_only_samples|pluralize }} {% if unknown_amp_mode.unknown_feature_only_samples == 1 %}has{% else %}have{% endif %} {{ unknown_amp_mode.genes }} in a neighboring unknown amplification mode region.{% include "includes/unknown_feature_help.html" %}
+                <b>{{ unknown_amp_mode.unknown_feature_only_samples }}</b> more sample{{ unknown_amp_mode.unknown_feature_only_samples|pluralize }} {% if unknown_amp_mode.unknown_feature_only_samples == 1 %}has{% else %}have{% endif %} {{ unknown_amp_mode.genes }} in an unassigned region.{% include "includes/unknown_feature_help.html" %}
                 <button type="button" class="btn btn-sm btn-link p-0 align-baseline" id="include-unknown-features">Include {% if unknown_amp_mode.unknown_feature_only_samples == 1 %}it{% else %}them{% endif %}</button>
             {% endif %}
         </div>
