@@ -60,6 +60,7 @@ from .project_events import project_changed
 from .project_status import (
     DELETE_FLAG_QUERY,
     DETACHED,
+    HEAD_VERSION_QUERY,
     LIVE,
     SOFT_DELETED,
     STATUS_QUERIES,
@@ -1569,7 +1570,7 @@ def deleted_projects_without_head(projects):
     permanent delete of the newest version takes the tombstoned ancestors its
     history names along.
     """
-    current = list(projects.find({'current': True}, {'version_chain_id': 1, 'previous_versions': 1}))
+    current = list(projects.find(HEAD_VERSION_QUERY, {'version_chain_id': 1, 'previous_versions': 1}))
     live_chains = {doc.get('version_chain_id') for doc in current} - {None}
     named = {str(entry.get('linkid')) for doc in current for entry, _ in iter_previous_versions(doc)}
     newest = {}

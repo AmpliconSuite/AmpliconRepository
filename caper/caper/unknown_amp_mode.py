@@ -27,7 +27,7 @@ import os
 
 from bson import ObjectId
 
-from .project_samples import REGION_FILES, REGION_STATUS
+from .project_samples import REGION_FILES, REGION_STATUS, RUN_FILE_KEY
 from .project_version_cleanup import REGION_FILE_KEYS
 
 BLOCK_KEY = 'unknown_amp_mode'
@@ -44,7 +44,7 @@ def read_run_file(run_file, parse_constant=None):
     """``(runs, block)`` from an open ``run.json``: its rows, keyed by string
     run keys, and its region block or None."""
     contents = json.load(run_file, parse_constant=parse_constant)
-    runs = {str(key): features for key, features in contents['runs'].items()}
+    runs = {str(key): features for key, features in contents[RUN_FILE_KEY].items()}
     return runs, contents.get(BLOCK_KEY)
 
 
