@@ -455,7 +455,7 @@ def search_from_index(genequery=None, project_name=None, classquery=None, projec
     Returns the same four keys with the same contents, and a fifth,
     ``unknown_amp_mode``: ``{included, feature_samples, unknown_feature_only_samples}``,
     the samples matching a gene on a feature and those matching it only in
-    an neighboring unknown amplification mode region (None when that could not
+    a neighboring unknown amplification mode region (None when that could not
     be counted).  With *include_unknown_amp_mode* the latter are among the
     results, each row saying ``matched_in``; without it, they are what
     asking for them would add. The public/private split
