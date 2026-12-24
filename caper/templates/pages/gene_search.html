@@ -129,6 +129,14 @@
 {% block extra_js %}
 <script>
     $(document).ready(function () {
+        // "Include them": the same search, with the region genes (#805).
+        $('#include-regions').on('click', function () {
+            const box = document.getElementById('adv-include-regions');
+            const form = document.getElementById('searchForm');
+            if (!box || !form) return;
+            box.checked = true;
+            form.requestSubmit ? form.requestSubmit() : form.submit();
+        });
         // Use native event listener for Bootstrap 5 tab events
         var tabEl = document.getElementById('search-result-tabs');
         if (tabEl) {
@@ -288,6 +296,15 @@
             </div>`;
         }
 
+        // A row the search matched only in the feature's adjacent unknown
+        // amplification mode region (#805): the searched genes found there.
+        function regionCell(regionText) {
+            const found = (regionText ? regionText.split(', ') : [])
+                .filter(gene => searchTerms.some(term => geneMatchesTerm(gene.toUpperCase(), term)));
+            const what = found.length ? found.map(g => `<mark>${esc(g)}</mark>`).join(', ') + ' in the ' : '';
+            return `<div class="gs-region">${what}<span class="gs-region-tag" title="A segment of this amplicon outside the ecDNA or BFB, whose amplification mode AmpliconClassifier could not determine">adjacent region</span></div>`;
+        }
+
         // A sample table: its rows come as JSON (views._results_table) and
         // DataTables builds only the rows of the page shown, so a search that
         // lists every sample on the site stays usable. What is ticked is kept
@@ -344,7 +361,10 @@
                         const c = CLASS_COLOURS[d];
                         return `<span class="gs-cls${c ? '' : ' gs-cls-none'}"${c ? ` style="color:${c}"` : ''} title="${esc(row[2])}">${esc(d)}</span>`;
                     }},
-                    {data: 3, render: function (d, type, row) { return type === 'display' ? genesCell(d, row[10]) : d; }},
+                    {data: 3, render: function (d, type, row) {
+                        if (type !== 'display') return row.length > 11 ? d + ' ' + row[11] : d;
+                        return genesCell(d, row[10]) + (row.length > 11 ? regionCell(row[11]) : '');
+                    }},
                     {data: 5, render: recorded(1)},
                     {data: 6, render: recorded(2)},
                     {data: 7, render: recorded(4)},
@@ -888,6 +908,18 @@
             {% endfor %}
         </div>
         {% endif %}
+        {% if unknown_amp_mode %}
+        {# #805: genes in adjacent unknown amplification mode regions; views._region_note. #}
+        <div class="gene-note region-note" id="region-note">
+            {% if unknown_amp_mode.included %}
+                <b>{{ unknown_amp_mode.feature_samples }}</b> sample{{ unknown_amp_mode.feature_samples|pluralize }} with {{ unknown_amp_mode.genes }} on an amplification{% if unknown_amp_mode.region_only_samples %},
+                plus <b>{{ unknown_amp_mode.region_only_samples }}</b> where {% if unknown_amp_mode.region_only_samples == 1 %}it is{% else %}they are{% endif %} only in an adjacent unknown amplification mode region of an ecDNA or BFB amplicon (marked <span class="gs-region-tag">adjacent region</span>){% endif %}.
+            {% else %}
+                <b>{{ unknown_amp_mode.region_only_samples }}</b> more sample{{ unknown_amp_mode.region_only_samples|pluralize }} {% if unknown_amp_mode.region_only_samples == 1 %}has{% else %}have{% endif %} {{ unknown_amp_mode.genes }} in an adjacent unknown amplification mode region of an ecDNA or BFB amplicon.
+                <button type="button" class="btn btn-sm btn-link p-0 align-baseline" id="include-regions">Include {% if unknown_amp_mode.region_only_samples == 1 %}it{% else %}them{% endif %}</button>
+            {% endif %}
+        </div>
+        {% endif %}
         {# The selection buttons act on one tab's samples, so they sit on the tab row and show with that tab. #}
         <div class="adv-tabrow">
         <ul class="nav nav-tabs" id="search-result-tabs">
@@ -1067,6 +1099,9 @@
     .gene-pick-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
     .cancer-pick-list { max-height: 16em; overflow-y: auto; }
     .gs-raw { color: #777; font-style: italic; }
+    .region-note { margin-bottom: 8px; }
+    .gs-region { font-size: 0.9em; color: #555; margin-top: 2px; }
+    .gs-region-tag { display: inline-block; padding: 0 5px; border: 1px dashed #8a99ad; border-radius: 4px; font-size: 0.85em; color: #4a5a70; }
     .gs-cls { font-weight: 600; white-space: nowrap; }
     .gs-cls-none { font-weight: 400; color: #414042; }
     .gs-raw-key { font-size: 0.8rem; color: #555; margin: 4px 0; }

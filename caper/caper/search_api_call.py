@@ -37,7 +37,7 @@ def classification_params(no_filter, amp_classes, include_no_amp):
 
 def build(*, gene_request, classifications, project_ids, project_name,
           name_matched_ids, sample_name, legacy_fields, harmonized_params,
-          result_sample_names):
+          result_sample_names, include_unknown_amp_mode=False):
     """``{'params', 'notes'}`` for a search the page ran, or ``{'params': None, 'notes'}``.
 
     ``name_matched_ids`` are the ids of the projects the typed project-name
@@ -60,6 +60,8 @@ def build(*, gene_request, classifications, project_ids, project_name,
                 params.append(('same_amp', 'true'))
         else:
             params.append(('gene_any', joined))
+        if include_unknown_amp_mode:
+            params.append(('include_unknown_amp_mode', 'true'))
 
     params.extend(('classification', value) for value in classifications)
 

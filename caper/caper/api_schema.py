@@ -367,6 +367,38 @@ class FeatureRowSerializer(serializers.Serializer):
                   'and what to give a person. It is an HTML page, not part of '
                   'the API: read the data through sample_url instead of '
                   'fetching it.')
+    unknown_amp_mode_genes = serializers.ListField(
+        child=serializers.CharField(),
+        help_text='Genes of this feature\'s adjacent unknown amplification mode '
+                  'region: the amplicon\'s other amplified segments, outside the '
+                  'ecDNA or BFB, whose mode AmpliconClassifier could not '
+                  'determine. Not part of `genes`. Empty when the feature has no '
+                  'such region, or when its project\'s regions are not known '
+                  '(see unknown_amp_mode_known).')
+    unknown_amp_mode_known = serializers.BooleanField(
+        help_text='Whether this project version\'s adjacent unknown amplification '
+                  'mode regions are known. False for versions built before '
+                  'AmpliconSuiteAggregator reported them and not backfilled: '
+                  'an empty unknown_amp_mode_genes there means unknown, not none.')
+    matched_in = serializers.CharField(
+        help_text='`feature` when the row is returned without '
+                  'include_unknown_amp_mode, `unknown-amp-mode` when only that '
+                  'parameter returns it.')
+
+
+class UnknownAmpModeSerializer(serializers.Serializer):
+    """What matching genes in adjacent unknown amplification mode regions adds."""
+
+    included = serializers.BooleanField(
+        help_text='Whether the request asked for it (include_unknown_amp_mode).')
+    count = serializers.IntegerField(
+        allow_null=True,
+        help_text='Rows matched only in a region: among the results when '
+                  'included, left out otherwise. Null when a gene_all query the '
+                  'regions widen is too broad to count.')
+    sample_count = serializers.IntegerField(
+        allow_null=True,
+        help_text='Samples that only those rows reach.')
 
 
 class GeneTermSerializer(serializers.Serializer):
@@ -415,6 +447,7 @@ class FeatureSearchSerializer(serializers.Serializer):
     reference_builds = serializers.DictField(
         child=serializers.IntegerField(),
         help_text='How the whole result set splits by reference build.')
+    unknown_amp_mode = UnknownAmpModeSerializer()
     vocabulary = VocabularySerializer(help_text=VOCABULARY)
     gene_terms = GeneTermSerializer(
         many=True, required=False,
@@ -446,6 +479,10 @@ class FeatureSampleSerializer(serializers.Serializer):
     sample_url = serializers.CharField()
     sample_page_url = serializers.CharField()
     harmonized = serializers.DictField(allow_null=True, help_text=HARMONIZED_HELP)
+    matched_in = serializers.CharField(
+        help_text='`feature` when the sample is returned without '
+                  'include_unknown_amp_mode, `unknown-amp-mode` when only that '
+                  'parameter returns it.')
 
 
 class FeatureSampleSearchSerializer(serializers.Serializer):
@@ -455,6 +492,7 @@ class FeatureSampleSearchSerializer(serializers.Serializer):
     next_cursor = serializers.CharField(
         allow_null=True,
         help_text='Pass as ?cursor= for the next page. Null on the last page.')
+    unknown_amp_mode = UnknownAmpModeSerializer()
     vocabulary = VocabularySerializer(help_text=VOCABULARY)
     gene_terms = GeneTermSerializer(
         many=True, required=False,

@@ -40,6 +40,11 @@ The overlay is inside the form, so whatever is set there is submitted.
           <input type="radio" name="gene_scope" value="amplicon" id="adv-gs-amp"{% if user_query.gene_scope != 'sample' %} checked{% endif %}><label for="adv-gs-amp">on the same amplicon</label><input type="radio" name="gene_scope" value="sample" id="adv-gs-sample"{% if user_query.gene_scope == 'sample' %} checked{% endif %}><label for="adv-gs-sample">anywhere in the sample</label>
         </span>
       </div>
+      {# #805: off by default, so a gene search means on the amplification itself. #}
+      <label class="adv-region" title="When AmpliconClassifier finds ecDNA or BFB, the amplicon's other amplified segments are an adjacent region of unknown amplification mode. Include samples where the gene is only there.">
+        <input type="checkbox" name="include_unknown_amp_mode" value="1" id="adv-include-regions"{% if user_query.include_unknown_amp_mode %} checked{% endif %}>
+        <span>Include adjacent unknown amplification mode regions</span>
+      </label>
     </div>
     <div class="adv-pwrap">
       <div class="adv-chips adv-chips-p" data-project-chips>

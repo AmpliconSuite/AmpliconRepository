@@ -232,3 +232,7 @@
 /* A search the page made by itself is under way: the old results stay, dimmed. */
 .adv-updating .results-container{opacity:.45;pointer-events:none;transition:opacity .15s}
 .adv-f[hidden],.adv-col h3[hidden],.adv-body[hidden]{display:none!important}
+
+/* #805: the region toggle sits under the genes, quiet until asked for. */
+.adv-search .adv-region { display: flex; align-items: center; gap: 5px; margin: 4px 0 0 2px; font-size: 0.85em; color: #555; cursor: pointer; }
+.adv-search .adv-region input { margin: 0; }
