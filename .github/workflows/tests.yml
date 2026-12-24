@@ -66,14 +66,15 @@ jobs:
           pip install -r requirements.txt
           pip install pytest
 
-      - name: Run fast integration tests
-        # Runs only tests marked `integration` that are NOT slow, functional, or browser.
-        # This excludes:
+      - name: Run fast tests
+        # Every test that is NOT slow, functional, or browser, marked `integration`
+        # or not: a test nobody marked must still run, or it can break unseen (four
+        # did on main in December 2026). This excludes:
         #   slow       — full aggregation pipeline (requires AmpliconSuiteAggregator + minutes)
         #   functional — require `loaded_datasets` fixture (depend on slow tests completing)
         #   browser    — require a running dev server and playwright
         run: |
-          pytest -m "integration and not slow and not functional and not browser" \
+          pytest -m "not slow and not functional and not browser" \
                  -v --tb=short
 
       - name: Run amprepo_reclassify tests
