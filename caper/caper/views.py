@@ -8068,7 +8068,7 @@ def _project_choices(user):
                   key=lambda p: (-p['n'], p['name'].lower()))
 
 
-def _results_table(sample_data):
+def _results_table(sample_data, unknown_features=False):
     """The feature rows of a search, as the page's script draws them.
 
     The rows go to the page as JSON and DataTables draws only the page shown.
@@ -8081,6 +8081,13 @@ def _results_table(sample_data):
     the sample type, cancer type or tissue as the project recorded it, with no
     standardized value. The build is folded as the index folds it (GRCh38 is
     hg38); the oncogenes are the ones among the genes, for the table to bold.
+
+    With *unknown_features* (a gene search), a row whose amplicon has a
+    neighboring unknown amplification mode region (#805) also carries its
+    genes and whether the search matched only there: two elements more,
+    for the region's row the table opens under it.  Only then: on an empty
+    search they would add a fifth to the genes the page sends (dev's public
+    rows, 2026-12-23: 347 KB against 1.69 MB).
     """
     def text(v):
         return '' if v is None else str(v)
@@ -8108,6 +8115,10 @@ def _results_table(sample_data):
                      raw,
                      normalize_reference(s.get('Reference_version') or s.get('Reference version')),
                      oncogenes if isinstance(oncogenes, str) else ', '.join(text(g) for g in oncogenes)])
+        unknown = s.get('unknown_amp_mode_genes') if unknown_features else None
+        if unknown:
+            rows[-1] += [', '.join(text(g) for g in unknown),
+                         1 if s.get('matched_in') == 'unknown-amp-mode' else 0]
     return {'projects': projects, 'rows': rows}
 
 
@@ -8382,10 +8393,10 @@ def search_results(request):
     return render(request, "pages/gene_search.html", {
         "api_call": api_call,
         "llms_url": search_api_call.absolute(request, reverse('llms.txt')),
-        "public_table": _results_table(public_sample_data),
+        "public_table": _results_table(public_sample_data, unknown_features=bool(gene_search)),
         # The plots' colours, so a classification reads the same in the table.
         "class_colours": fa_cmap,
-        "private_table": _results_table(private_sample_data),
+        "private_table": _results_table(private_sample_data, unknown_features=bool(gene_search)),
         "project_choices": choices,
         "project_chips": project_chips,
         "project_contains": project_contains,

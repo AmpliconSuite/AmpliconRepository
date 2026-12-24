@@ -189,3 +189,23 @@ def test_sizes_read_as_the_page_shows_them():
     from caper.templatetags.custom_filters import bp_text
     assert [bp_text(v) for v in (174, 19700, 62686.0, 32421000, '85000.0', None, 'NA', float('nan'))] == [
         '174 bp', '19.7 kbp', '62.7 kbp', '32.42 Mbp', '85.0 kbp', '', '', '']
+
+
+def _search_row(**extra):
+    return {'project_linkid': 'p1', 'project_name': 'P', 'project_url': '/project/p1',
+            'Sample_name': 'S1', 'Feature_ID': 'S1_amplicon1_ecDNA_1', 'All_genes': ['MYC'],
+            'Classification': 'ecDNA', 'Oncogenes': ['MYC'], 'Reference_version': 'hg38', **extra}
+
+
+def test_a_gene_search_s_rows_carry_their_region_genes():
+    """Rows whose amplicon has a region carry its genes and whether the search
+    matched only there; other rows, and every row of a search with no gene,
+    are the eleven elements they were."""
+    rows = [_search_row(unknown_amp_mode_genes=['CCND1', 'ORAOV1'], matched_in='unknown-amp-mode'),
+            _search_row(unknown_amp_mode_genes=['CCND1'], matched_in='feature'),
+            _search_row()]
+    with_genes = views._results_table(rows, unknown_features=True)['rows']
+    assert with_genes[0][11:] == ['CCND1, ORAOV1', 1]
+    assert with_genes[1][11:] == ['CCND1', 0]
+    assert len(with_genes[2]) == 11
+    assert all(len(r) == 11 for r in views._results_table(rows)['rows'])

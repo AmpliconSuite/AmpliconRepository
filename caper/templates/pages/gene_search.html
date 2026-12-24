@@ -352,9 +352,10 @@
                         const c = CLASS_COLOURS[d];
                         return `<span class="gs-cls${c ? '' : ' gs-cls-none'}"${c ? ` style="color:${c}"` : ''} title="${esc(row[2])}">${esc(d)}</span>`;
                     }},
-                    {data: 3, render: function (d, type, row) {
+                    {data: 3, render: function (d, type, row, meta) {
                         if (type !== 'display') return d;
-                        return genesCell(d, row[10]);
+                        return genesCell(d, row[10]) + (row.length > 11
+                            ? `<button type="button" class="uf-toggle" data-row="${meta.row}" aria-expanded="false">Neighboring region</button>` : '');
                     }},
                     {data: 5, render: recorded(1)},
                     {data: 6, render: recorded(2)},
@@ -362,6 +363,51 @@
                     {data: 9, defaultContent: '', render: plain(t => t)}
                 ]
             });
+            // #805: a row's neighboring unknown amplification mode region, as
+            // a row of the table under it (row[11] its genes, row[12] whether
+            // the search matched only there).  Those the search reached only
+            // through it open on their own, so that the reason shows; a click
+            // closes or opens any.
+            const ufHelp = document.querySelector('.unknown-feature-help');
+            const ufTitle = ufHelp ? ufHelp.getAttribute('title')
+                : 'Neighboring unknown amplification mode regions border a BFB or an ecDNA but could not be confidently assigned to it.';
+            const ufClosed = new Set();
+            function regionRow(row) {
+                // The label sits in the Project cell and runs on into the Sample
+                // cell, both empty on a region's row.  No colspan: DataTables sets
+                // any child-row cell that has one to span the whole table.  Each
+                // cell's content is in a zero-width box, so that opening a region
+                // never widens a column.
+                const cells = ['',
+                    `<span class="uf-branch" aria-hidden="true">&#8627;</span><span class="uf-name">Neighboring region</span>`
+                    + `<i class="far fa-question-circle uf-help" tabindex="0" title="${esc(ufTitle)}" aria-label="${esc(ufTitle)}"></i>`,
+                    '', '<span class="uf-class">Unassigned</span>',
+                    genesCell(row[11], ''), '', '', '', ''];
+                return $('<tr class="uf-child"></tr>').append(
+                    cells.map(c => $('<td></td>').append($('<div class="uf-cell"></div>').html(c))))[0];
+            }
+            function showRegion(i, open) {
+                const r = dt.row(i), button = $(r.node()).find('.uf-toggle')[0];
+                if (open) { r.child(regionRow(R[i])).show(); } else { r.child.hide(); }
+                if (button) {
+                    button.setAttribute('aria-expanded', String(open));
+                    button.classList.toggle('is-open', open);
+                }
+            }
+            table.on('click', '.uf-toggle', function (ev) {
+                ev.stopPropagation();
+                const i = Number(this.dataset.row), open = !dt.row(i).child.isShown();
+                if (open) { ufClosed.delete(i); } else { ufClosed.add(i); }
+                showRegion(i, open);
+            });
+            dt.on('draw', function () {
+                dt.rows({page: 'current'}).indexes().each(function (i) {
+                    if (R[i].length > 12 && R[i][12] === 1 && !ufClosed.has(i) && !dt.row(i).child.isShown()) {
+                        showRegion(i, true);
+                    }
+                });
+            });
+            dt.draw(false);
             function key(i) { return P[R[i][0]][0] + ':' + R[i][1]; }
             function samples() { return Array.from(new Set(Array.from(selected, key))); }
             function update() {
@@ -1090,6 +1136,21 @@
     .gene-pick-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
     .cancer-pick-list { max-height: 16em; overflow-y: auto; }
     .gs-raw { color: #777; font-style: italic; }
+    /* #805: a row's neighboring unknown amplification mode region, as a row of the table (as on the sample page). */
+    .uf-toggle { display: block; margin: 3px 0 0; padding: 0; border: 0; background: transparent; color: #365f91; font-size: 11px; line-height: 16px; white-space: nowrap; cursor: pointer; }
+    .uf-toggle::before { content: '\25B8\00A0'; }
+    .uf-toggle.is-open::before { content: '\25BE\00A0'; }
+    .uf-toggle:hover { text-decoration: underline; }
+    .uf-toggle:focus-visible { outline: 2px solid #365f91; outline-offset: 2px; }
+    table.dataTable tr.uf-child > td { background: #f5f8fc; color: #4a5a70; padding-top: 5px; padding-bottom: 6px; vertical-align: top; }
+    table.dataTable tr.uf-child + tr:not(.uf-child) > td { border-top: 1px solid #dce3eb; }
+    .uf-cell { width: 0; min-width: 100%; }
+    .uf-cell .uf-name, .uf-cell .uf-help { white-space: nowrap; }
+    td:nth-child(2) > .uf-cell { white-space: nowrap; }
+    .uf-branch { display: inline-block; width: 14px; color: #74869c; }
+    .uf-name { font-weight: 600; white-space: nowrap; }
+    .uf-help { color: #8b9096; margin-left: 4px; font-size: 0.9em; cursor: help; }
+    .uf-class { font-style: italic; }
     .unknown-feature-note { margin-bottom: 8px; }
     .gs-cls { font-weight: 600; white-space: nowrap; }
     .gs-cls-none { font-weight: 400; color: #414042; }
