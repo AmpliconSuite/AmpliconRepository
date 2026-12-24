@@ -5,6 +5,49 @@
 <script>
     $(document).ready(function () {
         const table = $('#myTable2').DataTable({ autoWidth: false });
+
+        // #805: a parent's neighboring unknown amplification mode regions, in a
+        // sub-row opened from its row.  The regions come as JSON, not as hidden
+        // cells, so that the table's search finds only what the rows show.
+        const unknownEl = document.getElementById('unknown-features');
+        const unknownFeatures = unknownEl ? JSON.parse(unknownEl.textContent) : {};
+        const ufHelp = document.querySelector('.unknown-feature-help');
+        const ufTitle = ufHelp ? ufHelp.getAttribute('title')
+            : 'Neighboring unknown amplification mode regions border a BFB or an ecDNA but could not be confidently assigned to it.';
+        const bedBase = $('#uf-bed-base').data('href') || '';
+        const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
+            c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
+        function cn(v) { return typeof v === 'number' ? v.toFixed(1) : esc(v); }
+        function size(bp) {
+            if (typeof bp !== 'number') return '';
+            return bp >= 1e6 ? `${(bp / 1e6).toFixed(2)} Mbp` : `${(bp / 1e3).toFixed(1)} kbp`;
+        }
+        function unknownFeatureRows(regions) {
+            return regions.map(r => {
+                const genes = r.genes.length ? r.genes.map(g => {
+                    const name = g.oncogene ? `<b>${esc(g.gene)}</b>` : esc(g.gene);
+                    const notes = [g.gene_cn != null ? `CN ${cn(g.gene_cn)}` : '', g.truncated ? `truncated ${esc(g.truncated)}` : '']
+                        .filter(Boolean).join(', ');
+                    return notes ? `${name} <span class="uf-cn">(${notes})</span>` : name;
+                }).join(', ') : '<span class="uf-cn">no genes</span>';
+                const facts = [size(r.size_bp),
+                               r.bed ? `<a href="${esc(bedBase + r.bed)}">BED</a>` : ''].filter(Boolean).join(' · ');
+                return `<div class="uf-sub"><div class="uf-head"><span class="uf-label">Neighboring unknown amplification mode region</span>`
+                    + `<i class="far fa-question-circle uf-help" title="${esc(ufTitle)}" aria-label="${esc(ufTitle)}" tabindex="0"></i>`
+                    + (facts ? ` <span class="uf-facts">${facts}</span>` : '') + `</div>`
+                    + `<div class="uf-genes">${genes}</div></div>`;
+            }).join('');
+        }
+        $('#myTable2 tbody').on('click', '.uf-toggle', function (ev) {
+            ev.stopPropagation();
+            const tr = $(this).closest('tr');
+            const row = table.row(tr);
+            const open = row.child.isShown();
+            if (open) { row.child.hide(); }
+            else { row.child(unknownFeatureRows(unknownFeatures[this.dataset.feature] || []), 'uf-child').show(); }
+            this.setAttribute('aria-expanded', String(!open));
+            this.classList.toggle('is-open', !open);
+        });
         const continuation = $('#amplicon-continuation');
         const continuationSummary = $('#amplicon-continuation-summary');
         const nextPageButton = $('#amplicon-next-page');
@@ -123,6 +166,21 @@
 </script>
 
 <style>
+/* #805: the neighboring unknown amplification mode region sub-row. */
+.uf-toggle { margin-left: 6px; padding: 0 6px; border: 1px dashed #8a99ad; border-radius: 4px; background: none; font-size: 0.8em; color: #4a5a70; cursor: pointer; white-space: nowrap; }
+.uf-toggle::before { content: '\25B8\00A0'; }
+.uf-toggle.is-open::before { content: '\25BE\00A0'; }
+.uf-toggle:hover { border-color: #1f66d0; color: #1f66d0; }
+tr.uf-child > td { background: #f7f9fc; border-left: 3px solid #c5d0de; padding: 6px 12px 8px 18px; }
+.uf-sub + .uf-sub { margin-top: 6px; }
+.uf-head { font-size: 0.9em; color: #333; }
+.uf-label { font-weight: 600; }
+.uf-help { color: #8b9096; margin-left: 4px; font-size: 0.9em; cursor: help; }
+.uf-facts { color: #555; margin-left: 6px; }
+.uf-genes { font-size: 0.9em; margin-top: 2px; }
+.uf-cn { color: #777; font-size: 0.92em; }
+.uf-not-recorded { margin: 8px 0 0; font-size: 0.85em; color: #777; }
+.uf-not-recorded .adv-help { color: #8b9096; margin-left: 4px; }
 .igv-container {
     margin: auto;
     width: 100%
@@ -501,7 +559,8 @@
                         <span><img src="/project/{{ project.linkid }}/sample/{{ sample_name }}/feature/{{ feature.Feature_ID }}/download/png/{{ feature.AA_PNG_file }}"></span>
                     </a></td>
                 <td display:flex onclick="handleTableRowClick('{{ feature.AA_amplicon_number }}', '{{ feature.Location|join:", " }}')"><b>{{ feature.Feature_ID }}</b></td>
-                <td>{{ feature.Classification }}</td>
+                <td>{{ feature.Classification }}{% if feature.Feature_ID in unknown_features %}
+                    <button type="button" class="uf-toggle" data-feature="{{ feature.Feature_ID }}" aria-expanded="false">Neighboring region</button>{% endif %}</td>
                 <td>{{ feature.Oncogenes|join:", " }}</td>
                 <td>{% if feature.Feature_ID in ecDNA_context %}{{ ecDNA_context|lookup:feature.Feature_ID }}{% endif %}</td>
                 <td>
@@ -532,6 +591,12 @@
         </tbody>
     </table>
 
+    {% if unknown_features_not_recorded %}
+    <p class="uf-not-recorded">Neighboring unknown amplification mode regions were not recorded for this project version.{% include "includes/unknown_feature_help.html" %}</p>
+    {% endif %}
+    {% if unknown_features %}{{ unknown_features|json_script:"unknown-features" }}{% endif %}
+    {# #805: the region BEDs' route; the file id goes after it. #}
+    <span id="uf-bed-base" data-href="/project/{{ project.linkid }}/sample/{{ sample_name }}/unknown_amp_mode/download/" hidden></span>
     <div id="amplicon-continuation" class="amplicon-continuation" hidden>
         <button id="amplicon-next-page"
                 class="amplicon-continuation-action"

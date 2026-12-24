@@ -1052,6 +1052,53 @@ def sample_file_or_refusal(request, project_name, sample_name, file_id, kind):
     raise Http404(f"No {kind.upper()} available")
 
 
+def sample_unknown_features(project, sample_name):
+    """*sample_name*'s neighboring unknown amplification mode regions (#805):
+    ``[record, ...]``, ``[]`` when it has none, or None when its version's are
+    not known (never recorded, or not readable just now; logged)."""
+    try:
+        return project_samples.sample_regions(project, sample_name)
+    except Exception:
+        logging.exception(f"Unknown amplification mode regions of {sample_name!r} "
+                          f"in {project.get('_id')} could not be read")
+        return None
+
+
+def unknown_feature_bed_name(sample_name, record):
+    """The file name a region's BED gets in downloads: the feature BEDs'
+    convention, ``{sample}_amplicon{N}_{feature}.bed``."""
+    return f"{sample_name}_amplicon{record.get('amplicon_number')}_{record.get('feature')}.bed"
+
+
+def unknown_features_by_parent(project, sample_name):
+    """``(known, {parent feature id: [region, ...]})`` for the sample page.
+
+    Each region is shown under every parent it names (Jens, 2026-12-11).  A
+    region is ``{feature, amplicon_number, size_bp, genes: [{gene, gene_cn,
+    truncated, oncogene}], bed}``, *bed* the file id or None.
+    """
+    records = sample_unknown_features(project, sample_name)
+    if records is None:
+        return False, {}
+    by_parent = {}
+    for record in records:
+        bed = record.get(unknown_amp_mode.BED_KEY)
+        shown = {
+            'feature': record.get('feature'),
+            'amplicon_number': record.get('amplicon_number'),
+            'size_bp': record.get('size_bp'),
+            'genes': [{'gene': g.get('gene'), 'gene_cn': g.get('gene_cn'),
+                       'truncated': g.get('truncated'),
+                       'oncogene': bool(g.get('is_canonical_oncogene'))}
+                      for g in record.get('genes') or []],
+            'bed': str(bed) if bed and ObjectId.is_valid(str(bed)) else None,
+            'bed_name': unknown_feature_bed_name(sample_name, record),
+        }
+        for parent in record.get('parent_feature_ids') or []:
+            by_parent.setdefault(parent, []).append(shown)
+    return True, by_parent
+
+
 def page_fields_missing(project):
     """Whether *project* lacks a field its page works out from the rows and stores.
 
@@ -2437,6 +2484,11 @@ def sample_page(request, project_name, sample_name):
     ecDNA_context = project.get('ecDNA_context', {})
 
     standardized, not_stated = sample_standardized_rows(project_linkid, sample_name)
+    unknown_known, unknown_features = unknown_features_by_parent(project, sample_name)
+    # Regions neighbor ecDNA and BFB only, so "not recorded" is said only where
+    # the sample has one of those.
+    has_parent_class = any(any(c in str(f.get('Classification') or '') for c in ('ecDNA', 'BFB'))
+                           for f in sample_data_for_table)
 
     # Log total page generation time
     total_time = time.time() - t_total_start
@@ -2461,6 +2513,8 @@ def sample_page(request, project_name, sample_name):
                    'ecDNA_context': ecDNA_context,  # Add ecDNA_context dictionary
                    'standardized': standardized,
                    'standardized_not_stated': not_stated,
+                   'unknown_features': unknown_features,
+                   'unknown_features_not_recorded': not unknown_known and has_parent_class,
                    'CANONICAL_URL': sample_canonical_url(collection_handle, project, sample_name),
         }
     )
@@ -2792,6 +2846,14 @@ def process_sample_data(project, sample_name, sample_data, output_dir=None,
             file_data = fs_handle.get(ObjectId(file_id)).read()
             with open(full_export_path, 'wb+') as exported_file:
                 exported_file.write(file_data)
+
+    # Neighboring unknown amplification mode regions (#805): one BED per
+    # region, beside the feature BEDs, although a region has several parents.
+    for record in sample_unknown_features(project, sample_name) or []:
+        bed = record.get(unknown_amp_mode.BED_KEY)
+        if bed and ObjectId.is_valid(str(bed)):
+            with open(f'{bed_files_dir}/{unknown_feature_bed_name(sample_name, record)}', 'wb') as out:
+                out.write(fs_handle.get(ObjectId(str(bed))).read())
 
     # Generate TSV file using the updated data
     with open(f'{sample_data_path}/{sample_name}_result_data.tsv', 'w') as tsv_file:
@@ -3265,6 +3327,33 @@ def feature_download(request, project_name, sample_name, feature_name, feature_i
     bed_file = fs_handle.get(file_id).read()
     response = HttpResponse(bed_file, content_type='application/caper.bed+csv')
     response['Content-Disposition'] = f'attachment; filename="{feature_name}.bed"'
+    return response
+
+
+@download_gate
+def unknown_feature_download(request, project_name, sample_name, file_id):
+    """A neighboring unknown amplification mode region's BED (#805).  Served
+    only when the project's version lists it for that sample
+    (``project_samples.REGION_FILES``), to a visitor who may see the project."""
+    if not ObjectId.is_valid(str(file_id)):
+        raise Http404("No BED available")
+    project, rows = get_one_sample_rows(project_name, sample_name)
+    if project is None or not rows:
+        raise Http404("Project not found")
+    refusal = project_access_refusal(request, project)
+    if refusal is not None:
+        return refusal
+    listed = [f for f in project.get(project_samples.REGION_FILES) or []
+              if f.get('Sample_name') == sample_name
+              and str(f.get(unknown_amp_mode.BED_KEY)) == str(file_id)]
+    if not listed:
+        raise Http404("No BED available")
+    record = next((r for r in sample_unknown_features(project, sample_name) or []
+                   if str(r.get(unknown_amp_mode.BED_KEY)) == str(file_id)), {})
+    name = unknown_feature_bed_name(sample_name, record) if record else f'{sample_name}_unknown.bed'
+    response = HttpResponse(fs_handle.get(ObjectId(str(file_id))).read(),
+                            content_type='application/caper.bed+csv')
+    response['Content-Disposition'] = f'attachment; filename="{name}"'
     return response
 
 
