@@ -117,6 +117,9 @@ def test_every_parent_shows_the_region_and_nothing_else_does(make_project, mongo
     assert shown == by_parent['S1_amplicon1_ecDNA_2'][0]
     assert shown['bed'] == str(bed) and shown['size_bp'] == 152000
     assert shown['bed_name'] == 'S1_amplicon1_unknown_1.bed'
+    # Its intervals, as a feature row's Location lists them: its BED's lines.
+    assert shown['locations'] == ['chr11:69000000-69152000']
+    assert shown['parents'] == ['S1_amplicon1_ecDNA_1', 'S1_amplicon1_ecDNA_2']
     assert [(g['gene'], g['oncogene'], g['truncated']) for g in shown['genes']] == [
         ('CCND1', True, None), ('ORAOV1', False, '5p')]
 

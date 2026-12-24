@@ -1070,12 +1070,34 @@ def unknown_feature_bed_name(sample_name, record):
     return f"{sample_name}_amplicon{record.get('amplicon_number')}_{record.get('feature')}.bed"
 
 
+# A region BED is a few intervals; one far larger is not one to list on a page.
+_REGION_BED_READ_LIMIT = 64 * 1024
+
+
+def _bed_locations(file_id):
+    """``['chr:start-end', ...]`` from a stored BED, as the rows' Location
+    holds a feature's (its BED's lines, verbatim); ``[]`` when unreadable."""
+    try:
+        text = fs_handle.get(ObjectId(file_id)).read(_REGION_BED_READ_LIMIT).decode('utf-8', 'replace')
+    except Exception:
+        logging.exception(f"Region BED {file_id} could not be read")
+        return []
+    locations = []
+    for line in text.splitlines():
+        fields = line.split('\t')
+        if len(fields) >= 3 and not line.startswith(('#', 'track', 'browser')):
+            locations.append(f'{fields[0]}:{fields[1]}-{fields[2]}')
+    return locations
+
+
 def unknown_features_by_parent(project, sample_name):
     """``(known, {parent feature id: [region, ...]})`` for the sample page.
 
     Each region is shown under every parent it names (Jens, 2026-12-11).  A
     region is ``{feature, amplicon_number, size_bp, genes: [{gene, gene_cn,
-    truncated, oncogene}], bed}``, *bed* the file id or None.
+    truncated, oncogene}], locations, parents, bed}``, *bed* the file id or None and
+    *locations* its intervals, as a feature row's Location lists them.  The
+    BED is read for them, one small file per region the sample has.
     """
     records = sample_unknown_features(project, sample_name)
     if records is None:
@@ -1092,6 +1114,8 @@ def unknown_features_by_parent(project, sample_name):
                        'oncogene': bool(g.get('is_canonical_oncogene'))}
                       for g in record.get('genes') or []],
             'bed': str(bed) if bed and ObjectId.is_valid(str(bed)) else None,
+            'locations': _bed_locations(bed) if bed and ObjectId.is_valid(str(bed)) else [],
+            'parents': list(record.get('parent_feature_ids') or []),
             'bed_name': unknown_feature_bed_name(sample_name, record),
         }
         for parent in record.get('parent_feature_ids') or []:
