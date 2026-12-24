@@ -97,7 +97,9 @@ Three consequences of a row being a feature:
   every response's `unknown_amp_mode` counts them, so you can see what the
   default left out. A row with `unknown_amp_mode_known: false` comes from a
   project version for which these were never recorded: an empty list there
-  means unknown, not none.
+  means unknown, not none. The sample page shows each region under its
+  parent features, with its intervals, size and genes, and a sample's
+  download holds its BED (`{sample}_amplicon{N}_unknown_1.bed`).
 
 `sample_url` fetches one sample's rows and `sample_page_url` is the
 human-readable page to cite.
@@ -176,14 +178,17 @@ whether a question needs the download:
   `truncated` (whether the amplified region holds only part of the gene, and
   which end it lost). Rows
   join to the API's `feature_id` by their `sample_name`, `amplicon_number`
-  and `feature` columns, underscore-joined.
+  and `feature` columns, underscore-joined. Rows whose `feature` is
+  `unknown_N` are a neighboring unknown amplification mode region's genes,
+  the API's `unknown_amp_mode_genes`, with their copy number.
 - **The reconstruction itself** — `*_cycles.txt` (the segments, their copy
   numbers, and the paths and cycles AmpliconArchitect assembled from them)
   and `*_graph.txt` (the breakpoint graph), one pair per amplicon. Needed for
   any question about structure: which segments, in what order, joined how.
 - **Feature intervals as BED** — `*_classification_bed_files/`, one file per
-  feature, the same intervals as `locations` in a form tools can read. Absent
-  from some older archives.
+  feature, the same intervals as `locations` in a form tools can read, plus
+  one `unknown_N` file per neighboring unknown amplification mode region.
+  Absent from some older archives.
 - **Per-amplicon classification detail** —
   `*_amplicon_classification_profiles.tsv`, the scores and calls behind each
   feature's class, and `*_SV_summaries/`, the structural variants per amplicon.
