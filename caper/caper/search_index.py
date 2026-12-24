@@ -384,7 +384,7 @@ def _result_row(row, project_url, cells=None):
         'project_linkid': row.get('project_id'),
         'project_url': project_url,
         # #805: whether the searched gene is on this feature or only in its
-        # adjacent unknown amplification mode region, and that unknown feature's genes.
+        # neighboring unknown amplification mode region, and that unknown feature's genes.
         'matched_in': row.get('matched_in', ON_FEATURE),
         'unknown_amp_mode_genes': row.get(UNKNOWN_FEATURE_GENES_DISPLAY) or [],
     }
@@ -455,7 +455,7 @@ def search_from_index(genequery=None, project_name=None, classquery=None, projec
     Returns the same four keys with the same contents, and a fifth,
     ``unknown_amp_mode``: ``{included, feature_samples, unknown_feature_only_samples}``,
     the samples matching a gene on a feature and those matching it only in
-    an adjacent unknown amplification mode region (None when that could not
+    an neighboring unknown amplification mode region (None when that could not
     be counted).  With *include_unknown_amp_mode* the latter are among the
     results, each row saying ``matched_in``; without it, they are what
     asking for them would add. The public/private split
@@ -498,7 +498,7 @@ def search_from_index(genequery=None, project_name=None, classquery=None, projec
             query = {'$and': [query, {'sample_key': {'$in': sorted(keys)}}]} if keys else None
         return query
 
-    # The genes of adjacent unknown amplification mode regions (#805) are
+    # The genes of neighboring unknown amplification mode regions (#805) are
     # matched only when asked for.  Either way the search says how many more
     # samples they add, or would add: matching them only widens each gene
     # term, so the feature-only rows are a subset of the others.

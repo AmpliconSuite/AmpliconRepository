@@ -118,9 +118,9 @@ SCHEMA_VERSION = 11  # 7: gene_ids on every row (NCBI Gene IDs from caper/gene_m
                      # 8: harmonized sample metadata on every row and sample document
                      # 9: specimen_site among the harmonized values filtered on
                      # 10: the glioma markers idh_status, h3_status, codel_1p19q
-                     # 11: adjacent unknown amplification mode region genes on parent rows
+                     # 11: neighboring unknown amplification mode region genes on parent rows
 
-# A feature row's adjacent unknown amplification mode regions (#805): the genes
+# A feature row's neighboring unknown amplification mode regions (#805): the genes
 # of the copy-number-filtered segments of its amplicon that AmpliconClassifier
 # left outside the ecDNA or BFB, on each such feature of the amplicon (its
 # parents).  Fields of their own, never merged into 'genes': a search matches
@@ -779,7 +779,7 @@ def _row(*, project_id, project_name, project_sample_count, visibility, members,
         # the project's harmonization failed. The
         # provenance records are on the sample document only.
         'harmonized': harmonized,
-        # Genes of this feature's adjacent unknown amplification mode region,
+        # Genes of this feature's neighboring unknown amplification mode region,
         # empty on a feature that is no unknown feature's parent (see UNKNOWN_FEATURE_GENES).
         UNKNOWN_FEATURE_GENES: list(unknown_feature_genes),
         UNKNOWN_FEATURE_GENE_IDS: list(unknown_feature_gene_ids),
@@ -807,7 +807,7 @@ def gene_term_clause(term, where=FEATURE_ONLY):
     nothing AmpliconSuite annotates, and the caller decides what to say.
 
     *where* is where the gene may be: on the feature (``ON_FEATURE``, the
-    default and the only place a search looked before #805), in its adjacent
+    default and the only place a search looked before #805), in its neighboring
     unknown amplification mode region (``IN_UNKNOWN_FEATURE``), or either.
     """
     resolution = resolve_gene_term(term)
@@ -1073,7 +1073,7 @@ INDEX_SOURCE_PROJECTION = {
     # The rows, and the tombstone markers rows() needs to tell a tombstone
     # from a document loaded without them.
     **project_samples.WITH_ROWS,
-    # Whether the version's adjacent unknown amplification mode regions are
+    # Whether the version's neighboring unknown amplification mode regions are
     # known; project_samples.regions() reads them only then.
     project_samples.REGION_STATUS: 1,
     'sample_data': 1,

@@ -1578,7 +1578,7 @@ _SHARED_FEATURE_FILTERS = [
     OpenApiParameter('same_amp', bool, OpenApiParameter.QUERY, required=False,
         description='Narrow gene_all from same-sample to a single focal amplification.'),
     OpenApiParameter('include_unknown_amp_mode', bool, OpenApiParameter.QUERY, required=False,
-        description='Also match a gene in a feature\'s adjacent unknown amplification '
+        description='Also match a gene in a feature\'s neighboring unknown amplification '
                     'mode region, which borders the ecDNA or BFB but could not be '
                     'confidently assigned to it. Off by default, so a gene match means on the '
                     'feature. Rows matched only that way have matched_in '

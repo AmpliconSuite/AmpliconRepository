@@ -89,7 +89,7 @@ Three consequences of a row being a feature:
   questions with different counts.
 - **A gene matches on the feature itself, unless you ask for more.** When
   AmpliconClassifier finds ecDNA or BFB, amplified segments that border it
-  but could not be confidently assigned to it form an adjacent unknown
+  but could not be confidently assigned to it form an neighboring unknown
   amplification mode region, and its genes are not among the feature's
   `genes`. Each row lists them as
   `unknown_amp_mode_genes`; `include_unknown_amp_mode=true` makes a gene

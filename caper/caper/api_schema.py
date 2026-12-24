@@ -369,13 +369,13 @@ class FeatureRowSerializer(serializers.Serializer):
                   'fetching it.')
     unknown_amp_mode_genes = serializers.ListField(
         child=serializers.CharField(),
-        help_text='Genes of this feature\'s adjacent unknown amplification mode '
+        help_text='Genes of this feature\'s neighboring unknown amplification mode '
                   'region, which borders the ecDNA or BFB but could not be '
                   'confidently assigned to it. Not part of `genes`. Empty when '
                   'the feature has none, or when they are not known for its '
                   'project version (see unknown_amp_mode_known).')
     unknown_amp_mode_known = serializers.BooleanField(
-        help_text='Whether this project version\'s adjacent unknown amplification '
+        help_text='Whether this project version\'s neighboring unknown amplification '
                   'mode regions are known. False for versions built before '
                   'AmpliconSuiteAggregator reported them and not backfilled: '
                   'an empty unknown_amp_mode_genes there means unknown, not none.')
@@ -386,7 +386,7 @@ class FeatureRowSerializer(serializers.Serializer):
 
 
 class UnknownAmpModeSerializer(serializers.Serializer):
-    """What matching genes in adjacent unknown amplification mode regions adds."""
+    """What matching genes in neighboring unknown amplification mode regions adds."""
 
     included = serializers.BooleanField(
         help_text='Whether the request asked for it (include_unknown_amp_mode).')

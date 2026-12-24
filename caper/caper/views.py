@@ -7962,9 +7962,7 @@ def _results_table(sample_data):
     stopped responding on; dev's 15,615 were 10.9 MB. Each project's name and
     link are sent once; a row names its project by position. A row is
     [project, sample, feature id, genes, classification, sample type, cancer
-    type, tissue, raw, reference build, oncogenes], and a row the search
-    matched only in its adjacent unknown amplification mode region has that
-    unknown feature's genes as a twelfth element: bit 1, 2 or 4 of raw marks
+    type, tissue, raw, reference build, oncogenes]: bit 1, 2 or 4 of raw marks
     the sample type, cancer type or tissue as the project recorded it, with no
     standardized value. The build is folded as the index folds it (GRCh38 is
     hg38); the oncogenes are the ones among the genes, for the table to bold.
@@ -7989,17 +7987,12 @@ def _results_table(sample_data):
                 raw |= bit
                 shown.append(text(s.get(recorded)))
         oncogenes = s.get('Oncogenes') or []
-        # Index 11: the genes of the row's adjacent unknown amplification mode
-        # region (its unknown feature) when the search matched only there (#805).
-        unknown = (', '.join(text(g) for g in s.get('unknown_amp_mode_genes') or [])
-                  if s.get('matched_in') == 'unknown-amp-mode' else None)
         rows.append([where[pid], text(s.get('Sample_name')), text(s.get('Feature_ID')),
                      genes if isinstance(genes, str) else ', '.join(text(g) for g in genes),
                      text(s.get('Classification'))] + shown + [
                      raw,
                      normalize_reference(s.get('Reference_version') or s.get('Reference version')),
-                     oncogenes if isinstance(oncogenes, str) else ', '.join(text(g) for g in oncogenes)]
-                    + ([] if unknown is None else [unknown]))
+                     oncogenes if isinstance(oncogenes, str) else ', '.join(text(g) for g in oncogenes)])
     return {'projects': projects, 'rows': rows}
 
 
@@ -8040,7 +8033,7 @@ def _api_call(request, *, gene_request, gene_notes, harmonized_note, no_filter, 
 
 
 def _unknown_feature_note(results, gene_request):
-    """What the page says about adjacent unknown amplification mode regions
+    """What the page says about neighboring unknown amplification mode regions
     (#805): with them included, how the samples split; without, how many more
     including them would add.  None when there is nothing to say."""
     found = results.get('unknown_amp_mode') if results else None
@@ -8134,7 +8127,7 @@ def search_results(request):
     sample_type = _search_field(data.get("metadata_sample_type", ""))
     cancer_tissue = _search_field(data.get("metadata_cancer_tissue", ""))
     harmonized, harmonized_note = _harmonized_search_request(data)
-    # Also match genes in adjacent unknown amplification mode regions (#805);
+    # Also match genes in neighboring unknown amplification mode regions (#805);
     # off unless asked for, so a gene search means on the amplification.
     include_unknown_features = bool(gene_search) and _search_field(
         data.get("include_unknown_amp_mode", "")).lower() in ("1", "on", "true")

@@ -1,4 +1,4 @@
-"""Genes of adjacent unknown amplification mode regions in the index and in search (#805).
+"""Genes of neighboring unknown amplification mode regions in the index and in search (#805).
 
 An unknown feature's genes go on its parent feature rows in fields of their own, and a
 gene search matches them only when asked to.  What has to hold:

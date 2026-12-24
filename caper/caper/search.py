@@ -321,10 +321,10 @@ def feature_index_search_enabled():
 
 
 class UnknownFeatureSearchUnavailable(Exception):
-    """A search asked to include adjacent unknown amplification mode regions,
+    """A search asked to include neighboring unknown amplification mode regions,
     which only the feature index holds, and it cannot serve the search now."""
 
-    message = ("Genes in adjacent unknown amplification mode regions are found through the "
+    message = ("Genes in neighboring unknown amplification mode regions are found through the "
                "search index, which is not available right now. Try again in a few minutes, "
                "or search without them.")
 
@@ -351,7 +351,7 @@ def perform_search(genequery=None,
     index cannot serve the search, it raises HarmonizedSearchUnavailable rather
     than return results the filters were silently left out of.
 
-    *include_unknown_amp_mode*: also match genes in adjacent unknown
+    *include_unknown_amp_mode*: also match genes in neighboring unknown
     amplification mode regions (#805), which only the index holds; refused
     the same way, with UnknownFeatureSearchUnavailable.
     """

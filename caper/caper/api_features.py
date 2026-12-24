@@ -64,7 +64,7 @@ from .feature_index import (
 )
 
 # Where a gene term matches: on the feature, as always, or with this also in
-# the feature's adjacent unknown amplification mode region (#805,
+# the feature's neighboring unknown amplification mode region (#805,
 # feature_index.UNKNOWN_FEATURE_GENES).
 INCLUDE_UNKNOWN_FEATURES_PARAM = 'include_unknown_amp_mode'
 
@@ -816,7 +816,7 @@ def row_to_dict(row, fields, request=None):
         'project_url': _absolute(request, f'/api/v1/projects/{linkid}/') if linkid else None,
         'sample_url': _sample_url(request, linkid, sample_name),
         'sample_page_url': _sample_page_url(request, linkid, sample_name),
-        # The genes of this feature's adjacent unknown amplification mode
+        # The genes of this feature's neighboring unknown amplification mode
         # unknown feature (#805), in their source spelling; a gene search matches them
         # only with include_unknown_amp_mode.  Empty when the feature is no
         # unknown feature's parent, or when the version's unknown features are not known --
@@ -1022,7 +1022,7 @@ class GeneQueries:
     """A request's query with and without the unknown feature genes (#805).
 
     ``feature`` is the query as it always was; ``with_unknown_features`` also matches
-    a gene in a feature's adjacent unknown amplification mode region.  Either
+    a gene in a feature's neighboring unknown amplification mode region.  Either
     is None when nothing can match.  ``query`` is the one the request asked
     for (``include_unknown_amp_mode``).
 
