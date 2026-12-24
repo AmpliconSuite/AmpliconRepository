@@ -58,15 +58,15 @@ from .harmonize import query as harmonized_query
 from .request_url import absolute_url
 from .gene_ids import ambiguous_message, not_tracked_message
 from .feature_index import (
-    FEATURE_ONLY, IN_REGION, REFERENCE_EQUIVALENCE, REGION_GENES_DISPLAY, REGIONS_KNOWN,
-    WITH_REGIONS, feature_index_handle, gene_term_clause, index_access_filter,
+    FEATURE_ONLY, IN_UNKNOWN_FEATURE, REFERENCE_EQUIVALENCE, UNKNOWN_FEATURE_GENES_DISPLAY, UNKNOWN_FEATURES_KNOWN,
+    WITH_UNKNOWN_FEATURES, feature_index_handle, gene_term_clause, index_access_filter,
     index_is_usable, normalize_gene, sample_index_handle,
 )
 
 # Where a gene term matches: on the feature, as always, or with this also in
 # the feature's adjacent unknown amplification mode region (#805,
-# feature_index.REGION_GENES).
-INCLUDE_REGIONS_PARAM = 'include_unknown_amp_mode'
+# feature_index.UNKNOWN_FEATURE_GENES).
+INCLUDE_UNKNOWN_FEATURES_PARAM = 'include_unknown_amp_mode'
 
 # A page is capped so that one request cannot ask for the corpus.  500 is not a
 # performance limit -- it is the point past which a caller should be using the
@@ -112,7 +112,7 @@ ACCEPTED_PARAMS = frozenset({
     'project_id', 'project_name', 'sample_name', 'sample_name_contains',
     'sample_type', 'cancer_type',
     'tissue_of_origin', 'reference_build', 'fields', 'limit', 'cursor',
-    'count_only', INCLUDE_REGIONS_PARAM,
+    'count_only', INCLUDE_UNKNOWN_FEATURES_PARAM,
     # DRF's own content negotiation reads this one; it is not ours to refuse.
     'format',
     # Harmonized sample metadata (harmonize/query.py): filters on the values
@@ -507,7 +507,7 @@ _ALIAS_BY_CANONICAL = _build_alias_index()
 def _gene_term(term, where=FEATURE_ONLY):
     """The row clause for one gene term, or a 400 when it names no single gene.
 
-    *where*: ``FEATURE_ONLY`` or ``WITH_REGIONS`` (``gene_term_clause``).
+    *where*: ``FEATURE_ONLY`` or ``WITH_UNKNOWN_FEATURES`` (``gene_term_clause``).
 
     A term is resolved to an NCBI Gene ID (``feature_index.gene_term_clause``),
     so MIEN1 also finds the hg19 rows that call it C17orf37.  The preferred
@@ -817,12 +817,12 @@ def row_to_dict(row, fields, request=None):
         'sample_url': _sample_url(request, linkid, sample_name),
         'sample_page_url': _sample_page_url(request, linkid, sample_name),
         # The genes of this feature's adjacent unknown amplification mode
-        # region (#805), in their source spelling; a gene search matches them
+        # unknown feature (#805), in their source spelling; a gene search matches them
         # only with include_unknown_amp_mode.  Empty when the feature is no
-        # region's parent, or when the version's regions are not known --
+        # unknown feature's parent, or when the version's unknown features are not known --
         # which unknown_amp_mode_known says.
-        'unknown_amp_mode_genes': row.get(REGION_GENES_DISPLAY) or [],
-        'unknown_amp_mode_known': bool(row.get(REGIONS_KNOWN)),
+        'unknown_amp_mode_genes': row.get(UNKNOWN_FEATURE_GENES_DISPLAY) or [],
+        'unknown_amp_mode_known': bool(row.get(UNKNOWN_FEATURES_KNOWN)),
         # 'feature' when the row is returned without include_unknown_amp_mode.
         'matched_in': row.get('matched_in', 'feature'),
     }
@@ -1019,9 +1019,9 @@ def _gene_query(base, gene_any, gene_all, same_amp, where):
 
 
 class GeneQueries:
-    """A request's query with and without the region genes (#805).
+    """A request's query with and without the unknown feature genes (#805).
 
-    ``feature`` is the query as it always was; ``with_regions`` also matches
+    ``feature`` is the query as it always was; ``with_unknown_features`` also matches
     a gene in a feature's adjacent unknown amplification mode region.  Either
     is None when nothing can match.  ``query`` is the one the request asked
     for (``include_unknown_amp_mode``).
@@ -1029,34 +1029,34 @@ class GeneQueries:
     A row is ``matched_in: feature`` when ``feature`` returns it, so the rows
     labelled ``unknown-amp-mode`` are exactly what leaving the parameter off
     leaves out -- for a same-sample AND that includes a row matching on the
-    feature whose sample has the other gene only in a region.  The region
+    feature whose sample has the other gene only in an unknown feature.  The unknown feature
     match only widens each term, so ``feature`` is a subset of
-    ``with_regions`` and what the regions add is a difference of two counts.
+    ``with_unknown_features`` and what the unknown features add is a difference of two counts.
     """
 
     def __init__(self, params, base, gene_any, gene_all, same_amp):
-        self.included = parse_bool(params.get(INCLUDE_REGIONS_PARAM), INCLUDE_REGIONS_PARAM)
+        self.included = parse_bool(params.get(INCLUDE_UNKNOWN_FEATURES_PARAM), INCLUDE_UNKNOWN_FEATURES_PARAM)
         self.has_genes = bool(gene_any or gene_all)
         self.feature = _gene_query(base, gene_any, gene_all, same_amp, FEATURE_ONLY)
-        self.with_regions = self.feature
+        self.with_unknown_features = self.feature
         self.widened = True
         if self.has_genes:
             try:
-                self.with_regions = _gene_query(base, gene_any, gene_all, same_amp, WITH_REGIONS)
+                self.with_unknown_features = _gene_query(base, gene_any, gene_all, same_amp, WITH_UNKNOWN_FEATURES)
             except FeatureQueryError:
-                # A same-sample AND the regions widen past MAX_AND_SAMPLE_KEYS.
+                # A same-sample AND the unknown features widen past MAX_AND_SAMPLE_KEYS.
                 # Refused when asked for; otherwise the request is answered as
-                # it was before regions, and the report says it could not count.
+                # it was before unknown features, and the report says it could not count.
                 if self.included:
                     raise
                 self.widened = False
-        self.query = self.with_regions if self.included else self.feature
+        self.query = self.with_unknown_features if self.included else self.feature
 
     def report(self, count_of):
-        """``{included, count, sample_count}``: what the regions add (or would)."""
+        """``{included, count, sample_count}``: what the unknown features add (or would)."""
         if not self.widened:
             return {'included': self.included, 'count': None, 'sample_count': None}
-        if not self.has_genes or self.with_regions is None:
+        if not self.has_genes or self.with_unknown_features is None:
             return {'included': self.included, 'count': 0, 'sample_count': 0}
         counted = {}
 
@@ -1067,8 +1067,8 @@ class GeneQueries:
             return counted[key]
 
         return {'included': self.included,
-                'count': count(self.with_regions, 'rows') - count(self.feature, 'rows'),
-                'sample_count': (count(self.with_regions, 'samples')
+                'count': count(self.with_unknown_features, 'rows') - count(self.feature, 'rows'),
+                'sample_count': (count(self.with_unknown_features, 'samples')
                                  - count(self.feature, 'samples'))}
 
     def on_feature(self, field, values):
@@ -1083,7 +1083,7 @@ class GeneQueries:
 
 
 def _matched_in(on_feature):
-    return 'feature' if on_feature else IN_REGION
+    return 'feature' if on_feature else IN_UNKNOWN_FEATURE
 
 
 def _count_of(counts):
@@ -1255,13 +1255,13 @@ def search_features(params, user, request=None):
 
     total = feature_index_handle.count_documents(query)
     samples = distinct_sample_count(query)
-    regions = genes.report(_count_of([(query, total, samples)]))
+    unknown_features = genes.report(_count_of([(query, total, samples)]))
     if count_only:
         return {
             'count': total,
             'sample_count': samples,
             'reference_builds': reference_build_facet(query),
-            'unknown_amp_mode': regions,
+            'unknown_amp_mode': unknown_features,
             'vocabulary': harmonized_query.release(),
         }
 
@@ -1284,7 +1284,7 @@ def search_features(params, user, request=None):
         'results': [row_to_dict(row, fields, request) for row in rows],
         'next_cursor': encode_cursor(rows[-1]['_id']) if (has_more and rows) else None,
         'reference_builds': reference_build_facet(query),
-        'unknown_amp_mode': regions,
+        'unknown_amp_mode': unknown_features,
         'vocabulary': harmonized_query.release(),
     }
 

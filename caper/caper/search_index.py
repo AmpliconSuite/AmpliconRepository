@@ -49,11 +49,11 @@ from bson.objectid import ObjectId
 
 from .feature_index import (
     FEATURE_ONLY,
-    IN_REGION,
+    IN_UNKNOWN_FEATURE,
     ON_FEATURE,
-    REGION_GENES,
-    REGION_GENES_DISPLAY,
-    WITH_REGIONS,
+    UNKNOWN_FEATURE_GENES,
+    UNKNOWN_FEATURE_GENES_DISPLAY,
+    WITH_UNKNOWN_FEATURES,
     feature_index_handle,
     gene_term_clause,
     index_access_filter,
@@ -101,7 +101,7 @@ def _gene_clause(term, where=FEATURE_ONLY):
     if clause:
         return clause
     fallback = [{field: term.upper()} for field in
-                (('genes',) if where == FEATURE_ONLY else ('genes', REGION_GENES))]
+                (('genes',) if where == FEATURE_ONLY else ('genes', UNKNOWN_FEATURE_GENES))]
     return fallback[0] if len(fallback) == 1 else {'$or': fallback}
 
 
@@ -265,7 +265,7 @@ def build_index_query(genequery=None, project_name=None, classquery=None, projec
     """The whole search as one query, or None when nothing can match.
 
     *gene_where*: where a gene may match (``api_features.FEATURE_ONLY`` or
-    ``WITH_REGIONS``).
+    ``WITH_UNKNOWN_FEATURES``).
 
     None is returned rather than a query that matches nothing, because a name
     query that resolves to no names is a different situation from an empty
@@ -384,9 +384,9 @@ def _result_row(row, project_url, cells=None):
         'project_linkid': row.get('project_id'),
         'project_url': project_url,
         # #805: whether the searched gene is on this feature or only in its
-        # adjacent unknown amplification mode region, and that region's genes.
+        # adjacent unknown amplification mode region, and that unknown feature's genes.
         'matched_in': row.get('matched_in', ON_FEATURE),
-        'unknown_amp_mode_genes': row.get(REGION_GENES_DISPLAY) or [],
+        'unknown_amp_mode_genes': row.get(UNKNOWN_FEATURE_GENES_DISPLAY) or [],
     }
 
 
@@ -453,7 +453,7 @@ def search_from_index(genequery=None, project_name=None, classquery=None, projec
     """``perform_search``, served from the feature index.
 
     Returns the same four keys with the same contents, and a fifth,
-    ``unknown_amp_mode``: ``{included, feature_samples, region_only_samples}``,
+    ``unknown_amp_mode``: ``{included, feature_samples, unknown_feature_only_samples}``,
     the samples matching a gene on a feature and those matching it only in
     an adjacent unknown amplification mode region (None when that could not
     be counted).  With *include_unknown_amp_mode* the latter are among the
@@ -507,10 +507,10 @@ def search_from_index(genequery=None, project_name=None, classquery=None, projec
     countable = True
     if genequery:
         try:
-            widened = search_query(WITH_REGIONS)
+            widened = search_query(WITH_UNKNOWN_FEATURES)
         except Exception as error:
             from .api_features import FeatureQueryError
-            # A same-sample AND the regions widen past what it will intersect:
+            # A same-sample AND the unknown features widen past what it will intersect:
             # refused when asked for, otherwise left uncounted.
             if include_unknown_amp_mode or not isinstance(error, FeatureQueryError):
                 raise
@@ -525,18 +525,18 @@ def search_from_index(genequery=None, project_name=None, classquery=None, projec
             row['_id'] for row in feature_index_handle.find(feature_query, {'_id': 1})}
     for row in rows:
         row['matched_in'] = ON_FEATURE if on_feature is None or row['_id'] in on_feature \
-            else IN_REGION
+            else IN_UNKNOWN_FEATURE
     keys = {row.get('sample_key') for row in rows}
     feature_keys = {row.get('sample_key') for row in rows if row['matched_in'] == ON_FEATURE}
     if not countable:
-        region_only_samples = None
+        unknown_feature_only_samples = None
     elif include_unknown_amp_mode:
-        region_only_samples = len(keys - feature_keys)
+        unknown_feature_only_samples = len(keys - feature_keys)
     elif widened is None or widened is feature_query:
-        region_only_samples = 0
+        unknown_feature_only_samples = 0
     else:
         from .api_features import distinct_sample_count
-        region_only_samples = distinct_sample_count(widened) - len(keys)
+        unknown_feature_only_samples = distinct_sample_count(widened) - len(keys)
 
     public_rows, private_rows = [], []
     for row in rows:
@@ -567,6 +567,6 @@ def search_from_index(genequery=None, project_name=None, classquery=None, projec
         'unknown_amp_mode': {
             'included': bool(include_unknown_amp_mode),
             'feature_samples': len(feature_keys),
-            'region_only_samples': region_only_samples,
+            'unknown_feature_only_samples': unknown_feature_only_samples,
         },
     }

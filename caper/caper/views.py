@@ -168,7 +168,7 @@ from .neo4j_utils import (load_graph, fetch_subgraph, fetch_overview,
 # Import search function
 from .search import (
     ProjectIdError,
-    RegionSearchUnavailable,
+    UnknownFeatureSearchUnavailable,
     current_project_ids,
     perform_search,
     find_projects_by_name,
@@ -7964,7 +7964,7 @@ def _results_table(sample_data):
     [project, sample, feature id, genes, classification, sample type, cancer
     type, tissue, raw, reference build, oncogenes], and a row the search
     matched only in its adjacent unknown amplification mode region has that
-    region's genes as a twelfth element: bit 1, 2 or 4 of raw marks
+    unknown feature's genes as a twelfth element: bit 1, 2 or 4 of raw marks
     the sample type, cancer type or tissue as the project recorded it, with no
     standardized value. The build is folded as the index folds it (GRCh38 is
     hg38); the oncogenes are the ones among the genes, for the table to bold.
@@ -7990,8 +7990,8 @@ def _results_table(sample_data):
                 shown.append(text(s.get(recorded)))
         oncogenes = s.get('Oncogenes') or []
         # Index 11: the genes of the row's adjacent unknown amplification mode
-        # region when the search matched it only there (#805), else ''.
-        region = (', '.join(text(g) for g in s.get('unknown_amp_mode_genes') or [])
+        # region (its unknown feature) when the search matched only there (#805).
+        unknown = (', '.join(text(g) for g in s.get('unknown_amp_mode_genes') or [])
                   if s.get('matched_in') == 'unknown-amp-mode' else None)
         rows.append([where[pid], text(s.get('Sample_name')), text(s.get('Feature_ID')),
                      genes if isinstance(genes, str) else ', '.join(text(g) for g in genes),
@@ -7999,7 +7999,7 @@ def _results_table(sample_data):
                      raw,
                      normalize_reference(s.get('Reference_version') or s.get('Reference version')),
                      oncogenes if isinstance(oncogenes, str) else ', '.join(text(g) for g in oncogenes)]
-                    + ([] if region is None else [region]))
+                    + ([] if unknown is None else [unknown]))
     return {'projects': projects, 'rows': rows}
 
 
@@ -8039,7 +8039,7 @@ def _api_call(request, *, gene_request, gene_notes, harmonized_note, no_filter, 
     return call
 
 
-def _region_note(results, gene_request):
+def _unknown_feature_note(results, gene_request):
     """What the page says about adjacent unknown amplification mode regions
     (#805): with them included, how the samples split; without, how many more
     including them would add.  None when there is nothing to say."""
@@ -8047,13 +8047,13 @@ def _region_note(results, gene_request):
     terms = list(gene_request.get('terms') or [])
     if not found or not terms:
         return None
-    more = found.get('region_only_samples')
+    more = found.get('unknown_feature_only_samples')
     if not found.get('included') and not more:
         return None
     return {
         'included': found.get('included'),
         'feature_samples': found.get('feature_samples'),
-        'region_only_samples': more,
+        'unknown_feature_only_samples': more,
         'genes': terms[0] if len(terms) == 1 else (
             'all of these genes' if gene_request.get('match') == 'all' else 'these genes'),
     }
@@ -8136,7 +8136,7 @@ def search_results(request):
     harmonized, harmonized_note = _harmonized_search_request(data)
     # Also match genes in adjacent unknown amplification mode regions (#805);
     # off unless asked for, so a gene search means on the amplification.
-    include_regions = bool(gene_search) and _search_field(
+    include_unknown_features = bool(gene_search) and _search_field(
         data.get("include_unknown_amp_mode", "")).lower() in ("1", "on", "true")
     # Projects chosen by id, several at once, each searched as its current
     # version. An id naming no project stops the search and is said, as a
@@ -8166,7 +8166,7 @@ def search_results(request):
         "metadata_sample_type": sample_type,
         "metadata_cancer_tissue": cancer_tissue,
         "harmonized": harmonized or {},
-        "include_unknown_amp_mode": include_regions,
+        "include_unknown_amp_mode": include_unknown_features,
         "search_submitted": True,
     }
 
@@ -8198,9 +8198,9 @@ def search_results(request):
             no_filter=no_filter,
             user=request.user,
             harmonized=harmonized,
-            include_unknown_amp_mode=include_regions,
+            include_unknown_amp_mode=include_unknown_features,
         )
-    except (HarmonizedSearchUnavailable, RegionSearchUnavailable) as error:
+    except (HarmonizedSearchUnavailable, UnknownFeatureSearchUnavailable) as error:
         harmonized_note['error'] = error.message
         harmonized_note['blocking'] = True
         results = {'public_projects': [], 'private_projects': [],
@@ -8267,7 +8267,7 @@ def search_results(request):
                          sample_name=sample_name, sample_type=sample_type,
                          cancer_tissue=cancer_tissue,
                          sample_data=public_sample_data + private_sample_data,
-                         include_unknown_amp_mode=include_regions)
+                         include_unknown_amp_mode=include_unknown_features)
 
     choices = _project_choices(request.user)
     project_chips, project_contains = _project_chips(project_ids, project_name, choices)
@@ -8296,7 +8296,7 @@ def search_results(request):
         "gene_notes": gene_notes,
         "harmonized_note": harmonized_note,
         "gene_highlight": highlight_names(gene_search) if gene_search else [],
-        "unknown_amp_mode": _region_note(results, gene_request),
+        "unknown_amp_mode": _unknown_feature_note(results, gene_request),
     })
 
 

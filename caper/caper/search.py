@@ -320,7 +320,7 @@ def feature_index_search_enabled():
     return bool(getattr(settings, 'USE_FEATURE_INDEX_SEARCH', False))
 
 
-class RegionSearchUnavailable(Exception):
+class UnknownFeatureSearchUnavailable(Exception):
     """A search asked to include adjacent unknown amplification mode regions,
     which only the feature index holds, and it cannot serve the search now."""
 
@@ -353,7 +353,7 @@ def perform_search(genequery=None,
 
     *include_unknown_amp_mode*: also match genes in adjacent unknown
     amplification mode regions (#805), which only the index holds; refused
-    the same way, with RegionSearchUnavailable.
+    the same way, with UnknownFeatureSearchUnavailable.
     """
     if harmonized or include_unknown_amp_mode:
         from .feature_index import index_is_usable
@@ -364,7 +364,7 @@ def perform_search(genequery=None,
                 and index_is_usable()):
             if harmonized:
                 raise HarmonizedSearchUnavailable()
-            raise RegionSearchUnavailable()
+            raise UnknownFeatureSearchUnavailable()
         return search_from_index(
             genequery=genequery, project_name=project_name, project_ids=project_ids,
             classquery=classquery, metadata_sample_name=metadata_sample_name,

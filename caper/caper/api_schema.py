@@ -370,11 +370,10 @@ class FeatureRowSerializer(serializers.Serializer):
     unknown_amp_mode_genes = serializers.ListField(
         child=serializers.CharField(),
         help_text='Genes of this feature\'s adjacent unknown amplification mode '
-                  'region: the amplicon\'s other amplified segments, outside the '
-                  'ecDNA or BFB, whose mode AmpliconClassifier could not '
-                  'determine. Not part of `genes`. Empty when the feature has no '
-                  'such region, or when its project\'s regions are not known '
-                  '(see unknown_amp_mode_known).')
+                  'region, which borders the ecDNA or BFB but could not be '
+                  'confidently assigned to it. Not part of `genes`. Empty when '
+                  'the feature has none, or when they are not known for its '
+                  'project version (see unknown_amp_mode_known).')
     unknown_amp_mode_known = serializers.BooleanField(
         help_text='Whether this project version\'s adjacent unknown amplification '
                   'mode regions are known. False for versions built before '
@@ -393,9 +392,9 @@ class UnknownAmpModeSerializer(serializers.Serializer):
         help_text='Whether the request asked for it (include_unknown_amp_mode).')
     count = serializers.IntegerField(
         allow_null=True,
-        help_text='Rows matched only in a region: among the results when '
-                  'included, left out otherwise. Null when a gene_all query the '
-                  'regions widen is too broad to count.')
+        help_text='Rows matched only through include_unknown_amp_mode: among '
+                  'the results when included, left out otherwise. Null when a '
+                  'gene_all query it widens is too broad to count.')
     sample_count = serializers.IntegerField(
         allow_null=True,
         help_text='Samples that only those rows reach.')
