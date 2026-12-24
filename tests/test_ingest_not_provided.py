@@ -37,13 +37,14 @@ def _run_extraction(tmp_path, monkeypatch, feature):
 
     # The loop rewrites the features parsed from run.json, not the dict
     # handed in here, so keep hold of those.
-    real_samples_to_dict = views.samples_to_dict
+    real_read_run_file = views.unknown_amp_mode.read_run_file
 
-    def keep_runs(fh):
-        parsed.update(real_samples_to_dict(fh))
-        return parsed
+    def keep_runs(fh, **kwargs):
+        runs, block = real_read_run_file(fh, **kwargs)
+        parsed.update(runs)
+        return parsed, block
 
-    monkeypatch.setattr(views, 'samples_to_dict', keep_runs)
+    monkeypatch.setattr(views.unknown_amp_mode, 'read_run_file', keep_runs)
 
     def fake_put(fs, fileobj, **kwargs):
         uploaded.append(kwargs['feature_key'])
