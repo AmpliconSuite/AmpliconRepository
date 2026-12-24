@@ -551,13 +551,26 @@ def regions(doc):
     leaves no revision, and after the sample documents were built again from
     ``runs``, which holds no regions: then they are not known.
     """
+    if not _regions_known(doc):
+        return None
+    return store.read_regions(_projects(), doc)
+
+
+def _regions_known(doc):
     status = doc.get(REGION_STATUS)
     marker = doc.get(MARKER)
     if not stores_regions() or not isinstance(status, dict) or not isinstance(marker, dict):
+        return False
+    return status.get('samples', 0) == marker.get(store.REGION_SAMPLES, 0)
+
+
+def sample_regions(doc, sample_name):
+    """The region records of *doc*'s sample *sample_name*, ``[]`` when it has
+    none, or None when its version's are not known (as for ``regions()``,
+    whose loading rule *doc* must meet too)."""
+    if not _regions_known(doc):
         return None
-    if status.get('samples', 0) != marker.get(store.REGION_SAMPLES, 0):
-        return None
-    return store.read_regions(_projects(), doc)
+    return store.read_sample_regions(_projects(), doc, sample_name)
 
 
 def replace_with_tombstone(collection, project_id, tombstone):

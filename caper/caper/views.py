@@ -126,6 +126,7 @@ from .gridfs_backlinks import put_with_backlink
 from .version_file_sharing import PredecessorFiles, file_digest, still_needed_here
 from .upload_cleanup import discard_failed_upload_payload
 from . import project_samples, unknown_amp_mode
+from .templatetags.custom_filters import bp_text
 from .project_samples import is_empty as project_is_empty, version_file_ids
 from .project_status import (
     DELETE_FLAG_QUERY,
@@ -1050,6 +1051,78 @@ def sample_file_or_refusal(request, project_name, sample_name, file_id, kind):
                 if str(row.get(spelling)) == wanted:
                     return None, ObjectId(wanted)
     raise Http404(f"No {kind.upper()} available")
+
+
+def sample_unknown_features(project, sample_name):
+    """*sample_name*'s neighboring unknown amplification mode regions (#805):
+    ``[record, ...]``, ``[]`` when it has none, or None when its version's are
+    not known (never recorded, or not readable just now; logged)."""
+    try:
+        return project_samples.sample_regions(project, sample_name)
+    except Exception:
+        logging.exception(f"Unknown amplification mode regions of {sample_name!r} "
+                          f"in {project.get('_id')} could not be read")
+        return None
+
+
+def unknown_feature_bed_name(sample_name, record):
+    """The file name a region's BED gets in downloads: the feature BEDs'
+    convention, ``{sample}_amplicon{N}_{feature}.bed``."""
+    return f"{sample_name}_amplicon{record.get('amplicon_number')}_{record.get('feature')}.bed"
+
+
+# A region BED is a few intervals; one far larger is not one to list on a page.
+_REGION_BED_READ_LIMIT = 64 * 1024
+
+
+def _bed_locations(file_id):
+    """``['chr:start-end', ...]`` from a stored BED, as the rows' Location
+    holds a feature's (its BED's lines, verbatim); ``[]`` when unreadable."""
+    try:
+        text = fs_handle.get(ObjectId(file_id)).read(_REGION_BED_READ_LIMIT).decode('utf-8', 'replace')
+    except Exception:
+        logging.exception(f"Region BED {file_id} could not be read")
+        return []
+    locations = []
+    for line in text.splitlines():
+        fields = line.split('\t')
+        if len(fields) >= 3 and not line.startswith(('#', 'track', 'browser')):
+            locations.append(f'{fields[0]}:{fields[1]}-{fields[2]}')
+    return locations
+
+
+def unknown_features_by_parent(project, sample_name):
+    """``(known, {parent feature id: [region, ...]})`` for the sample page.
+
+    Each region is shown under every parent it names (Jens, 2026-12-11).  A
+    region is ``{feature, amplicon_number, size_bp, genes: [{gene, gene_cn,
+    truncated, oncogene}], locations, parents, bed}``, *bed* the file id or None and
+    *locations* its intervals, as a feature row's Location lists them.  The
+    BED is read for them, one small file per region the sample has.
+    """
+    records = sample_unknown_features(project, sample_name)
+    if records is None:
+        return False, {}
+    by_parent = {}
+    for record in records:
+        bed = record.get(unknown_amp_mode.BED_KEY)
+        shown = {
+            'feature': record.get('feature'),
+            'amplicon_number': record.get('amplicon_number'),
+            'size_bp': record.get('size_bp'),
+            'size': bp_text(record.get('size_bp')),
+            'genes': [{'gene': g.get('gene'), 'gene_cn': g.get('gene_cn'),
+                       'truncated': g.get('truncated'),
+                       'oncogene': bool(g.get('is_canonical_oncogene'))}
+                      for g in record.get('genes') or []],
+            'bed': str(bed) if bed and ObjectId.is_valid(str(bed)) else None,
+            'locations': _bed_locations(bed) if bed and ObjectId.is_valid(str(bed)) else [],
+            'parents': list(record.get('parent_feature_ids') or []),
+            'bed_name': unknown_feature_bed_name(sample_name, record),
+        }
+        for parent in record.get('parent_feature_ids') or []:
+            by_parent.setdefault(parent, []).append(shown)
+    return True, by_parent
 
 
 def page_fields_missing(project):
@@ -2437,6 +2510,11 @@ def sample_page(request, project_name, sample_name):
     ecDNA_context = project.get('ecDNA_context', {})
 
     standardized, not_stated = sample_standardized_rows(project_linkid, sample_name)
+    unknown_known, unknown_features = unknown_features_by_parent(project, sample_name)
+    # Regions neighbor ecDNA and BFB only, so "not recorded" is said only where
+    # the sample has one of those.
+    has_parent_class = any(any(c in str(f.get('Classification') or '') for c in ('ecDNA', 'BFB'))
+                           for f in sample_data_for_table)
 
     # Log total page generation time
     total_time = time.time() - t_total_start
@@ -2461,6 +2539,8 @@ def sample_page(request, project_name, sample_name):
                    'ecDNA_context': ecDNA_context,  # Add ecDNA_context dictionary
                    'standardized': standardized,
                    'standardized_not_stated': not_stated,
+                   'unknown_features': unknown_features,
+                   'unknown_features_not_recorded': not unknown_known and has_parent_class,
                    'CANONICAL_URL': sample_canonical_url(collection_handle, project, sample_name),
         }
     )
@@ -2792,6 +2872,14 @@ def process_sample_data(project, sample_name, sample_data, output_dir=None,
             file_data = fs_handle.get(ObjectId(file_id)).read()
             with open(full_export_path, 'wb+') as exported_file:
                 exported_file.write(file_data)
+
+    # Neighboring unknown amplification mode regions (#805): one BED per
+    # region, beside the feature BEDs, although a region has several parents.
+    for record in sample_unknown_features(project, sample_name) or []:
+        bed = record.get(unknown_amp_mode.BED_KEY)
+        if bed and ObjectId.is_valid(str(bed)):
+            with open(f'{bed_files_dir}/{unknown_feature_bed_name(sample_name, record)}', 'wb') as out:
+                out.write(fs_handle.get(ObjectId(str(bed))).read())
 
     # Generate TSV file using the updated data
     with open(f'{sample_data_path}/{sample_name}_result_data.tsv', 'w') as tsv_file:
@@ -3265,6 +3353,33 @@ def feature_download(request, project_name, sample_name, feature_name, feature_i
     bed_file = fs_handle.get(file_id).read()
     response = HttpResponse(bed_file, content_type='application/caper.bed+csv')
     response['Content-Disposition'] = f'attachment; filename="{feature_name}.bed"'
+    return response
+
+
+@download_gate
+def unknown_feature_download(request, project_name, sample_name, file_id):
+    """A neighboring unknown amplification mode region's BED (#805).  Served
+    only when the project's version lists it for that sample
+    (``project_samples.REGION_FILES``), to a visitor who may see the project."""
+    if not ObjectId.is_valid(str(file_id)):
+        raise Http404("No BED available")
+    project, rows = get_one_sample_rows(project_name, sample_name)
+    if project is None or not rows:
+        raise Http404("Project not found")
+    refusal = project_access_refusal(request, project)
+    if refusal is not None:
+        return refusal
+    listed = [f for f in project.get(project_samples.REGION_FILES) or []
+              if f.get('Sample_name') == sample_name
+              and str(f.get(unknown_amp_mode.BED_KEY)) == str(file_id)]
+    if not listed:
+        raise Http404("No BED available")
+    record = next((r for r in sample_unknown_features(project, sample_name) or []
+                   if str(r.get(unknown_amp_mode.BED_KEY)) == str(file_id)), {})
+    name = unknown_feature_bed_name(sample_name, record) if record else f'{sample_name}_unknown.bed'
+    response = HttpResponse(fs_handle.get(ObjectId(str(file_id))).read(),
+                            content_type='application/caper.bed+csv')
+    response['Content-Disposition'] = f'attachment; filename="{name}"'
     return response
 
 
@@ -7953,7 +8068,7 @@ def _project_choices(user):
                   key=lambda p: (-p['n'], p['name'].lower()))
 
 
-def _results_table(sample_data):
+def _results_table(sample_data, unknown_features=False):
     """The feature rows of a search, as the page's script draws them.
 
     The rows go to the page as JSON and DataTables draws only the page shown.
@@ -7966,6 +8081,13 @@ def _results_table(sample_data):
     the sample type, cancer type or tissue as the project recorded it, with no
     standardized value. The build is folded as the index folds it (GRCh38 is
     hg38); the oncogenes are the ones among the genes, for the table to bold.
+
+    With *unknown_features* (a gene search), a row whose amplicon has a
+    neighboring unknown amplification mode region (#805) also carries its
+    genes and whether the search matched only there: two elements more,
+    for the region's row the table opens under it.  Only then: on an empty
+    search they would add a fifth to the genes the page sends (dev's public
+    rows, 2026-12-23: 347 KB against 1.69 MB).
     """
     def text(v):
         return '' if v is None else str(v)
@@ -7993,6 +8115,10 @@ def _results_table(sample_data):
                      raw,
                      normalize_reference(s.get('Reference_version') or s.get('Reference version')),
                      oncogenes if isinstance(oncogenes, str) else ', '.join(text(g) for g in oncogenes)])
+        unknown = s.get('unknown_amp_mode_genes') if unknown_features else None
+        if unknown:
+            rows[-1] += [', '.join(text(g) for g in unknown),
+                         1 if s.get('matched_in') == 'unknown-amp-mode' else 0]
     return {'projects': projects, 'rows': rows}
 
 
@@ -8267,10 +8393,10 @@ def search_results(request):
     return render(request, "pages/gene_search.html", {
         "api_call": api_call,
         "llms_url": search_api_call.absolute(request, reverse('llms.txt')),
-        "public_table": _results_table(public_sample_data),
+        "public_table": _results_table(public_sample_data, unknown_features=bool(gene_search)),
         # The plots' colours, so a classification reads the same in the table.
         "class_colours": fa_cmap,
-        "private_table": _results_table(private_sample_data),
+        "private_table": _results_table(private_sample_data, unknown_features=bool(gene_search)),
         "project_choices": choices,
         "project_chips": project_chips,
         "project_contains": project_contains,

@@ -93,6 +93,7 @@ urlpatterns += [
     path("project/<project_name>/sample/<sample_name>/download_metadata", views.sample_metadata_download, name="sample_metadata_download"),
     path("project/<project_name>/sample/<sample_name>/feature/<feature_name>", views.feature_page, name="feature_page"),
     path("project/<project_name>/sample/<sample_name>/feature/<feature_name>/download/<feature_id>", views.feature_download, name="feature_download"),
+    path("project/<project_name>/sample/<sample_name>/unknown_amp_mode/download/<file_id>", views.unknown_feature_download, name="unknown_feature_download"),
     path("project/<project_name>/sample/<sample_name>/feature/<feature_name>/download/png/<feature_id>", views.png_download, name="pdf_download"),
     path("project/<project_name>/sample/<sample_name>/feature/<feature_name>/download/pdf/<feature_id>", views.pdf_download, name="pdf_download"),
     path("project/<project_name>/edit", views.edit_project_page, name="edit_project_page"),

@@ -5,6 +5,89 @@
 <script>
     $(document).ready(function () {
         const table = $('#myTable2').DataTable({ autoWidth: false });
+
+        // #805: a parent's neighboring unknown amplification mode regions, in a
+        // sub-row opened from its row.  The regions come as JSON, not as hidden
+        // cells, so that the table's search finds only what the rows show.
+        const unknownEl = document.getElementById('unknown-features');
+        const unknownFeatures = unknownEl ? JSON.parse(unknownEl.textContent) : {};
+        const ufHelp = document.querySelector('.unknown-feature-help');
+        const ufTitle = ufHelp ? ufHelp.getAttribute('title')
+            : 'Unassigned regions border a BFB or an ecDNA but could not be confidently assigned to it. AmpliconClassifier reports them as unknown amplification mode.';
+        const bedBase = $('#uf-bed-base').data('href') || '';
+        const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
+            c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
+        function cn(v) { return typeof v === 'number' ? v.toFixed(1) : esc(v); }
+        // "ecDNA_2" for "HCC1954_amplicon6_ecDNA_2": the part after the amplicon.
+        function shortId(id) { const m = /_amplicon\d+_(.+)$/.exec(id); return m ? m[1] : id; }
+        // Each cell's content sits in a box of no width of its own, so that
+        // opening a region never widens a column and moves the rows above.
+        const cell = html => $('<td></td>').append($('<div class="uf-cell"></div>').html(html));
+        // One table row per region, its values under the columns a feature's
+        // are under: Amplicon, Feature ID, Classification, Oncogenes, Context,
+        // Location, Downloads.
+        function unknownFeatureRows(regions, parent) {
+            return regions.map(r => {
+                const oncogenes = r.genes.filter(g => g.oncogene).map(g => esc(g.gene)).join(', ');
+                const others = r.genes.filter(g => !g.oncogene).length;
+                const list = r.genes.map(g => {
+                    const name = g.oncogene ? `<b>${esc(g.gene)}</b>` : esc(g.gene);
+                    const notes = [g.gene_cn != null ? `CN ${cn(g.gene_cn)}` : '',
+                                   g.truncated ? `truncated ${esc(g.truncated)}` : ''].filter(Boolean).join(', ');
+                    return `<li>${name}${notes ? ` <span class="uf-cn">${notes}</span>` : ''}</li>`;
+                }).join('');
+                const more = others
+                    ? `<button type="button" class="uf-more" aria-expanded="false">${others} other gene${others === 1 ? '' : 's'}</button>`
+                      + `<ul class="uf-genes" hidden><li class="uf-genes-head">All ${r.genes.length} genes, with copy number</li>${list}</ul>`
+                    : '';
+                const shared = r.parents.filter(p => p !== parent).map(shortId);
+                const links = r.locations.map(l =>
+                    `<a class="genome-link" data-position="${esc(l)}" href="#" target="_blank">${esc(l)}</a>`);
+                // As the feature rows fold theirs: six, then the rest on asking.
+                const locations = links.length > 6
+                    ? links.slice(0, 6).join(', ') + `<span class="loc-rest" hidden>, ${links.slice(6).join(', ')}</span>`
+                      + `<button type="button" class="loc-more" aria-expanded="false" data-more="${links.length - 6}">${links.length - 6} more intervals</button>`
+                    : links.join(', ');
+                const size = r.size;
+                return $('<tr class="uf-child"></tr>').append([
+                    cell(''),
+                    cell(`<span class="uf-branch" aria-hidden="true">&#8627;</span><span class="uf-name">Unassigned region</span>`
+                         + `<i class="far fa-question-circle uf-help" tabindex="0" title="${esc(ufTitle)}" aria-label="${esc(ufTitle)}"></i>`
+                         + (shared.length ? `<span class="uf-shared">Shared with ${shared.map(esc).join(', ')}</span>` : '')),
+                    cell('<span class="uf-class">Unassigned</span>'),
+                    cell((oncogenes ? `<div>${oncogenes}</div>` : '') + more),
+                    cell(''),
+                    cell(locations + (size ? `<div class="uf-size">Size: ${size}</div>` : '')),
+                    cell(r.bed ? `<a href="${esc(bedBase + r.bed)}" download>BED</a>` : ''),
+                ])[0];
+            });
+        }
+        $('#myTable2 tbody').on('click', '.loc-more', function (ev) {
+            ev.stopPropagation();
+            const rest = this.previousElementSibling, open = rest.hidden;
+            rest.hidden = !open;
+            this.setAttribute('aria-expanded', String(open));
+            this.textContent = open ? 'Fewer intervals' : `${this.dataset.more} more intervals`;
+        });
+        $('#myTable2 tbody').on('click', '.uf-more', function (ev) {
+            ev.stopPropagation();
+            const list = this.nextElementSibling, open = list.hidden;
+            list.hidden = !open;
+            this.setAttribute('aria-expanded', String(open));
+        });
+        $('#myTable2 tbody').on('click', '.uf-toggle', function (ev) {
+            ev.stopPropagation();
+            const tr = $(this).closest('tr');
+            const row = table.row(tr);
+            const open = row.child.isShown();
+            if (open) { row.child.hide(); }
+            else {
+                row.child(unknownFeatureRows(unknownFeatures[this.dataset.feature] || [], this.dataset.feature)).show();
+                if (typeof updateGenomeLinks === 'function') updateGenomeLinks();
+            }
+            this.setAttribute('aria-expanded', String(!open));
+            this.classList.toggle('is-open', !open);
+        });
         const continuation = $('#amplicon-continuation');
         const continuationSummary = $('#amplicon-continuation-summary');
         const nextPageButton = $('#amplicon-next-page');
@@ -123,6 +206,40 @@
 </script>
 
 <style>
+/* #805: a parent's neighboring unknown amplification mode regions, as rows of the table. */
+.uf-toggle { display: block; margin: 3px 0 0; padding: 0; border: 0; background: transparent; color: #365f91; font-size: 11px; line-height: 16px; white-space: nowrap; cursor: pointer; }
+.uf-toggle::before { content: '\25B8\00A0'; }
+.uf-toggle.is-open::before { content: '\25BE\00A0'; }
+.uf-toggle:hover { text-decoration: underline; }
+.uf-toggle:focus-visible, .uf-more:focus-visible { outline: 2px solid #365f91; outline-offset: 2px; }
+#myTable2 tr.uf-child > td { background: #f5f8fc; color: #4a5a70; font-size: 12px; line-height: 18px; padding-top: 5px; padding-bottom: 6px; vertical-align: top; }
+#myTable2 tr.uf-child + tr:not(.uf-child) > td { border-top: 1px solid #dce3eb; }
+.uf-cell { width: 0; min-width: 100%; }
+/* A coordinate is one thing: it wraps between intervals, never at its hyphen. */
+/* Not on narrow screens, where the table is already wider than the window. */
+@media (min-width: 1000px) { #myTable2 .genome-link { white-space: nowrap; } }
+.uf-branch { display: inline-block; width: 14px; color: #74869c; font-size: 14px; }
+.uf-name { font-weight: 600; white-space: nowrap; }
+.uf-help { color: #8b9096; margin-left: 4px; font-size: 0.9em; cursor: help; }
+.uf-shared { display: block; margin-left: 14px; font-size: 11px; color: #596b80; }
+.uf-class { font-style: italic; }
+.uf-more { display: block; margin-top: 3px; padding: 0; border: 0; background: none; font-size: 11px; line-height: 16px; color: #365f91; cursor: pointer; white-space: nowrap; }
+.uf-more::before { content: '\25B8\00A0'; }
+.uf-more[aria-expanded="true"]::before { content: '\25BE\00A0'; }
+.uf-more:hover { text-decoration: underline; }
+.loc-more { display: block; margin-top: 2px; padding: 0; border: 0; background: none; font-size: 11px; line-height: 16px; color: #365f91; cursor: pointer; white-space: nowrap; }
+.loc-more::before { content: '\25B8\00A0'; }
+.loc-more[aria-expanded="true"]::before { content: '\25BE\00A0'; }
+.loc-more:hover { text-decoration: underline; }
+.loc-more:focus-visible { outline: 2px solid #365f91; outline-offset: 2px; }
+/* Wider than its column: the Context cell beside it is always empty on a region row. */
+.uf-genes { position: relative; z-index: 1; width: 215px; list-style: none; margin: 4px 0 0; padding: 4px 6px; max-height: 160px; overflow-y: auto; box-shadow: 0 1px 3px rgba(0,0,0,.08); background: #fff; border: 1px solid #dce3eb; border-radius: 3px; font-size: 11px; line-height: 16px; }
+.uf-genes li { white-space: nowrap; }
+.uf-genes-head { position: sticky; top: -4px; background: #fff; color: #596b80; font-weight: 600; padding: 2px 0 4px; border-bottom: 1px solid #e3e8ef; margin-bottom: 4px; }
+.uf-cn { color: #596b80; }
+.uf-size { margin-top: 2px; font-size: 11px; color: #596b80; font-variant-numeric: tabular-nums; }
+.uf-not-recorded { margin: 8px 0 0; font-size: 0.85em; color: #777; }
+.uf-not-recorded .adv-help { color: #8b9096; margin-left: 4px; }
 .igv-container {
     margin: auto;
     width: 100%
@@ -505,12 +622,10 @@
                 <td>{{ feature.Oncogenes|join:", " }}</td>
                 <td>{% if feature.Feature_ID in ecDNA_context %}{{ ecDNA_context|lookup:feature.Feature_ID }}{% endif %}</td>
                 <td>
-                    {% for coord in feature.Location %}
-                        {% if not forloop.first %}, {% endif %}
-                        <a class="genome-link" data-position="{{ coord }}" href="#" target="_blank"> <!-- href will be set by JS -->
-                            {{ coord }}
-                        </a>
-                    {% endfor %}
+                    {# href set by JS (updateGenomeLinks); no space before a comma; past six intervals the rest fold. #}
+                    {% for coord in feature.Location %}{% if forloop.counter == 7 %}<span class="loc-rest" hidden>{% endif %}{% if not forloop.first %}, {% endif %}<a class="genome-link" data-position="{{ coord }}" href="#" target="_blank">{{ coord }}</a>{% if forloop.last and forloop.counter > 6 %}</span><button type="button" class="loc-more" aria-expanded="false" data-more="{{ forloop.counter|add:'-6' }}">{{ forloop.counter|add:'-6' }} more intervals</button>{% endif %}{% endfor %}
+                    {% with size=feature.Captured_interval_length|bp_size %}{% if size %}<div class="uf-size">Size: {{ size }}</div>{% endif %}{% endwith %}
+                    {% if feature.Feature_ID in unknown_features %}{% with n=unknown_features|lookup:feature.Feature_ID|length %}<button type="button" class="uf-toggle" data-feature="{{ feature.Feature_ID }}" aria-expanded="false">{% if n > 1 %}{{ n }} unassigned regions{% else %}Unassigned region{% endif %}</button>{% endwith %}{% endif %}
                 </td>
 
                 <td>
@@ -532,6 +647,12 @@
         </tbody>
     </table>
 
+    {% if unknown_features_not_recorded %}
+    <p class="uf-not-recorded">Unassigned regions were not recorded for this project version.{% include "includes/unknown_feature_help.html" %}</p>
+    {% endif %}
+    {% if unknown_features %}{{ unknown_features|json_script:"unknown-features" }}{% endif %}
+    {# #805: the region BEDs' route; the file id goes after it. #}
+    <span id="uf-bed-base" data-href="/project/{{ project.linkid }}/sample/{{ sample_name }}/unknown_amp_mode/download/" hidden></span>
     <div id="amplicon-continuation" class="amplicon-continuation" hidden>
         <button id="amplicon-next-page"
                 class="amplicon-continuation-action"

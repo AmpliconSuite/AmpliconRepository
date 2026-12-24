@@ -522,6 +522,25 @@ def read_chosen(projects, doc, fields, choose):
             for d in sorted(chosen, key=lambda document: document['position'])}
 
 
+def read_sample_regions(projects, doc, sample_name):
+    """The region records of *doc*'s version's samples named *sample_name*:
+    ``[]`` when they have none.  One sample's, through the index on name, so
+    that its page does not read every sample's.  Refused like rows when the
+    version holds no sample of that name: a save may have replaced it."""
+    def read(samples, project_id, marker, _projection):
+        samples, marker = primary(samples), _checked(marker)
+        found = list(samples.find({'project_id': project_id, 'revision': marker['revision'],
+                                   'sample_name': sample_name},
+                                  {'position': 1, REGIONS: 1}))
+        if not found:
+            return None
+        found.sort(key=lambda document: document['position'])
+        return [record for document in found for record in document.get(REGIONS) or []]
+
+    _, records = read_samples(projects, doc, read=read)
+    return records
+
+
 def read_regions(projects, doc):
     """``{run key: region records}`` of *doc*'s version, samples without
     regions left out.  Refused like rows when the set is not all there."""
