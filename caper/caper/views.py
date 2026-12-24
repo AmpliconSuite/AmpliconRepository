@@ -126,6 +126,7 @@ from .gridfs_backlinks import put_with_backlink
 from .version_file_sharing import PredecessorFiles, file_digest, still_needed_here
 from .upload_cleanup import discard_failed_upload_payload
 from . import project_samples, unknown_amp_mode
+from .templatetags.custom_filters import bp_text
 from .project_samples import is_empty as project_is_empty, version_file_ids
 from .project_status import (
     DELETE_FLAG_QUERY,
@@ -1109,6 +1110,7 @@ def unknown_features_by_parent(project, sample_name):
             'feature': record.get('feature'),
             'amplicon_number': record.get('amplicon_number'),
             'size_bp': record.get('size_bp'),
+            'size': bp_text(record.get('size_bp')),
             'genes': [{'gene': g.get('gene'), 'gene_cn': g.get('gene_cn'),
                        'truncated': g.get('truncated'),
                        'oncogene': bool(g.get('is_canonical_oncogene'))}

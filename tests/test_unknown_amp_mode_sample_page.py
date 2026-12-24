@@ -115,7 +115,7 @@ def test_every_parent_shows_the_region_and_nothing_else_does(make_project, mongo
     assert set(by_parent) == {'S1_amplicon1_ecDNA_1', 'S1_amplicon1_ecDNA_2'}
     (shown,) = by_parent['S1_amplicon1_ecDNA_1']
     assert shown == by_parent['S1_amplicon1_ecDNA_2'][0]
-    assert shown['bed'] == str(bed) and shown['size_bp'] == 152000
+    assert shown['bed'] == str(bed) and shown['size_bp'] == 152000 and shown['size'] == '152.0 kbp'
     assert shown['bed_name'] == 'S1_amplicon1_unknown_1.bed'
     # Its intervals, as a feature row's Location lists them: its BED's lines.
     assert shown['locations'] == ['chr11:69000000-69152000']
@@ -183,3 +183,9 @@ def test_a_sample_without_regions_zips_as_before(make_project, mongo_collection,
     path, _ = views.process_sample_data(doc, 'S2', rows, output_dir=str(tmp_path / 'S2'),
                                         record_download=False)
     assert os.listdir(os.path.join(path, 'S2_classification_bed_files')) == []
+
+
+def test_sizes_read_as_the_page_shows_them():
+    from caper.templatetags.custom_filters import bp_text
+    assert [bp_text(v) for v in (174, 19700, 62686.0, 32421000, '85000.0', None, 'NA', float('nan'))] == [
+        '174 bp', '19.7 kbp', '62.7 kbp', '32.42 Mbp', '85.0 kbp', '', '', '']

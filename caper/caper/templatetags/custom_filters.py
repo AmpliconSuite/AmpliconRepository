@@ -38,3 +38,22 @@ def lookup(dictionary, key):
         return ''
     return dictionary.get(key, '')
 
+
+
+def bp_text(value):
+    """A length in base pairs as the sample page shows it: ``174 bp``,
+    ``19.7 kbp``, ``32.42 Mbp``; ``''`` for anything that is not a length."""
+    try:
+        bp = float(value)
+    except (TypeError, ValueError):
+        return ''
+    if bp != bp or bp < 0:
+        return ''
+    if bp < 1e3:
+        return f'{int(bp)} bp'
+    return f'{bp / 1e3:.1f} kbp' if bp < 1e6 else f'{bp / 1e6:.2f} Mbp'
+
+
+@register.filter
+def bp_size(value):
+    return bp_text(value)
