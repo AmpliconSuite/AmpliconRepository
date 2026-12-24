@@ -139,8 +139,21 @@ def test_compare_says_nothing_when_there_is_no_previous_download():
     assert admin_backups.compare(None, {'a': 1}) is None
 
 
+@pytest.fixture
+def a_project(mongo_collection):
+    """One project of the test's own, so that the manifest has a row without
+    relying on what the database already holds (CI's starts empty)."""
+    import uuid
+    from bson import ObjectId
+    pid = ObjectId()
+    mongo_collection.insert_one({'_id': pid, 'project_name': f'pytest-manifest-{uuid.uuid4().hex[:8]}',
+                                 'private': 'public', 'delete': False, 'current': True})
+    yield str(pid)
+    mongo_collection.delete_one({'_id': pid})
+
+
 def test_the_url_manifest_downloads_as_csv(request_factory, admin_user,
-                                           no_downloads_recorded):
+                                           no_downloads_recorded, a_project):
     """The piece of the recovery plan that cannot be rebuilt afterwards."""
     import csv
     import io
@@ -157,6 +170,7 @@ def test_the_url_manifest_downloads_as_csv(request_factory, admin_user,
     from caper import url_manifest
     assert reader.fieldnames == list(url_manifest.COLUMNS)
     assert rows, 'no URLs in the manifest'
+    assert any(row['project_id'] == a_project for row in rows), 'the test project is not listed'
     # Every row has to be usable as a URL and name what it resolves to.
     for row in rows:
         assert row['url'] == '/project/%s' % row['identifier']
