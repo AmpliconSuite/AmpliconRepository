@@ -125,18 +125,18 @@ PyPI is ahead of the pin, which means prod hasn't got the new version yet.
 **Assume AC's default configuration.** At `v2.0.1`, AC rewrites its default config file
 if it differs from the shipped values, so non-default values can only come from flags or
 `--config`. Flags are logged. `--config` logs the file's path but not its values, which
-is an accepted risk. It's a smaller risk for the two stringency settings: `min_flow` and
-`decomposition_strictness` in a config file have no effect at `v2.0.1`, because the
-command-line defaults override them (tested 2026-11-06). A log line of `Configuration loaded from: default config` is the
+is an accepted risk. From `v2.1.0`, `min_flow` and `decomposition_strictness` in a config
+file take effect; before that the command-line defaults overrode them. A log line of `Configuration loaded from: default config` is the
 normal case, and `reclassify.py`'s warning wrongly fires on it, which is why Tang's
 report carried one. The tool warns only when the line names a file.
 
-**Require Gurobi by default.** AC can't request a solver. BFBArchitect autodetects one
-and moves to MOSEK or CBC if Gurobi fails, including mid-run. `preflight` refuses if
-Gurobi wouldn't be chosen, and `run` stops a project if a fallback appears in its
-logs. Both were tested on 2026-11-06, with a missing licence. Whether a CBC-only
-machine should ever be allowed depends on comparing the two solvers' results, which
-hasn't been done.
+**Require Gurobi by default.** Until AC 2.1.0 a solver couldn't be requested: BFBArchitect
+picked one, and moved to MOSEK or CBC if Gurobi failed, even mid-run. `run` now passes
+`--bfb_solver gurobi`, so BFBArchitect doesn't move to another solver, and AC 2.1.0 stops
+when BFBArchitect fails. `preflight` still refuses if Gurobi wouldn't be chosen, and `run`
+still stops a project if a fallback appears in its logs. AC 2.1.0's release notes say
+BFBArchitect 1.0.5 gives the same reconstruction from every solver, so a machine without
+Gurobi could be allowed later. That hasn't been tried with this tool.
 
 **The code lives in this repo,** in a top-level `amprepo_reclassify/` directory with its
 own requirements, importing nothing from `caper/`. The site's upload endpoint and this

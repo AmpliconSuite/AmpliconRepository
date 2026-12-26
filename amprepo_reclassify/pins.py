@@ -4,13 +4,13 @@ import os
 import re
 
 AC_REPO = 'https://github.com/AmpliconSuite/AmpliconClassifier.git'
-AC_TAG = 'v2.0.1'
-AC_VERSION = '2.0.1'
+AC_TAG = 'v2.1.0'
+AC_VERSION = '2.1.0'
 # Checked as well as the tag, so a moved tag can't change results unnoticed.
-AC_COMMIT = '2ec0c146f78e74b4857860fc30b5e8a1de7920b7'
+AC_COMMIT = '2bdb67b12f530bf2138adc1fb1e75e07d5d142c9'
 
-BFBARCHITECT = '1.0.2'
-GUROBI = '13.0.2'
+BFBARCHITECT = '1.0.5'
+GUROBI = '14.0.0'
 REQUIRED_SOLVER = 'gurobi'
 
 SITE_REQUIREMENTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
