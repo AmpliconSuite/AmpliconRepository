@@ -54,10 +54,11 @@ def _cnv_only_feature(sample, aggregator_7_names=False):
     return feature
 
 
-def _build_tar(where, changed=(), samples=SAMPLES, aggregator_7_names=False, cnv_only=()):
+def _build_tar(where, changed=(), samples=SAMPLES, aggregator_7_names=False, cnv_only=(), with_region=()):
     """Two samples of two features. Every file of a *changed* sample differs.
 
     A *cnv_only* sample has one feature and no reconstruction directory.
+    A *with_region* sample has an adjacent unknown amplification mode region (#805).
     Runs are keyed by position, as the aggregator keys them: removing a sample
     renumbers the ones after it.
     """
@@ -78,7 +79,16 @@ def _build_tar(where, changed=(), samples=SAMPLES, aggregator_7_names=False, cnv
         recon = src / sample / 'reconstruction'
         recon.mkdir(exist_ok=True)
         (recon / 'amplicon1_graph.txt').write_text(f'graph {tag}\n')
-    (src / 'run.json').write_text(json.dumps({'runs': runs}))
+    contents = {'runs': runs}
+    if with_region:
+        regions = {}
+        for sample in with_region:
+            bed = f'{sample}/unknown_1.bed'
+            (src / bed).write_text(f"{bed} {'changed' if sample in changed else 'same'}\n")
+            regions[sample] = [{'amplicon_number': 1, 'feature': 'unknown_1', 'genes': [], 'size_bp': 1000,
+                                'parent_feature_ids': [f'{sample}_amplicon1_ecDNA_1'], 'bed_file': bed}]
+        contents['unknown_amp_mode'] = {'format': 1, 'regions': regions}
+    (src / 'run.json').write_text(json.dumps(contents))
     tar_path = where / 'upload.tar.gz'
     with tarfile.open(tar_path, 'w:gz') as tar:
         tar.add(src, arcname='results')
@@ -101,7 +111,7 @@ def versions(tmp_path, monkeypatch, test_user):
     projects = utils.collection_handle_primary
     made = []
 
-    def make(changed=(), samples=SAMPLES, aggregator_7_names=False, cnv_only=()):
+    def make(changed=(), samples=SAMPLES, aggregator_7_names=False, cnv_only=(), with_region=()):
         previous = [{'date': d['date'], 'linkid': str(d['_id'])} for d in made]
         doc = {'project_name': 'pytest version sharing', 'description': 'pytest',
                'private': 'private', 'project_members': [test_user.username],
@@ -113,7 +123,8 @@ def versions(tmp_path, monkeypatch, test_user):
         lineage.link_new_version(projects, new_id, previous)
         where = tmp_path / str(new_id)
         (where / 'dest').mkdir(parents=True)
-        views.extract_project_files(tarfile, _build_tar(where, changed, samples, aggregator_7_names, cnv_only),
+        views.extract_project_files(tarfile, _build_tar(where, changed, samples, aggregator_7_names, cnv_only,
+                                                        with_region),
                                     str(where / 'dest'),
                                     str(new_id), None, None, [])
         made.append(projects.find_one({'_id': new_id}))

@@ -31,7 +31,7 @@ import gridfs
 from bson.objectid import ObjectId
 from django.http import HttpResponseRedirect, QueryDict
 
-from . import lineage, project_samples
+from . import lineage, project_samples, unknown_amp_mode
 from .extra_metadata import get_extra_metadata_from_project
 from .gridfs_backlinks import iter_backlinks
 from .project_record_size import LIMIT_BYTES, size_of_new_version
@@ -40,7 +40,7 @@ from .project_version_cleanup import FEATURE_FILE_KEYS, not_a_file
 from .tar_safety import safe_extractall
 from .tar_utils import pack_directory_targz
 from .utils import (collection_handle_primary, db_handle_primary, get_one_project_sans_runs,
-                    normalize_visibility_field, validate_project)
+                    nan_to_none, normalize_visibility_field, validate_project)
 from .version_file_sharing import CHUNK, PredecessorFiles, file_digest
 
 RUNNING, FINISHED, FAILED = 'running', 'finished', 'failed'
@@ -200,7 +200,7 @@ def _run_dry_run(job_id, project_id, archive_path, metadata_path):
 
 def predict(project, archive_path, metadata_path, unpack_dir):
     """What replacing *project* with this archive would store. Writes nothing to the database."""
-    from .views import get_tool_versions, samples_to_dict
+    from .views import get_tool_versions
 
     os.makedirs(unpack_dir)
     with tarfile.open(archive_path, 'r:gz') as archive:
@@ -209,7 +209,7 @@ def predict(project, archive_path, metadata_path, unpack_dir):
     if not os.path.exists(run_path):
         raise ValueError('The archive has no results/run.json.')
     with open(run_path) as handle:
-        runs = samples_to_dict(handle)
+        runs, region_block = unknown_amp_mode.read_run_file(handle, parse_constant=nan_to_none)
 
     old_metadata = None if metadata_path else get_extra_metadata_from_project(project)
     record_bytes = size_of_new_version(archive_path, metadata_path, old_metadata)
@@ -224,14 +224,15 @@ def predict(project, archive_path, metadata_path, unpack_dir):
         'record': {'bytes': record_bytes, 'limit_bytes': LIMIT_BYTES,
                    'fits': record_bytes is None or record_bytes <= LIMIT_BYTES},
         'metadata': 'new sheet' if metadata_path else 'retained' if old_metadata else 'none',
-        'files': {**_predict_files(project, runs, os.path.join(unpack_dir, 'results')),
+        'files': {**_predict_files(project, runs, region_block,
+                                   os.path.join(unpack_dir, 'results')),
                   # Always new, because it holds the version's id. The site's aggregation
                   # makes it about this size: 4 bytes apart in the test on 2026-11-06.
                   'archive_bytes': os.path.getsize(archive_path)},
     }
 
 
-def _predict_files(project, runs, results_dir):
+def _predict_files(project, runs, region_block, results_dir):
     """Which files would be shared with *project* and which written.
 
     Follows the storing loop in views.extract_project_files, so a change there needs one
@@ -287,6 +288,16 @@ def _predict_files(project, runs, results_dir):
                         count(handle, sample_name, key)
             except OSError:
                 missing.append('%s: %s' % (sample_name, key))
+
+    if project_samples.stores_regions():
+        # The BEDs of the adjacent unknown amplification mode regions (#805). The function that
+        # picks the ones to store does the picking here too, given a stand-in that only counts.
+        def count_region_bed(path, sample_name):
+            with open(path, 'rb') as handle:
+                count(handle, sample_name, unknown_amp_mode.BED_KEY)
+            return ObjectId()
+
+        unknown_amp_mode.prepare(region_block, runs, results_dir, count_region_bed)
 
     return {'shared': len(shared_ids), 'shared_bytes': shared_bytes,
             'new': new_files, 'new_bytes': new_bytes,
