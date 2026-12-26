@@ -24,9 +24,10 @@ REF_MAP = {
 # Measured 2026-11-06 on TCGA (101 samples) and Tang (one project each): a finished work
 # directory was 5.8 and 5.7 times the archive, and the rebuilt archive is about 1 more.
 DISK_FACTOR = 7
-# TCGA took 32 minutes with --jobs 16 --bfb_threads 2 on 2026-11-06. One project, so this
-# gives the scale of a run, not a schedule.
-SECONDS_PER_SAMPLE = 19
+# With AC 2.1.0 on 2026-12-26, TCGA's 101 samples took 22 s after the download, on 16 CPUs
+# (--jobs 8 --bfb_threads 2). Projects of 100 samples or more took 0.12 to 0.33 s a sample, and very
+# small ones up to 4 s. This gives the scale of a run, not a schedule.
+SECONDS_PER_SAMPLE = 0.22
 
 UPDATE = 'update'
 CURRENT = 'current'
@@ -262,8 +263,9 @@ def format_plan(plan):
     updates = [e for e in plan['projects'] if e['status'] == UPDATE]
     samples = sum(e['samples'] for e in updates)
     lines += ['',
-              '%d to update, %d samples. About %.1f hours at TCGA\'s rate, which varies a lot '
-              'by project.' % (len(updates), samples, samples * SECONDS_PER_SAMPLE / 3600),
+              '%d to update, %d samples. About %d minutes at TCGA\'s rate, plus the downloads. The '
+              'rate varies a lot by project.'
+              % (len(updates), samples, max(1, round(samples * SECONDS_PER_SAMPLE / 60))),
               'About %.1f GB of disk while running.' % (predicted_disk(updates) / 1e9),
               'References needed: %s' % (', '.join(sorted({e['ac_ref'] for e in updates})) or 'none'),
               'AC settings come from each archive, so they show in the change summary after `run`.']
