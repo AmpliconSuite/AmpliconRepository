@@ -1063,7 +1063,7 @@ class UploadSite:
         self.sent, self.polls, self.prepared = [], [], []
         self.stored = {'state': 'finished', 'samples': entries, 'features': features, 'page_ready': True,
                        'page_fields': {'sample_data': names, 'reference_genome': 'GRCh38', 'ecDNA_context': 0},
-                       'versions': {'AC_version': '2.0.1'},
+                       'versions': {'AC_version': pins.AC_VERSION},
                        'files': {'shared': 5, 'shared_bytes': 50, 'new': 1, 'new_bytes': 10, 'archive_bytes': 900}}
         self.prediction = {'state': 'finished', 'samples': entries, 'features': features,
                            'record': {'bytes': 1000, 'limit_bytes': 16777216, 'fits': True},
@@ -1814,3 +1814,30 @@ def test_setup_offers_slurm_but_does_not_switch_it_on(cluster, tmp_path, capsys)
                      '--python', cluster.machine.python_path]) == 0
     assert 'Slurm is available here' in capsys.readouterr().out
     assert Machine.load(str(config)).executor == {'kind': 'local'}
+
+
+# ---- AC 2.1 ----
+
+def test_ac_is_asked_for_the_required_solver_by_name(workspace):
+    # Left to choose, BFBArchitect moves to another solver when Gurobi fails and only logs it.
+    workspace.run()
+    assert '--bfb_solver %s' % pins.REQUIRED_SOLVER in workspace.ac_calls.read_text()
+
+
+def test_the_solver_choice_is_not_an_unknown_option_and_the_filter_choice_carries():
+    _, flags, unknown = archive._parse_ac_command(
+        'amplicon_classifier.py --ref GRCh38 --bfb_solver gurobi --no_known_false_filter')
+    assert flags == ['--no_known_false_filter'] and unknown == []
+
+
+def test_known_false_removals_are_reported(tmp_path):
+    # Lines as AC 2.1.0 writes them.
+    (tmp_path / 'P.log').write_text(
+        '2026-12-26 - INFO - Known false amplicon: removing S1_amplicon1_ecDNA_1 (event 3; basis row; '
+        'row score 0.9, row Jaccard 0.95, footprint copy share NA)\n'
+        '2026-12-26 - INFO - Known false amplicon: also removing 2 feature(s) sharing an amplicon with '
+        'a removed FAN: S2_amplicon4_BFB_1, S2_amplicon4_ecDNA_1\n')
+    assert report.known_false_removals(str(tmp_path)) == [
+        ['S1_amplicon1_ecDNA_1', 'event 3; basis row; row score 0.9, row Jaccard 0.95, footprint copy share NA'],
+        ['S2_amplicon4_BFB_1', 'shares an amplicon with a removed FAN'],
+        ['S2_amplicon4_ecDNA_1', 'shares an amplicon with a removed FAN']]

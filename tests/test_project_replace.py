@@ -26,7 +26,7 @@ from conftest import (DATASET_SMALL_TAR, DATASET_SMALL_XLSX, POLL_TIMEOUT, _clea
                       _poll_until_finished)
 from test_version_file_sharing import _build_tar, versions  # noqa: F401 (a fixture)
 
-from caper import project_replace, utils
+from caper import project_replace, project_samples, utils
 from caper.project_status import LIVE, SUPERSEDED, classify, status_flags
 from caper.shutdown_guard import is_allowed
 
@@ -225,6 +225,27 @@ def test_the_prediction_matches_what_gets_stored(versions, tmp_path):  # noqa: F
     stored = project_replace._stored_files(second)
     for key in ('shared', 'shared_bytes', 'new', 'new_bytes'):
         assert report['files'][key] == stored[key], key
+
+
+def test_the_prediction_counts_region_beds(versions, tmp_path, monkeypatch):  # noqa: F811
+    """The BED of an adjacent unknown amplification mode region (#805) is stored apart from the
+    feature rows, and the dry run left it out: 12 files stored on dev against 10 predicted, on
+    2026-12-26."""
+    if not project_samples.stores_regions():
+        monkeypatch.setattr(project_samples, 'MODE', project_samples.BOTH)
+    regions = {'with_region': ('S1', 'S2')}
+    first = versions(**regions)
+    report = project_replace.predict(first, _build_tar(tmp_path, changed=('S2',), **regions), None,
+                                     str(tmp_path / 'unpacked'))
+    second = versions(changed=('S2',), **regions)
+    assert len(second[project_samples.REGION_FILES]) == 2
+    without = project_replace.predict(first, _build_tar(tmp_path, changed=('S2',)), None,
+                                      str(tmp_path / 'unpacked_without'))
+    stored = project_replace._stored_files(second)
+    for key in ('shared', 'shared_bytes', 'new', 'new_bytes'):
+        assert report['files'][key] == stored[key], key
+    assert report['files']['new'] == without['files']['new'] + 1
+    assert report['files']['shared'] == without['files']['shared'] + 1
 
 
 def test_an_identical_archive_is_predicted_to_share_everything(versions, tmp_path):  # noqa: F811

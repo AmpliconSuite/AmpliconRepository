@@ -11,6 +11,9 @@ from .plan import describe_list
 # and 0.69 (TCGA) of the local run.json. Metadata adds to that, and a local run can't see it, so
 # this flags a project for the site's own check well before the limit.
 RECORD_WARNING_BYTES = 12_000_000
+# AC's log lines for each feature its known false amplicon filter removes.
+KNOWN_FALSE = re.compile(r'Known false amplicon: removing (\S+) \((.*)\)\s*$')
+KNOWN_FALSE_ALSO = re.compile(r'Known false amplicon: also removing \d+ feature\(s\).*?: (.+)$')
 
 
 def canon_class(label):
@@ -170,6 +173,24 @@ def concerns(result, dry_run=None):
     return found
 
 
+def known_false_removals(ac_dir):
+    """[[feature, how it matched]]: what AC removed as known false amplicons, from its log."""
+    found = {}
+    for name in sorted(os.listdir(ac_dir)):
+        if not name.endswith('.log'):
+            continue
+        with open(os.path.join(ac_dir, name), errors='replace') as handle:
+            for line in handle:
+                match = KNOWN_FALSE.search(line)
+                if match:
+                    found[match.group(1)] = match.group(2)
+                also = KNOWN_FALSE_ALSO.search(line)
+                if also:
+                    for feature in also.group(1).split(', '):
+                        found.setdefault(feature.strip(), 'shares an amplicon with a removed FAN')
+    return [[feature, how] for feature, how in sorted(found.items())]
+
+
 def notes(result):
     """What the review should see that stops nothing: where the settings came from, and what
     the site's archive lacked to begin with."""
@@ -177,6 +198,9 @@ def notes(result):
     flags = [flag for flag in result['flags'] if flag not in AC_FLAGS_DEFAULT_ON]
     if flags:
         found.append('Non-default AC flags, carried over: %s' % ' '.join(flags))
+    if result.get('known_false'):
+        found.append('AC removed %d feature(s) as known false amplicons, listed in its report'
+                     % len(result['known_false']))
     if result['cnv_beds'] != result['discovered_samples']:
         found.append('The site\'s archive has CNV BEDs for %d of %d samples'
                      % (result['cnv_beds'], result['discovered_samples']))
@@ -221,6 +245,9 @@ def project_report(result):
     if calls['amplicon_changes']:
         lines += ['', '| Sample | Amplicon | Old features | New features |', '| --- | --- | --- | --- |']
         lines += ['| %s | %s | %s | %s |' % tuple(change) for change in calls['amplicon_changes']]
+    if result.get('known_false'):
+        lines += ['', '## Removed as known false amplicons', '', '| Feature | Match |', '| --- | --- |']
+        lines += ['| %s | %s |' % tuple(row) for row in result['known_false']]
     return '\n'.join(lines) + '\n'
 
 

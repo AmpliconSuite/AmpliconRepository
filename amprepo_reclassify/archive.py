@@ -275,20 +275,21 @@ def swap_ac_output(unpacked, ac_dir, dest):
 
 # ---- how AC was run ----
 
-# Every AmpliconClassifier 2.0.1 option that changes the calls or the files it writes is carried
+# Every AmpliconClassifier 2.1.0 option that changes the calls or the files it writes is carried
 # over from the original run, so no project needs its settings looked up by hand.
 AC_FLAGS_VALUED = ('--min_flow', '--min_size', '--decomposition_strictness', '--filter_pval',
                    '--exclude_bed')
 AC_FLAGS_BOOL = ('--filter_similar', '--add_chr_tag', '--no_LC_filter', '--force',
-                 '--no_bfbarchitect')
-# Options that AC 2.0.1 already has on: it declares `--report_complexity` with default=True and
+                 '--no_bfbarchitect', '--no_known_false_filter')
+# Options that AC 2.1.0 already has on: it declares `--report_complexity` with default=True and
 # "[Deprecated - on by default]". Recognised but not carried: passing one changes nothing, and
 # a later AC that removes a deprecated option would refuse the command. Two logs differing only
 # in one didn't run AC differently.
 AC_FLAGS_DEFAULT_ON = ('--report_complexity',)
 # Options that describe the machine or this tool's own run, not the classification. `--config`
-# is reported separately, because its values aren't in the log.
-AC_FLAGS_OF_THE_RUN = ('--ref', '--AA_results', '-i', '--input', '-o', '--jobs', '--bfb_threads',
+# is reported separately, because its values aren't in the log. `--bfb_solver` is here because
+# BFBArchitect 1.0.5 gives the same reconstruction from every solver.
+AC_FLAGS_OF_THE_RUN = ('--ref', '--AA_results', '-i', '--input', '-o', '--jobs', '--bfb_threads', '--bfb_solver',
                        '--verbose_classification', '--no_results_table', '--config', '-h', '--help',
                        '-v', '--version')
 DEFAULT_CONFIG = 'default config'

@@ -13,19 +13,20 @@ import subprocess
 import sys
 import traceback
 
-from . import archive, plan as plan_module, report
+from . import archive, pins, plan as plan_module, report
 from .archive import ProjectError
 from .site_api import SiteError
 
-# AC can't request a solver. BFBArchitect autodetects one and moves to MOSEK or CBC if Gurobi
-# fails, including mid-run, and only logs that. These are its log messages.
+# AC is asked for Gurobi by name, so a Gurobi failure should stop AC. If it was left to choose,
+# BFBArchitect would move to MOSEK or CBC, even mid-run, and only log that. These are its log
+# messages, checked in case that ever happens.
 SOLVER_FALLBACK = re.compile(r'Gurobi unavailable|retrying with')
 # AC catches a failure to write BFBArchitect's graph, cycles or plot, and only logs it.
 BFB_OUTPUT_FAILURE = re.compile(r'Could not (write|create) BFBArchitect output')
 STATE_FILE = 'state.json'
 # Raise this when what a project's report checks or notes changes. A project built before then
 # is reported again from what it has built, with no download, AC or rebuild.
-REPORT_VERSION = 2
+REPORT_VERSION = 3
 
 
 def log(message):
@@ -261,7 +262,8 @@ class ProjectRun:
         command = self.tools.ac_cmd + ['--ref', ref, '-i', self.ac_input,
                                        '-o', self.ac_prefix, '--verbose_classification',
                                        '--jobs', str(self.machine.jobs),
-                                       '--bfb_threads', str(self.machine.bfb_threads)] + flags
+                                       '--bfb_threads', str(self.machine.bfb_threads),
+                                       '--bfb_solver', pins.REQUIRED_SOLVER] + flags
         _run_logged('AC', command, os.path.join(self.ac_dir, 'ac_console.out'), env=self.tools.env())
         check_ac_output(self.ac_dir)
         table = self.ac_prefix + '_result_table.tsv'
@@ -315,7 +317,8 @@ class ProjectRun:
             expected_samples=self.entry.get('samples'),
             discovered_samples=len(samples),
             cnv_beds=sum(1 for paths in samples.values() if paths.get('cnv_calls_bed')),
-            calls=report.compare_calls(old_calls, new_calls), report_version=REPORT_VERSION)
+            calls=report.compare_calls(old_calls, new_calls),
+            known_false=report.known_false_removals(self.ac_dir), report_version=REPORT_VERSION)
         text = report.project_report(result)
         path = os.path.join(self.machine.output_dir, self.name + '_reclass_report.md')
         with open(path, 'w') as handle:
