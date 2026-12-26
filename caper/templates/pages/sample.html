@@ -52,9 +52,9 @@
                 return $('<tr class="uf-child"></tr>').append([
                     cell(''),
                     cell(`<span class="uf-branch" aria-hidden="true">&#8627;</span><span class="uf-name">Unassigned region</span>`
-                         + `<i class="far fa-question-circle uf-help" tabindex="0" title="${esc(ufTitle)}" aria-label="${esc(ufTitle)}"></i>`
                          + (shared.length ? `<span class="uf-shared">Shared with ${shared.map(esc).join(', ')}</span>` : '')),
-                    cell('<span class="uf-class">Unassigned</span>'),
+                    cell('<span class="uf-class">Unassigned</span>'
+                         + `<i class="far fa-question-circle uf-help" tabindex="0" title="${esc(ufTitle)}" aria-label="${esc(ufTitle)}"></i>`),
                     cell((oncogenes ? `<div>${oncogenes}</div>` : '') + more),
                     cell(''),
                     cell(locations + (size ? `<div class="uf-size">Size: ${size}</div>` : '')),
@@ -222,7 +222,7 @@
 .uf-name { font-weight: 600; white-space: nowrap; }
 .uf-help { color: #8b9096; margin-left: 4px; font-size: 0.9em; cursor: help; }
 .uf-shared { display: block; margin-left: 14px; font-size: 11px; color: #596b80; }
-.uf-class { font-style: italic; }
+.uf-class { font-style: italic; white-space: nowrap; }
 .uf-more { display: block; margin-top: 3px; padding: 0; border: 0; background: none; font-size: 11px; line-height: 16px; color: #365f91; cursor: pointer; white-space: nowrap; }
 .uf-more::before { content: '\25B8\00A0'; }
 .uf-more[aria-expanded="true"]::before { content: '\25BE\00A0'; }
@@ -629,17 +629,12 @@
                 </td>
 
                 <td>
-                    {% if not  feature.BED_file  == 'Not Provided' %}
-                    <a href="/project/{{ project.linkid }}/sample/{{ sample_name }}/feature/{{ feature.Feature_ID }}/download/{{ feature.Feature_BED_file }}">BED</a>
-                    {% endif %}
-                    {% if not  feature.AA_PDF_file  == 'Not Provided' %}
-                    | <a href="/project/{{ project.linkid }}/sample/{{ sample_name }}/feature/{{ feature.Feature_ID }}/download/pdf/{{ feature.AA_PDF_file }}">PDF</a>
-                    {% endif %}
-                    {% if not  feature.AA_PNG_file  == 'Not Provided' %}
-                    |
-                    <a href="/project/{{ project.linkid }}/sample/{{ sample_name }}/feature/{{ feature.Feature_ID }}/download/png/{{ feature.AA_PNG_file }}">PNG</a>
-                    {% endif %}
-                    <br>
+                    {# A link only for a file the row holds, and a bar only between two links. #}
+                    {% with bed=feature.Feature_BED_file pdf=feature.AA_PDF_file png=feature.AA_PNG_file %}
+                    {% if bed and bed != 'Not Provided' %}<a href="/project/{{ project.linkid }}/sample/{{ sample_name }}/feature/{{ feature.Feature_ID }}/download/{{ bed }}">BED</a>{% endif %}
+                    {% if pdf and pdf != 'Not Provided' %}{% if bed and bed != 'Not Provided' %} | {% endif %}<a href="/project/{{ project.linkid }}/sample/{{ sample_name }}/feature/{{ feature.Feature_ID }}/download/pdf/{{ pdf }}">PDF</a>{% endif %}
+                    {% if png and png != 'Not Provided' %}{% if bed and bed != 'Not Provided' or pdf and pdf != 'Not Provided' %} | {% endif %}<a href="/project/{{ project.linkid }}/sample/{{ sample_name }}/feature/{{ feature.Feature_ID }}/download/png/{{ png }}">PNG</a>{% endif %}
+                    {% endwith %}
                 </td>
             </tr>
             {% endfor %}
