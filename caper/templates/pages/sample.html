@@ -19,13 +19,14 @@
             c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
         function cn(v) { return typeof v === 'number' ? v.toFixed(1) : esc(v); }
         // "ecDNA_2" for "HCC1954_amplicon6_ecDNA_2": the part after the amplicon.
-        // AmpliconClassifier's 'truncated': which end of a gene the region's
-        // boundary cuts off, so that a gene a region shares with its neighbor
-        // reads as the part it is.
-        const TRUNCATED = {'5p': '5\u2032 truncated', '3p': '3\u2032 truncated', '5p_3p': '5\u2032 and 3\u2032 truncated'};
+        // AmpliconClassifier's 'truncated' names the end of a gene that lies
+        // outside the region ('5p': the 5' end is missing). The label names the
+        // part the region holds, so a gene shared with a neighbor reads as the
+        // piece it is.
+        const TRUNCATED = {'5p': '3\u2032 end', '3p': '5\u2032 end', '5p_3p': 'middle only'};
         const TRUNCATED_TITLE = {
-            '5p': "The region's boundary cuts through this gene: its 5\u2032 end lies outside the region.",
-            '3p': "The region's boundary cuts through this gene: its 3\u2032 end lies outside the region.",
+            '5p': "The region's boundary cuts through this gene: the region holds its 3\u2032 end, and its 5\u2032 end lies outside.",
+            '3p': "The region's boundary cuts through this gene: the region holds its 5\u2032 end, and its 3\u2032 end lies outside.",
             '5p_3p': 'This gene runs past both ends of the region: the region holds only its middle.'};
         function geneName(g) {
             const name = g.oncogene ? `<b>${esc(g.gene)}</b>` : esc(g.gene);
