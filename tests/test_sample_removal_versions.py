@@ -195,6 +195,70 @@ def test_an_edit_that_removes_nothing_still_does_not_version(
     assert updated['previous_versions'] == []
 
 
+def test_replace_with_no_file_still_versions_a_removal(
+        request_factory, test_user, mongo_collection, two_sample_project):
+    """#812: "replace" with no file and a sample ticked. The edit page doesn't
+    send it, but the server took it, and removed the sample from the document
+    in place: no version to go back to, and the sample's files named by
+    nothing. With no file there is nothing to replace, so it is a removal like
+    any other."""
+    project = mongo_collection.find_one({'_id': ObjectId(two_sample_project)})
+    request = _edit_post(request_factory, test_user, two_sample_project,
+                         project['project_name'], project_mode='replace',
+                         samples_to_remove=['Sample_002'])
+
+    response, args = _submitted_edit(request, mongo_collection)
+
+    assert args is not None, 'The removal edited the project in place'
+    assert args[12] == ['Sample_002']
+    assert args[13] is False, 'With no file, the old archive is the data to keep'
+    assert _project_id_from_redirect(response) != two_sample_project
+    old = mongo_collection.find_one({'_id': ObjectId(two_sample_project)})
+    assert project_samples.sample_count(old) == 2
+
+
+def test_replace_with_no_file_and_nothing_else_is_a_plain_edit(
+        request_factory, test_user, mongo_collection, two_sample_project):
+    project = mongo_collection.find_one({'_id': ObjectId(two_sample_project)})
+    request = _edit_post(request_factory, test_user, two_sample_project,
+                         project['project_name'], project_mode='replace',
+                         description='Edited under replace, no file')
+
+    response, args = _submitted_edit(request, mongo_collection)
+
+    assert args is None, 'An edit with no file and no removal started a new version'
+    assert _project_id_from_redirect(response) == two_sample_project
+    updated = mongo_collection.find_one({'_id': ObjectId(two_sample_project)})
+    assert updated['description'] == 'Edited under replace, no file'
+    assert project_samples.sample_count(updated) == 2
+
+
+def test_an_upload_that_cannot_be_saved_changes_nothing(
+        request_factory, test_user, mongo_collection, two_sample_project, monkeypatch):
+    """A replace whose file failed to save used to go on as if none was sent."""
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from caper import views
+
+    project = mongo_collection.find_one({'_id': ObjectId(two_sample_project)})
+    request = _edit_post(request_factory, test_user, two_sample_project,
+                         project['project_name'], project_mode='replace',
+                         description='Should not be stored',
+                         document=SimpleUploadedFile('new.tar.gz', b'not really a tarball'))
+
+    def refuse(*args, **kwargs):
+        raise OSError('disk full')
+    monkeypatch.setattr(views.os, 'makedirs', refuse)
+
+    response, args = _submitted_edit(request, mongo_collection)
+
+    assert args is None
+    assert response.status_code == 500
+    assert b'could not be saved' in response.content
+    unchanged = mongo_collection.find_one({'_id': ObjectId(two_sample_project)})
+    assert unchanged['description'] == 'Sample removal versioning test'
+    assert unchanged['current'] is True and unchanged['delete'] is False
+
+
 # ---------------------------------------------------------------------------
 # End to end, against a real archive
 # ---------------------------------------------------------------------------
