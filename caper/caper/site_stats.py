@@ -100,11 +100,20 @@ def _bucket_stat_keys():
 OTHER_FSCNA_CLASSES = ('BFB', 'FAN', 'Complex_non_cyclic', 'Linear_amplification', 'Virus')
 
 
+# The amplicon count derived on read from OTHER_FSCNA_CLASSES. Never stored.
+DERIVED_AMPLICON_KEY = 'otherfscna'
+
+
 def other_fscna_total(counts):
     return sum(counts.get(name, 0) or 0 for name in OTHER_FSCNA_CLASSES)
 
 
-def get_latest_site_statistics():
+def _latest_stored_statistics():
+    """The newest snapshot as stored, with missing buckets filled in, and nothing derived.
+
+    The writers start from this. Starting from get_latest_site_statistics() stored its
+    derived otherfscna in every incremental snapshot, where it went stale (#822).
+    """
     # check to auto create the stats if needed
     if site_statistics_handle.count_documents({})==0:
         regenerate_site_statistics()
@@ -115,6 +124,12 @@ def get_latest_site_statistics():
     # the full set until the next regeneration writes them for real.
     for key, default in _bucket_stat_keys():
         latest.setdefault(key, default)
+    return latest
+
+
+def get_latest_site_statistics():
+    """The newest snapshot, with the derived counts added. For readers, not writers."""
+    latest = _latest_stored_statistics()
 
     # Derived, not stored: a handful of set operations over one string per
     # project, which costs nothing next to the queries this document exists to
@@ -127,8 +142,9 @@ def get_latest_site_statistics():
 
     # Recomputed on read, so a stored document from before a change to the sum
     # still shows today's total.
-    counts = latest['public_amplicon_classifications_count']
-    counts['otherfscna'] = other_fscna_total(counts)
+    counts = dict(latest['public_amplicon_classifications_count'])
+    counts[DERIVED_AMPLICON_KEY] = other_fscna_total(counts)
+    latest['public_amplicon_classifications_count'] = counts
 
     return latest
 
@@ -271,7 +287,10 @@ def _carry_forward_buckets(current_stats):
 def _apply_project_to_site_statistics(project, visibility, sign):
     """Add (sign=1) or remove (sign=-1) one project's contribution to its visibility bucket."""
     prefix = BUCKET_PREFIXES[normalize_visibility_field(visibility)]
-    updated_stats = _carry_forward_buckets(get_latest_site_statistics())
+    updated_stats = _carry_forward_buckets(_latest_stored_statistics())
+    # Snapshots written before #822 hold the derived total, stale; it isn't carried on.
+    for bucket_prefix in BUCKET_PREFIXES.values():
+        updated_stats[f'{bucket_prefix}_amplicon_classifications_count'].pop(DERIVED_AMPLICON_KEY, None)
     sample_count = project_samples.sample_count(project)
 
     updated_stats[f'{prefix}_proj_count'] += sign
@@ -393,7 +412,7 @@ def get_project_amplicon_counts(project):
                 amplicon_counts['Linear_amplification'] = amplicon_counts['Linear']
                 class_keys.add('Linear_amplification')
 
-    amplicon_counts['otherfscna'] = other_fscna_total(amplicon_counts)
+    amplicon_counts[DERIVED_AMPLICON_KEY] = other_fscna_total(amplicon_counts)
 
 
     return class_keys, amplicon_counts
