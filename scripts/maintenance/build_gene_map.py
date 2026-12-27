@@ -45,6 +45,10 @@ Outputs, in ``caper/gene_map/``:
 ``gene_names.tsv.gz``   name (upper-cased), gene_id, kind -- every name a
                         visitor might type for a gene in the AC universe:
                         the current symbol, AC names, retired symbols, aliases
+``gene_info.tsv.gz``    gene_id, ensembl, type, summary -- what the gene popover
+                        shows and links by: NCBI's gene type and the opening
+                        of its gene summary.  Not part of ``version``: it is
+                        display text, and no index holds it
 ``SOURCES.json``        where each input came from, its md5 and date, the
                         counts above, and ``version`` -- a hash of the two
                         tables, folded into the search index's digests so a
@@ -78,6 +82,7 @@ SOURCE_URLS = {
     'refLink.txt.gz': 'https://hgdownload.soe.ucsc.edu/goldenPath/hgFixed/database/refLink.txt.gz',
     'Homo_sapiens.gene_info.gz': 'https://ftp.ncbi.nlm.nih.gov/gene/DATA/GENE_INFO/Mammalia/Homo_sapiens.gene_info.gz',
     'gene_history.gz': 'https://ftp.ncbi.nlm.nih.gov/gene/DATA/gene_history.gz',
+    'gene_summary.gz': 'https://ftp.ncbi.nlm.nih.gov/gene/DATA/gene_summary.gz',
 }
 
 # The universe each reference's results are named in, and the data repo build
@@ -367,6 +372,45 @@ def resolve_universe(names, ncbi, ref):
     return resolved
 
 
+def short_summary(text, limit=300):
+    """The opening of an NCBI gene summary: its first sentence, and those after it that fit.
+
+    A sentence ends at a period before a capital, unless the period follows a
+    single letter (S. cerevisiae).  A first sentence over the limit is cut at a word.
+    """
+    text = re.sub(r'\s*\[(?:provided|supplied) by [^\]]*\]', '', text).strip()
+    sentences = re.split(r'(?<!\b[A-Za-z]\.)(?<=\.)\s+(?=[A-Z])', text)
+    short = sentences[0]
+    if len(short) > limit:
+        return short[:limit].rsplit(' ', 1)[0].rstrip(' ,;') + '\u2026'
+    for sentence in sentences[1:]:
+        if len(short) + 1 + len(sentence) > limit:
+            break
+        short += ' ' + sentence
+    return short
+
+
+def read_gene_details(info_path, summary_path, wanted):
+    """``[(gene_id, ensembl, type, summary)]`` for the genes in ``wanted``.
+
+    Ensembl is blank unless NCBI names exactly one gene there.
+    """
+    details = {}
+    with gzip.open(info_path, 'rt', encoding='utf-8') as handle:
+        for line in handle:
+            fields = line.rstrip('\n').split('\t')
+            if not line.startswith('#') and int(fields[1]) in wanted:
+                ensembl = re.findall(r'Ensembl:(ENSG\d+)', fields[5])
+                details[int(fields[1])] = [ensembl[0] if len(ensembl) == 1 else '', fields[9], '']
+    with gzip.open(summary_path, 'rt', encoding='utf-8') as handle:
+        for line in handle:
+            if line.startswith(HUMAN + '\t'):
+                fields = line.rstrip('\n').split('\t')
+                if int(fields[1]) in details:
+                    details[int(fields[1])][2] = short_summary(fields[3])
+    return [(gene_id, *details[gene_id]) for gene_id in sorted(details)]
+
+
 def tsv_gz(rows, header):
     text = io.StringIO()
     writer = csv.writer(text, delimiter='\t', lineterminator='\n')
@@ -380,7 +424,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--data-repo', default=os.environ.get('AA_DATA_REPO'))
     parser.add_argument('--sources', default=os.path.join(OUT_DIR, '.sources'),
-                        help='directory holding (or to download) refLink, gene_info and gene_history')
+                        help='directory holding (or to download) refLink, gene_info, gene_history and gene_summary')
     parser.add_argument('--out', default=OUT_DIR)
     parser.add_argument('--offline', action='store_true',
                         help='use only the cached NCBI transcript lookups; fail if one is missing')
@@ -442,7 +486,7 @@ def main(argv=None):
     # not C17ORF37), from the strongest kind of name that spelled it.
     best = {}
     for gene_id, entries in names_by_gene.items():
-        for spelled, kind in entries:
+        for spelled, kind in sorted(entries, reverse=True):   # a fixed order, so a rebuild gives the same labels
             key = (spelled.upper(), gene_id)
             if key not in best or rank[kind] < rank[best[key][0]]:
                 best[key] = (kind, spelled)
@@ -456,6 +500,10 @@ def main(argv=None):
         handle.write(map_blob)
     with open(os.path.join(args.out, 'gene_names.tsv.gz'), 'wb') as handle:
         handle.write(names_blob)
+    detail_rows = read_gene_details(os.path.join(args.sources, 'Homo_sapiens.gene_info.gz'),
+                                    os.path.join(args.sources, 'gene_summary.gz'), in_universe)
+    with open(os.path.join(args.out, 'gene_info.tsv.gz'), 'wb') as handle:
+        handle.write(tsv_gz(detail_rows, ('gene_id', 'ensembl', 'type', 'summary')))
     manifest = {
         'version': hashlib.sha1(map_blob + names_blob).hexdigest()[:12],
         'generated': datetime.date.today().isoformat(),
@@ -467,12 +515,14 @@ def main(argv=None):
         'withdrawn_genes': sum(1 for g in in_universe if g not in genes),
         'transcripts_looked_up_at_ncbi': len(set(unplaced)),
         'name_rows': len(name_rows),
+        'genes_with_summary': sum(1 for row in detail_rows if row[3]),
     }
     with open(os.path.join(args.out, 'SOURCES.json'), 'w') as handle:
         json.dump(manifest, handle, indent=2, sort_keys=True)
         handle.write('\n')
     print(json.dumps({k: manifest[k] for k in ('version', 'resolution', 'genes_in_universe', 'withdrawn_genes',
-                                               'transcripts_looked_up_at_ncbi', 'name_rows')}, indent=2))
+                                               'transcripts_looked_up_at_ncbi', 'name_rows',
+                                               'genes_with_summary')}, indent=2))
 
 
 if __name__ == '__main__':

@@ -13,12 +13,17 @@ from caper.templatetags.custom_filters import feature_genes
 
 
 def _text(html):
-    return ' '.join(re.sub(r'<[^>]+>', ' ', str(html)).replace(' ,', ',').split())
+    return ' '.join(re.sub(r'<[^>]+>', ' ', str(html)).split()).replace(' ,', ',')
+
+
+def _name(gene, oncogene=False):
+    return (f'<span class="gene-name{" is-onco" if oncogene else ""}" role="button" tabindex="0">'
+            f'{f"<b>{gene}</b>" if oncogene else gene}</span>')
 
 
 def test_a_few_genes_are_all_shown_oncogenes_first_and_bold():
     html = str(feature_genes({'Oncogenes': ['MYC'], 'All_genes': ['PVT1', 'MYC', 'CASC8']}))
-    assert html == '<b>MYC</b>, PVT1, CASC8'
+    assert html == ', '.join([_name('MYC', True), _name('PVT1'), _name('CASC8')])
 
 
 def test_many_genes_show_the_oncogenes_and_an_all_genes_list():
@@ -30,7 +35,7 @@ def test_many_genes_show_the_oncogenes_and_an_all_genes_list():
     assert 'All 24 genes</button>' in listed and ' hidden>' in listed
     assert listed.count('<li>') == 24
     # Oncogenes first in the list too.
-    assert re.findall(r'<li>(.*?)</li>', listed)[:3] == ['<b>GRM1</b>', '<b>MYCL1</b>', 'G0']
+    assert re.findall(r'<li>(.*?)</li>', listed)[:3] == [_name('GRM1', True), _name('MYCL1', True), _name('G0')]
 
 
 def test_many_genes_and_no_oncogene_show_only_the_list():
@@ -39,7 +44,7 @@ def test_many_genes_and_no_oncogene_show_only_the_list():
 
 
 def test_an_oncogene_missing_from_all_genes_is_still_shown():
-    assert str(feature_genes({'Oncogenes': ['EGFR'], 'All_genes': ['SEC61G']})) == '<b>EGFR</b>, SEC61G'
+    assert str(feature_genes({'Oncogenes': ['EGFR'], 'All_genes': ['SEC61G']})) == _name('EGFR', True) + ', ' + _name('SEC61G')
 
 
 def test_no_genes_is_an_empty_cell():
@@ -61,7 +66,8 @@ def test_the_page_renders_the_column(request_factory):
     req.session = {}
     html = render_to_string('pages/sample.html', {
         'project': {'linkid': 'P', 'project_name': 'x'},
-        'sample_name': 'S1', 'sample_data': [row]}, request=req)
+        'sample_name': 'S1', 'sample_data': [row], 'reference_genome': 'GRCh38'}, request=req)
+    assert "data-gene-build=\"GRCh38\"" in html and 'const GenePopover' in html
     assert '<th>Oncogenes</th>' not in html
     assert re.search(r'<th[^>]*>\s*Genes\s*<span', html)
-    assert '<div><b>GRM1</b></div><button type="button" class="uf-more" aria-expanded="false">All 9 genes</button>' in html
+    assert f'<div>{_name("GRM1", True)}</div><button type="button" class="uf-more" aria-expanded="false">All 9 genes</button>' in html

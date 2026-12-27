@@ -20,7 +20,7 @@ from .canonical import project_canonical_url, sample_canonical_url
 from .email_contact import contact_footer_text, reply_to
 from .api_features import FeatureQueryError, parse_reference_builds
 from .gene_ids import (BLOCKING_OUTCOMES, describe_gene_request, filter_resolution,
-                       filter_universe, gene_chip_title, gene_resolution_notes,
+                       filter_universe, gene_chip_title, gene_popover, gene_resolution_notes,
                        gene_search_request, gene_suggestions, highlight_names)
 from .feature_index import (gene_term_clause, normalize_reference, project_harmonized_records,
                             sample_harmonized_records)
@@ -8499,6 +8499,17 @@ def gene_resolve(request):
     term = request.GET.get('q', '')[:64]
     universe = request.GET.get('universe', 'any')
     return JsonResponse(filter_resolution(term, universe))
+
+
+def gene_info(request):
+    """The popover on a gene name: ``GET ?name=&build=`` -> ``{'gene': {...} or null}``.
+
+    In memory and public, like gene_suggest. See gene_ids.gene_popover. The
+    browser keeps an answer for a day: it changes only with the gene map.
+    """
+    response = JsonResponse({'gene': gene_popover(request.GET.get('build', ''), request.GET.get('name', '')[:64])})
+    response['Cache-Control'] = 'private, max-age=86400'
+    return response
 
 
 @login_required

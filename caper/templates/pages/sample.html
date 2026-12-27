@@ -2,6 +2,7 @@
 {% load custom_filters %}
 
 {% block extra_js %}
+{% include 'includes/gene_popover.html' %}
 <script>
     $(document).ready(function () {
         const table = $('#myTable2').DataTable({ autoWidth: false });
@@ -29,7 +30,7 @@
             '3p': "The region's boundary cuts through this gene: the region holds its 5\u2032 end, and its 3\u2032 end lies outside.",
             '5p_3p': 'This gene runs past both ends of the region: the region holds only its middle.'};
         function geneName(g) {
-            const name = g.oncogene ? `<b>${esc(g.gene)}</b>` : esc(g.gene);
+            const name = GenePopover.html(g.oncogene ? `<b>${esc(g.gene)}</b>` : esc(g.gene), g.oncogene);
             if (!g.truncated) return name;
             const label = TRUNCATED[g.truncated] || `truncated ${esc(g.truncated)}`;
             const title = TRUNCATED_TITLE[g.truncated] || 'AmpliconClassifier marks this gene as truncated.';
@@ -597,7 +598,7 @@
 
 
 <div style="margin-top:25px; padding: 25px; border: 0.5px solid grey; min-width: min-content;">
-    <table id='myTable2' class="table table-hover table-sm stripe no-border">
+    <table id='myTable2' data-gene-build="{{ reference_genome|default_if_none:'' }}" class="table table-hover table-sm stripe no-border">
         <thead>
             <tr>
                 <th>Amplicon</th>

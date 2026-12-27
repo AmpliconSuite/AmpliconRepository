@@ -9,9 +9,10 @@
       "path": "GRCh38/Genes_hg38.gff"
     }
   },
-  "generated": "2026-10-29",
+  "generated": "2026-12-26",
   "generator": "scripts/maintenance/build_gene_map.py",
   "genes_in_universe": 23214,
+  "genes_with_summary": 20017,
   "name_rows": 93549,
   "resolution": {
     "hg19": {
@@ -47,6 +48,13 @@
       "last_modified": null,
       "md5": "d5311377eba9ddd747caf0f915d53110",
       "url": "https://ftp.ncbi.nlm.nih.gov/gene/DATA/gene_history.gz"
+    },
+    "gene_summary.gz": {
+      "bytes": 24336983,
+      "file_mtime": "2026-12-26T22:56:55",
+      "last_modified": null,
+      "md5": "69c558b92ce6a5b7cce8bd3a516b8aed",
+      "url": "https://ftp.ncbi.nlm.nih.gov/gene/DATA/gene_summary.gz"
     },
     "refLink.txt.gz": {
       "bytes": 12387598,
