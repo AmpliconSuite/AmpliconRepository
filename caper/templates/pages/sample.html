@@ -19,27 +19,44 @@
             c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
         function cn(v) { return typeof v === 'number' ? v.toFixed(1) : esc(v); }
         // "ecDNA_2" for "HCC1954_amplicon6_ecDNA_2": the part after the amplicon.
+        // AmpliconClassifier's 'truncated' names the end of a gene that lies
+        // outside the region ('5p': the 5' end is missing). The label names the
+        // part the region holds, so a gene shared with a neighbor reads as the
+        // piece it is.
+        const TRUNCATED = {'5p': '3\u2032 end', '3p': '5\u2032 end', '5p_3p': 'middle only'};
+        const TRUNCATED_TITLE = {
+            '5p': "The region's boundary cuts through this gene: the region holds its 3\u2032 end, and its 5\u2032 end lies outside.",
+            '3p': "The region's boundary cuts through this gene: the region holds its 5\u2032 end, and its 3\u2032 end lies outside.",
+            '5p_3p': 'This gene runs past both ends of the region: the region holds only its middle.'};
+        function geneName(g) {
+            const name = g.oncogene ? `<b>${esc(g.gene)}</b>` : esc(g.gene);
+            if (!g.truncated) return name;
+            const label = TRUNCATED[g.truncated] || `truncated ${esc(g.truncated)}`;
+            const title = TRUNCATED_TITLE[g.truncated] || 'AmpliconClassifier marks this gene as truncated.';
+            return `${name} <span class="uf-trunc" title="${esc(title)}">(${label})</span>`;
+        }
         function shortId(id) { const m = /_amplicon\d+_(.+)$/.exec(id); return m ? m[1] : id; }
         // Each cell's content sits in a box of no width of its own, so that
         // opening a region never widens a column and moves the rows above.
         const cell = html => $('<td></td>').append($('<div class="uf-cell"></div>').html(html));
         // One table row per region, its values under the columns a feature's
-        // are under: Amplicon, Feature ID, Classification, Oncogenes, Context,
+        // are under: Amplicon, Feature ID, Classification, Genes, Context,
         // Location, Downloads.
         function unknownFeatureRows(regions, parent) {
             return regions.map(r => {
-                const oncogenes = r.genes.filter(g => g.oncogene).map(g => esc(g.gene)).join(', ');
-                const others = r.genes.filter(g => !g.oncogene).length;
-                const list = r.genes.map(g => {
-                    const name = g.oncogene ? `<b>${esc(g.gene)}</b>` : esc(g.gene);
-                    const notes = [g.gene_cn != null ? `CN ${cn(g.gene_cn)}` : '',
-                                   g.truncated ? `truncated ${esc(g.truncated)}` : ''].filter(Boolean).join(', ');
-                    return `<li>${name}${notes ? ` <span class="uf-cn">${notes}</span>` : ''}</li>`;
+                // As a feature's Genes cell: up to five genes, all of them; past
+                // that, the oncogenes and the full list a click away.
+                const ordered = [...r.genes.filter(g => g.oncogene), ...r.genes.filter(g => !g.oncogene)];
+                const list = ordered.map(g => {
+                    const notes = g.gene_cn != null ? `CN ${cn(g.gene_cn)}` : '';
+                    return `<li>${geneName(g)}${notes ? ` <span class="uf-cn">${notes}</span>` : ''}</li>`;
                 }).join('');
-                const more = others
-                    ? `<button type="button" class="uf-more" aria-expanded="false">${others} other gene${others === 1 ? '' : 's'}</button>`
-                      + `<ul class="uf-genes" hidden><li class="uf-genes-head">All ${r.genes.length} genes, with copy number</li>${list}</ul>`
+                const shownGenes = ordered.length <= 5 ? ordered : ordered.filter(g => g.oncogene);
+                const more = ordered.length > 5
+                    ? `<button type="button" class="uf-more" aria-expanded="false">All ${ordered.length} genes</button>`
+                      + `<ul class="uf-genes" hidden><li class="uf-genes-head">All ${ordered.length} genes, with copy number</li>${list}</ul>`
                     : '';
+                const genesHtml = (shownGenes.length ? `<div>${shownGenes.map(geneName).join(', ')}</div>` : '') + more;
                 const shared = r.parents.filter(p => p !== parent).map(shortId);
                 const links = r.locations.map(l =>
                     `<a class="genome-link" data-position="${esc(l)}" href="#" target="_blank">${esc(l)}</a>`);
@@ -52,10 +69,10 @@
                 return $('<tr class="uf-child"></tr>').append([
                     cell(''),
                     cell(`<span class="uf-branch" aria-hidden="true">&#8627;</span><span class="uf-name">Unassigned region</span>`
-                         + `<i class="far fa-question-circle uf-help" tabindex="0" title="${esc(ufTitle)}" aria-label="${esc(ufTitle)}"></i>`
                          + (shared.length ? `<span class="uf-shared">Shared with ${shared.map(esc).join(', ')}</span>` : '')),
-                    cell('<span class="uf-class">Unassigned</span>'),
-                    cell((oncogenes ? `<div>${oncogenes}</div>` : '') + more),
+                    cell('<span class="uf-class">Unassigned</span>'
+                         + `<i class="far fa-question-circle uf-help" tabindex="0" title="${esc(ufTitle)}" aria-label="${esc(ufTitle)}"></i>`),
+                    cell(genesHtml),
                     cell(''),
                     cell(locations + (size ? `<div class="uf-size">Size: ${size}</div>` : '')),
                     cell(r.bed ? `<a href="${esc(bedBase + r.bed)}" download>BED</a>` : ''),
@@ -222,7 +239,7 @@
 .uf-name { font-weight: 600; white-space: nowrap; }
 .uf-help { color: #8b9096; margin-left: 4px; font-size: 0.9em; cursor: help; }
 .uf-shared { display: block; margin-left: 14px; font-size: 11px; color: #596b80; }
-.uf-class { font-style: italic; }
+.uf-class { font-style: italic; white-space: nowrap; }
 .uf-more { display: block; margin-top: 3px; padding: 0; border: 0; background: none; font-size: 11px; line-height: 16px; color: #365f91; cursor: pointer; white-space: nowrap; }
 .uf-more::before { content: '\25B8\00A0'; }
 .uf-more[aria-expanded="true"]::before { content: '\25BE\00A0'; }
@@ -237,6 +254,7 @@
 .uf-genes li { white-space: nowrap; }
 .uf-genes-head { position: sticky; top: -4px; background: #fff; color: #596b80; font-weight: 600; padding: 2px 0 4px; border-bottom: 1px solid #e3e8ef; margin-bottom: 4px; }
 .uf-cn { color: #596b80; }
+.uf-trunc { color: #596b80; font-size: 11px; white-space: nowrap; cursor: help; }
 .uf-size { margin-top: 2px; font-size: 11px; color: #596b80; font-variant-numeric: tabular-nums; }
 .uf-not-recorded { margin: 8px 0 0; font-size: 0.85em; color: #777; }
 .uf-not-recorded .adv-help { color: #8b9096; margin-left: 4px; }
@@ -585,7 +603,13 @@
                 <th>Amplicon</th>
                 <th>Feature ID</th>
                 <th>Classification</th>
-                <th>Oncogenes</th>
+                <th style="white-space: nowrap">
+                    Genes
+                    <span class="info-tooltip" data-toggle="tooltip" data-placement="top"
+                          title="Oncogenes are in bold. A feature with more than five genes lists its oncogenes; open its list for every gene.">
+                        <i class="fas fa-question-circle" style="font-size: 0.9em; color: #6c757d; cursor: help;"></i>
+                    </span>
+                </th>
                 <th style="white-space: nowrap">
                     Context
                     <span class="info-tooltip" data-toggle="tooltip" data-placement="top"
@@ -619,7 +643,7 @@
                     </a></td>
                 <td display:flex onclick="handleTableRowClick('{{ feature.AA_amplicon_number }}', '{{ feature.Location|join:", " }}')"><b>{{ feature.Feature_ID }}</b></td>
                 <td>{{ feature.Classification }}</td>
-                <td>{{ feature.Oncogenes|join:", " }}</td>
+                <td>{{ feature|feature_genes }}</td>
                 <td>{% if feature.Feature_ID in ecDNA_context %}{{ ecDNA_context|lookup:feature.Feature_ID }}{% endif %}</td>
                 <td>
                     {# href set by JS (updateGenomeLinks); no space before a comma; past six intervals the rest fold. #}
@@ -629,17 +653,12 @@
                 </td>
 
                 <td>
-                    {% if not  feature.BED_file  == 'Not Provided' %}
-                    <a href="/project/{{ project.linkid }}/sample/{{ sample_name }}/feature/{{ feature.Feature_ID }}/download/{{ feature.Feature_BED_file }}">BED</a>
-                    {% endif %}
-                    {% if not  feature.AA_PDF_file  == 'Not Provided' %}
-                    | <a href="/project/{{ project.linkid }}/sample/{{ sample_name }}/feature/{{ feature.Feature_ID }}/download/pdf/{{ feature.AA_PDF_file }}">PDF</a>
-                    {% endif %}
-                    {% if not  feature.AA_PNG_file  == 'Not Provided' %}
-                    |
-                    <a href="/project/{{ project.linkid }}/sample/{{ sample_name }}/feature/{{ feature.Feature_ID }}/download/png/{{ feature.AA_PNG_file }}">PNG</a>
-                    {% endif %}
-                    <br>
+                    {# A link only for a file the row holds, and a bar only between two links. #}
+                    {% with bed=feature.Feature_BED_file pdf=feature.AA_PDF_file png=feature.AA_PNG_file %}
+                    {% if bed and bed != 'Not Provided' %}<a href="/project/{{ project.linkid }}/sample/{{ sample_name }}/feature/{{ feature.Feature_ID }}/download/{{ bed }}">BED</a>{% endif %}
+                    {% if pdf and pdf != 'Not Provided' %}{% if bed and bed != 'Not Provided' %} | {% endif %}<a href="/project/{{ project.linkid }}/sample/{{ sample_name }}/feature/{{ feature.Feature_ID }}/download/pdf/{{ pdf }}">PDF</a>{% endif %}
+                    {% if png and png != 'Not Provided' %}{% if bed and bed != 'Not Provided' or pdf and pdf != 'Not Provided' %} | {% endif %}<a href="/project/{{ project.linkid }}/sample/{{ sample_name }}/feature/{{ feature.Feature_ID }}/download/png/{{ png }}">PNG</a>{% endif %}
+                    {% endwith %}
                 </td>
             </tr>
             {% endfor %}
