@@ -216,3 +216,30 @@ def test_the_page_lists_the_projects_it_will_destroy(request, signed_in,
     # mentioned somewhere on the page.
     deleted_section = body.split('Deleted permanently', 1)[1]
     assert marker_private in deleted_section.split('Kept', 1)[0]
+
+
+@pytest.mark.integration
+def test_the_page_says_how_many_earlier_versions_go_with_a_project(request, signed_in,
+                                                                   throwaway_user):
+    """#813: the delete takes a solo private project's earlier versions too, so
+    the page counts them, from the same walk the delete makes."""
+    from caper.utils import collection_handle_primary
+
+    marker = f'selfdelete-versions-{uuid.uuid4().hex[:8]}'
+    request.addfinalizer(
+        lambda: collection_handle_primary.delete_many({'project_name': marker}))
+    members = [throwaway_user.username]
+    older = [collection_handle_primary.insert_one({
+        'project_name': marker, 'current': False, 'delete': True,
+        'private': 'private', 'project_members': members}).inserted_id
+        for _ in range(2)]
+    collection_handle_primary.insert_one({
+        'project_name': marker, 'current': True, 'delete': False,
+        'private': 'private', 'project_members': members,
+        'previous_versions': [{'date': '2026-12-01', 'linkid': str(i)} for i in older]})
+
+    body = signed_in.get(CONFIRM_URL).content.decode()
+
+    deleted_section = body.split('Deleted permanently', 1)[1].split('Kept', 1)[0]
+    assert marker in deleted_section
+    assert 'and its 2 earlier versions, also deleted' in deleted_section

@@ -155,6 +155,7 @@
                                 <td>{{ project.visibility_display }}</td>
                                 <td>{% if project.deletion_action == 'delete' %}
                                         <span style="color:#a94442"><b>Permanently deleted</b></span>
+                                        {% if project.earlier_versions %}<br><span style="color:#a94442">with {{ project.earlier_versions }} earlier version{{ project.earlier_versions|pluralize }}</span>{% endif %}
                                     {% else %}
                                         Reassigned to an admin
                                     {% endif %}</td>

@@ -123,6 +123,23 @@ def test_the_preview_says_what_will_happen_to_each_project(staff_request, depart
     assert 'Reassigned to an admin' in body
 
 
+@pytest.mark.integration
+def test_the_preview_counts_the_earlier_versions_that_go(staff_request, departing):
+    """#813: a solo private project is deleted with its earlier versions."""
+    from caper.utils import collection_handle_primary
+    older = collection_handle_primary.insert_one({
+        'project_name': departing.marker, 'current': False, 'delete': True,
+        'private': 'private', 'project_members': [departing.username]}).inserted_id
+    head = departing.add_project(private='private', members=[departing.username])
+    collection_handle_primary.update_one(
+        {'_id': head}, {'$set': {'previous_versions': [{'date': '2026-12-01', 'linkid': str(older)}]}})
+
+    body = _view(staff_request(user_name=departing.username,
+                               action='select_user')).content.decode()
+
+    assert 'with 1 earlier version<' in body
+
+
 # ---------------------------------------------------------------------------
 # The deletion
 # ---------------------------------------------------------------------------

@@ -57,3 +57,43 @@ def bp_text(value):
 @register.filter
 def bp_size(value):
     return bp_text(value)
+
+
+# A feature's genes as the sample page lists them.  Up to this many, every gene
+# is shown; past it, the oncogenes are, and the rest are a click away.  The
+# search results' Genes column folds at the same count.
+GENES_SHOWN = 5
+
+
+def _gene_names(value):
+    if isinstance(value, str):
+        value = value.split(',')
+    return [str(g).strip() for g in value or [] if str(g).strip()]
+
+
+@register.filter
+def feature_genes(feature):
+    """The Genes cell of a feature row: oncogenes in bold and first, then the
+    rest; with more than ``GENES_SHOWN`` genes, the oncogenes and an "All N
+    genes" list."""
+    from django.utils.html import format_html, format_html_join
+    from django.utils.safestring import mark_safe
+    oncogenes = _gene_names(feature.get('Oncogenes'))
+    onco = {g.upper() for g in oncogenes}
+    genes = _gene_names(feature.get('All_genes'))
+    # Every oncogene, even one All_genes does not name.
+    seen = {g.upper() for g in genes}
+    genes += [g for g in oncogenes if g.upper() not in seen]
+    ordered = ([g for g in genes if g.upper() in onco] + [g for g in genes if g.upper() not in onco])
+
+    def names(gs):
+        return format_html_join(', ', '{}', ((format_html('<b>{}</b>', g) if g.upper() in onco else g,) for g in gs))
+
+    if len(ordered) <= GENES_SHOWN:
+        return names(ordered)
+    shown = [g for g in ordered if g.upper() in onco]
+    items = format_html_join('', '<li>{}</li>', ((format_html('<b>{}</b>', g) if g.upper() in onco else g,) for g in ordered))
+    return format_html(
+        '{}<button type="button" class="uf-more" aria-expanded="false">All {} genes</button>'
+        '<ul class="uf-genes" hidden><li class="uf-genes-head">All {} genes, oncogenes in bold</li>{}</ul>',
+        format_html('<div>{}</div>', names(shown)) if shown else mark_safe(''), len(ordered), len(ordered), items)

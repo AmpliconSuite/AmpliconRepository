@@ -379,9 +379,9 @@
                 // cell's content is in a zero-width box, so that opening a region
                 // never widens a column.
                 const cells = ['',
-                    `<span class="uf-branch" aria-hidden="true">&#8627;</span><span class="uf-name">Unassigned region</span>`
+                    `<span class="uf-branch" aria-hidden="true">&#8627;</span><span class="uf-name">Unassigned region</span>`,
+                    '', '<span class="uf-class">Unassigned</span>'
                     + `<i class="far fa-question-circle uf-help" tabindex="0" title="${esc(ufTitle)}" aria-label="${esc(ufTitle)}"></i>`,
-                    '', '<span class="uf-class">Unassigned</span>',
                     genesCell(row[11], ''), '', '', '', ''];
                 return $('<tr class="uf-child"></tr>').append(
                     cells.map(c => $('<td></td>').append($('<div class="uf-cell"></div>').html(c))))[0];
@@ -1145,7 +1145,7 @@
     table.dataTable tr.uf-child > td { background: #f5f8fc; color: #4a5a70; padding-top: 5px; padding-bottom: 6px; vertical-align: top; }
     table.dataTable tr.uf-child + tr:not(.uf-child) > td { border-top: 1px solid #dce3eb; }
     .uf-cell { width: 0; min-width: 100%; }
-    .uf-cell .uf-name, .uf-cell .uf-help { white-space: nowrap; }
+    .uf-cell .uf-name, .uf-cell .uf-class, .uf-cell .uf-help { white-space: nowrap; }
     td:nth-child(2) > .uf-cell { white-space: nowrap; }
     .uf-branch { display: inline-block; width: 14px; color: #74869c; }
     .uf-name { font-weight: 600; white-space: nowrap; }

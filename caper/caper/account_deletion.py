@@ -8,9 +8,10 @@ named it needing a decision:
   * shared -- somebody else is still a member, so the project carries on without
     this one. Nothing to decide.
   * solo and private -- nobody else can see it and nobody is left to look after
-    it. It is deleted, files and all. Keeping private data around after the only
-    person who could reach it has asked to leave is the thing we are trying to
-    avoid.
+    it. It is deleted, files and all, with every older version its history
+    names. Keeping private data around after the only person who could reach it
+    has asked to leave is the thing we are trying to avoid, and the older
+    versions hold that data too.
   * solo and publicly reachable -- deleting it would break links other people
     may already have published, so it is handed to a caretaker account instead.
     This covers ``hidden_public`` as well as ``public``: unlisted is not the
@@ -151,6 +152,12 @@ def dispose_of_projects(username, email, *, projects_collection=None,
     ``delete_project`` is injectable because the real one reaches into GridFS,
     the local filesystem and S3, which a unit test has no business doing.
 
+    The real one is the admin page's permanent delete, which takes the
+    project's older versions with it. Deleting the head alone left them behind
+    (#813): still private, still naming the departed account as their only
+    member, holding the data the person asked to have deleted, and reachable by
+    nobody.
+
     Returns a report the callers turn into a message for whoever asked.
     """
     collection = _projects_collection(projects_collection)
@@ -158,8 +165,8 @@ def dispose_of_projects(username, email, *, projects_collection=None,
     if delete_project is None:
         # Imported here, not at module scope: views_admin pulls in a large slice
         # of the application, and this module is imported from AppConfig.ready().
-        from .views_admin import admin_permanent_delete_project
-        delete_project = admin_permanent_delete_project
+        from .views_admin import permanently_delete_with_history
+        delete_project = permanently_delete_with_history
 
     report = {'deleted': [], 'reassigned': [], 'released': [], 'errors': []}
     plan = plan_account_deletion(username, email,

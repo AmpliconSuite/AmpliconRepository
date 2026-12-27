@@ -637,10 +637,13 @@ class ProjectReplacePrepareView(APIView):
         return Response({'page_ready': ready}, status=status.HTTP_202_ACCEPTED)
 
 
-_SAFE_PREV_VERSION_KEYS = frozenset({
+# A tuple, so every history entry lists its keys in this order. Built from a
+# set, the order followed the process's hash seed, so the same project's
+# response differed between gunicorn workers (#823).
+_SAFE_PREV_VERSION_KEYS = (
     'date', 'linkid', 'AA_version', 'AC_version', 'ASP_version',
     'aggregator_version', 'Reconstruction_tools', 'CoRAL_version',
-})
+)
 _SAMPLE_SKIP_FIELDS = frozenset({'Features', 'Sample_metadata_JSON', 'Sample_files_JSON'})
 
 # Projection for the endpoints that return project metadata or a download
@@ -672,12 +675,8 @@ def _previous_versions_payload(project, members):
     latent 500 rather than a live one, and it costs nothing to close.
     """
     if members:
-        ancestors = lineage.ancestors(members, project)
-        return [{key: value for key, value in _history_row(member).items()
-                 if key in _SAFE_PREV_VERSION_KEYS}
-                for member in ancestors]
-    return [{key: value for key, value in entry.items()
-             if key in _SAFE_PREV_VERSION_KEYS}
+        return [_history_row(member) for member in lineage.ancestors(members, project)]
+    return [{key: entry[key] for key in _SAFE_PREV_VERSION_KEYS if key in entry}
             for entry, _encoding in iter_previous_versions(project)]
 
 
@@ -860,8 +859,9 @@ class ProjectListView(APIView):
         summary='List projects',
         description='Every project the caller may read. Anonymous callers get '
                     'public projects; a token adds the private projects the '
-                    'caller is a member of. Not paginated: the response is the '
-                    'whole visible set. Sample-level data is not included -- '
+                    'caller is a member of, sorted by project name, then id. Not '
+                    'paginated: the response is the whole visible set. Sample-level '
+                    'data is not included -- '
                     'follow `id` to `/api/v1/projects/{id}/samples/`.',
         parameters=[
             OpenApiParameter('name', str, OpenApiParameter.QUERY, required=False,
@@ -907,6 +907,9 @@ class ProjectListView(APIView):
         for p in projects:
             if 'linkid' not in p:
                 p['linkid'] = str(p['_id'])
+        # Sorted here, after the private projects are merged in: find() returns
+        # whatever order the server gives, which changed between calls (#823).
+        projects.sort(key=lambda p: (str(p.get('project_name') or '').casefold(), str(p['_id'])))
 
         # One query for every chain on the page, not one per project.
         chains = lineage.chains_for(collection_handle, projects,

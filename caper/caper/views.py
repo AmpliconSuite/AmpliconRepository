@@ -68,6 +68,7 @@ from pathlib import Path
 from .views_admin import (
     admin_featured_projects, admin_all_projects, admin_version_details, admin_sendemail, admin_stats,
     admin_permanent_delete_project, admin_delete_user, admin_delete_project,
+    earlier_versions_deleted_with,
     tag_publication_version,
     user_stats_download, site_stats_regenerate, project_stats_download, sizeof_fmt,
     fix_schema, data_qc, admin_prepare_shutdown, admin_project_files_report, make_project_current,
@@ -605,6 +606,9 @@ def delete_account(request):
     user = request.user
     plan = plan_account_deletion(user.username, user.email)
     to_delete = [p for p, action, _ in plan if action == DELETE]
+    # Each one goes with its earlier versions, so the page says how many.
+    for project in to_delete:
+        project['earlier_versions'] = earlier_versions_deleted_with(project)
     to_reassign = [p for p, action, _ in plan if action == REASSIGN]
     to_release = [p for p, action, _ in plan if action == RELEASE]
 
@@ -752,6 +756,19 @@ def create_aggregate_df(project, samples):
     aggregate.to_csv(aggregate_save_fp)
 
     return aggregate, aggregate_save_fp
+
+
+# Read back as the text they were stored as. Inferred, a project whose sample
+# names all look like numbers lost their leading zeros ("053" became 53) on
+# every render after the first, and a name such as "NA" became a missing value
+# (#820). converters, not dtype: dtype=str still turns "NA" into NaN.
+_AGGREGATE_TEXT_COLUMNS = ('Sample_name', 'Feature_ID')
+
+
+def read_aggregate_df(path):
+    """The frame create_aggregate_df() wrote to *path*, as it built it."""
+    return pd.read_csv(path, index_col=0,
+                       converters={column: str for column in _AGGREGATE_TEXT_COLUMNS})
 
 
 def get_cached_chart(project, chart_type, generator_func, *args, **kwargs):
@@ -1363,7 +1380,7 @@ def project_page(request, project_name, message=''):
             aggregate, aggregate_df_fp = create_aggregate_df(
                 project, project_samples.rows(validate_project(project, project_name)))
         else:
-            aggregate = pd.read_csv(aggregate_df_fp)
+            aggregate = read_aggregate_df(aggregate_df_fp)
             
         # Use cached chart generation
         stacked_bar_plot = get_cached_chart(
@@ -4327,7 +4344,7 @@ def create_name_map_from_metadata(metadata_file, output_dir):
         return None
 
 
-def edit_project_without_reversioning(request, project_name, project, form_dict, form, metadata_file, samples_to_remove, old_privacy, new_privacy):
+def edit_project_without_reversioning(request, project_name, project, form_dict, form, metadata_file, old_privacy, new_privacy):
     """
     Handle simple project edits that don't require creating a new version:
     - Title (project_name)
@@ -4336,11 +4353,8 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
     - Version strings (AA_version, AC_version, ASP_version)
     - Metadata updates
 
-    Sample removal is handled here too, but no longer reaches it from the edit
-    form: removals now version the project.  The in-place removal below is the
-    fallback for the one case where the versioning path declines to run -- a
-    "replace entire project" submitted with no file, where there is nothing to
-    aggregate and edit_project_into_new_version returns None.
+    Never sample removal: that makes a new version (edit_project_into_new_version),
+    so the old one stays in Project History and keeps the removed samples' files.
     """
     if 'file' in form_dict:
         runs = samples_to_dict(form_dict['file'])
@@ -4369,9 +4383,6 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
 
         old_extra_metadata = get_extra_metadata_from_project(project)
         current_runs = process_metadata_no_request(current_runs, metadata_file=metadata_file, old_extra_metadata=old_extra_metadata)
-
-        if project.get('sample_data', False) and samples_to_remove and len(samples_to_remove) > 0:
-            current_runs = remove_samples_from_runs(current_runs, samples_to_remove)
 
         # sample_data is a per-sample summary derived from runs: the project
         # page's table reads its counts, and the search placeholders and feature
@@ -4414,9 +4425,6 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
                             'alias_name': alias_name,
                             'keep_current': bool(form_dict.get('keep_current'))}}
 
-        if project.get('sample_data', False) and samples_to_remove and len(samples_to_remove) > 0:
-            new_val["$unset"] = {'metadata_stored': ""}
-
         # After form_dict is created and before new_val is defined
         for version_field in ['ASP_version', 'AA_version', 'AC_version', 'CoRAL_version']:
             value = form.cleaned_data.get(version_field, 'NA').strip()
@@ -4449,34 +4457,8 @@ def edit_project_without_reversioning(request, project_name, project, form_dict,
                 normalize_visibility_field(form_dict['private']))
 
             # Update site statistics -------------------------------------------
-            # Determine whether any samples were actually removed.
-            samples_were_removed = (
-                samples_to_remove
-                and len(samples_to_remove) > 0
-                and len(current_runs) != project_samples.sample_count(project)
-            )
-            if samples_were_removed:
-                # Samples were removed (possibly alongside a privacy change).
-                # We must:
-                #   1. Subtract the OLD project's full contribution from stats.
-                #   2. Add back the NEW project (fewer samples, potentially new privacy).
-                old_visibility = normalize_visibility_field(old_privacy)
-                new_visibility = normalize_visibility_field(new_privacy)
-
-                # Build an in-memory snapshot of the updated project for adding stats.
-                updated_project_snapshot = project_samples.set_rows(
-                    dict(project), current_runs)
-                updated_project_snapshot['private'] = normalize_visibility_field(form_dict['private'])
-
-                project_removed(project, old_visibility)
-                project_changed(updated_project_snapshot, new_visibility)
-                logging.debug(
-                    f"Site stats updated after sample removal: "
-                    f"{project_samples.sample_count(project)} → {len(current_runs)} samples"
-                )
-            else:
-                # No samples removed – only a potential privacy change.
-                project_visibility_changed(project, old_privacy, new_privacy)
+            # The samples are the same, so only a visibility change moves them.
+            project_visibility_changed(project, old_privacy, new_privacy)
             # ------------------------------------------------------------------
 
             logging.debug("Updated collection_handle with new data")
@@ -4798,12 +4780,22 @@ def restore_superseded_version(project_id, alias=None):
             {'$set': restored,
              '$unset': {'delete_user': '', 'delete_date': ''}}
         )
-        # project_delete already ran, which took this project out of the
-        # index.  Restoring it to LIVE without putting the rows back
-        # leaves the index short of a live project for good.
-        project_content_changed(ObjectId(project_id))
     except Exception as rb_err:
         logging.error(f"Failed to rollback old project {project_id}: {rb_err}")
+        return
+    # project_delete already ran, which took this project out of the site
+    # statistics and the index. Put it back into both: the index alone left
+    # every rolled-back edit one project short in the statistics (#821).
+    # Read from the primary, which has the write just made.
+    try:
+        document = collection_handle_primary.find_one(
+            {'_id': ObjectId(project_id)}, project_samples.WHOLE_DOCUMENT)
+        project_changed(document,
+                        normalize_visibility_field(document.get('private', 'private')))
+    except Exception as err:
+        logging.error(f"Rolled back {project_id}, but could not count it back into the "
+                      f"site statistics: {err}")
+        project_content_changed(ObjectId(project_id))
 
 
 def edit_project_into_new_version(request, project_name, project, form_dict, form, metadata_file,
@@ -4818,9 +4810,8 @@ def edit_project_into_new_version(request, project_name, project, form_dict, for
     keep_members: the new version's member list, when the person uploading shouldn't be added
     to it. They're still its creator: that field says who ran each version.
     """
+    files = request.FILES.getlist('document')
     try:
-        files = request.FILES.getlist('document')
-        
         # Ensure the directory exists
         os.makedirs(project_data_path, exist_ok=True)
         
@@ -4849,137 +4840,140 @@ def edit_project_into_new_version(request, project_name, project, form_dict, for
                 logging.error(f"Error saving file {file.name}: {e}", exc_info=True)
                 raise
 
-    except:
-        print('no file uploaded')
+    except Exception:
+        # Logged above. Going on would make a version without the file the
+        # person chose: a replace would keep the old data, an append would
+        # re-aggregate it unchanged.
+        return _render_edit_project_page(
+            request, project, form, status=500,
+            alert_message='The uploaded file could not be saved, so nothing was changed. '
+                          'Please try again.')
 
     # Prepare download URL for old project (download will happen in background thread)
     download_url = f'http://localhost:8000/project/{project["linkid"]}/download'
     
     # Check if user wants to replace the entire project
     # Read from new 3-way radio button (project_mode) or legacy field
-    replace_project = False
-    try:
-        project_mode = request.POST.get('project_mode', '')
-        if project_mode == 'replace' or request.POST.get('replace_project') == 'on':
-            replace_project = True
-            print('Replacing project with new uploaded file')
-    except:
-        pass
+    project_mode = request.POST.get('project_mode', '')
+    replace_project = project_mode == 'replace' or request.POST.get('replace_project') == 'on'
+    if replace_project and not file_fps:
+        # Nothing to replace the data with, so the data stays. What the edit
+        # asks for besides (a sample removal, a rename map) is done the way
+        # any other edit does it, in a new version. The edit page doesn't send
+        # this; a request that did used to remove samples from the document in
+        # place, leaving their files named by nothing and no version to go
+        # back to (#812).
+        logging.info(f"EditProject - 'replace' with no file for {project_name}: "
+                     f"keeping the project's data")
+        replace_project = False
+    elif replace_project:
+        logging.info(f"EditProject - replacing {project_name} with the uploaded file")
+
+    # Its rows are needed below. Without them, stop while it is still live.
+    project_samples.rows(project)
+    # mark the current project as updated
+    update_project = project_update(request, project_name)
+    # mark current project as deleted as well
+    delete_project = project_delete(request, project_name)
+
+    ## get list of previous versions before this and insert it along with the _create project function .
+    new_prev_versions = []
+    if 'previous_versions' in project:
+        new_prev_versions = project['previous_versions']
+
+    ## update for current
+    new_prev_versions.append(previous_version_entry(project))
+
+    # Carried forward from the version being superseded, and absent when
+    # that version is a tombstone -- re-populating an emptied project (T9)
+    # builds the new version on top of one. Zero is what the counters mean
+    # there: the payload they counted views and downloads of is gone, and
+    # _create_project's own default for a project with no predecessor is
+    # the same [0, 0].
+    views = project.get('views', 0)
+    downloads = project.get('downloads', 0)
+    # Preserve subscribers from the old project version
+    old_subscribers = project.get('subscribers', [])
+    # Remove any new project members from the subscribers list
+    old_subscribers = [email for email in old_subscribers if email not in form_dict['project_members']]
+    # create a new one with the new form
+    extra_metadata_file_fp = save_metadata_file(request, project_data_path)
+    ## get extra metadata from csv first (if exists in old project), add it to the new proj
+    old_extra_metadata = get_extra_metadata_from_project(project)
+
+    # Check if user wants to retain old metadata (and no new file was uploaded)
+    retain_old_metadata = request.POST.get('retain_old_metadata', 'false').lower() == 'true'
+    if not retain_old_metadata or extra_metadata_file_fp:
+        old_extra_metadata = None
+
+    oldFeatured = project.get('featured', False)
+
+    temp_directory = os.path.join('./tmp/', str(temp_proj_id))
 
     try:
-        request_file = request.FILES.get('document')
-    except:
-        request_file = None
+        insert_new_version_placeholder(
+            temp_proj_id, form_dict['project_name'], request.user,
+            normalize_visibility_field(form_dict.get('private', 'private')))
+        logging.info(f"EditProject - placeholder insert complete for new version {temp_proj_id}")
+        # Audit log is written inside _process_and_aggregate_files after aggregation
+        # completes (or fails), so it captures the real S3 URI, file size, and sample count.
+        # Save form data for the background thread
+        form_data = dict(request.POST)
+        # Convert lists to single values for QueryDict compatibility
+        for key, value in form_data.items():
+            if isinstance(value, list) and len(value) == 1:
+                form_data[key] = value[0]
+        # edit_project_page puts the old alias into form_dict when the user
+        # left the alias field blank; request.POST still carries the empty
+        # string.
+        # Sync the alias explicitly so the background thread gets the right value.
+        form_data['alias'] = form_dict.get('alias', '')
+        if replace_project:
+            drop_prefilled_versions(form_data, project)
 
-    # Check if we have files to aggregate
-    if len(file_fps) > 0 or not replace_project:
-        # Its rows are needed below. Without them, stop while it is still live.
-        project_samples.rows(project)
-        # mark the current project as updated
-        update_project = project_update(request, project_name)
-        # mark current project as deleted as well
-        delete_project = project_delete(request, project_name)
+        logging.info(f"EditProject - start background thread to _process_edit_and_notify")
+        _thread_executor.submit(
+            _process_edit_and_notify,
+            file_fps, temp_proj_id, project_data_path, temp_directory,
+            form_data, request.user, extra_metadata_file_fp,
+            new_prev_versions, [views, downloads], old_subscribers, project,
+            download_url, samples_to_remove, replace_project, remap_sample_names,
+            reaggregate_project=reaggregate_project,
+            oldFeatured=oldFeatured,
+            rollback_project_id=str(project['linkid']),
+            task_label=f'Project Edit: {temp_proj_id}',
+            old_extra_metadata=old_extra_metadata,
+            keep_members=keep_members,
+        )
+        logging.info(f"EditProject - finished launch of background thread")
 
-        ## get list of previous versions before this and insert it along with the _create project function .
-        new_prev_versions = []
-        if 'previous_versions' in project:
-            new_prev_versions = project['previous_versions']
-
-        ## update for current
-        new_prev_versions.append(previous_version_entry(project))
-
-        # Carried forward from the version being superseded, and absent when
-        # that version is a tombstone -- re-populating an emptied project (T9)
-        # builds the new version on top of one. Zero is what the counters mean
-        # there: the payload they counted views and downloads of is gone, and
-        # _create_project's own default for a project with no predecessor is
-        # the same [0, 0].
-        views = project.get('views', 0)
-        downloads = project.get('downloads', 0)
-        # Preserve subscribers from the old project version
-        old_subscribers = project.get('subscribers', [])
-        # Remove any new project members from the subscribers list
-        old_subscribers = [email for email in old_subscribers if email not in form_dict['project_members']]
-        # create a new one with the new form
-        extra_metadata_file_fp = save_metadata_file(request, project_data_path)
-        ## get extra metadata from csv first (if exists in old project), add it to the new proj
-        old_extra_metadata = get_extra_metadata_from_project(project)
-
-        # Check if user wants to retain old metadata (and no new file was uploaded)
-        retain_old_metadata = request.POST.get('retain_old_metadata', 'false').lower() == 'true'
-        if not retain_old_metadata or extra_metadata_file_fp:
-            old_extra_metadata = None
-
-        oldFeatured = project.get('featured', False)
-
-        temp_directory = os.path.join('./tmp/', str(temp_proj_id))
-
-        try:
-            insert_new_version_placeholder(
-                temp_proj_id, form_dict['project_name'], request.user,
-                normalize_visibility_field(form_dict.get('private', 'private')))
-            logging.info(f"EditProject - placeholder insert complete for new version {temp_proj_id}")
-            # Audit log is written inside _process_and_aggregate_files after aggregation
-            # completes (or fails), so it captures the real S3 URI, file size, and sample count.
-            # Save form data for the background thread
-            form_data = dict(request.POST)
-            # Convert lists to single values for QueryDict compatibility
-            for key, value in form_data.items():
-                if isinstance(value, list) and len(value) == 1:
-                    form_data[key] = value[0]
-            # edit_project_page puts the old alias into form_dict when the user
-            # left the alias field blank; request.POST still carries the empty
-            # string.
-            # Sync the alias explicitly so the background thread gets the right value.
-            form_data['alias'] = form_dict.get('alias', '')
-            if replace_project:
-                drop_prefilled_versions(form_data, project)
-
-            logging.info(f"EditProject - start background thread to _process_edit_and_notify")
-            _thread_executor.submit(
-                _process_edit_and_notify,
-                file_fps, temp_proj_id, project_data_path, temp_directory,
-                form_data, request.user, extra_metadata_file_fp,
-                new_prev_versions, [views, downloads], old_subscribers, project,
-                download_url, samples_to_remove, replace_project, remap_sample_names,
-                reaggregate_project=reaggregate_project,
-                oldFeatured=oldFeatured,
-                rollback_project_id=str(project['linkid']),
-                task_label=f'Project Edit: {temp_proj_id}',
-                old_extra_metadata=old_extra_metadata,
-                keep_members=keep_members,
-            )
-            logging.info(f"EditProject - finished launch of background thread")
-
-            return redirect('project_page', project_name=temp_proj_id)
-        
-        except Exception as e:
-            logging.error(f"Error during project edit setup: {str(e)}")
-            logging.error(traceback.format_exc())
-            
-            # Clean up the failed placeholder if it was inserted
-            try:
-                project_samples.delete_version(collection_handle, {'_id': ObjectId(temp_proj_id)})
-                # The placeholder was indexed on insert; the document is gone
-                # now, so this re-read finds nothing and drops its rows.
-                project_content_changed(ObjectId(temp_proj_id))
-            except:
-                pass
-
-            # Restore the old project since project_update/project_delete already ran
-            restore_superseded_version(project_name, alias=project.get('alias_name'))
-            
-            alert_message = f"An error occurred during project update: {str(e)}"
-            _metadata_context = get_metadata_remap_edit_context(project)
-            return render(request, 'pages/edit_project.html',
-                          {'project': project,
-                           'project_linkid': str(project['_id']),
-                           'run': form,
-                           'alert_message': alert_message,
-                           'all_alias': json.dumps(get_all_alias()),
-                           **_metadata_context})
+        return redirect('project_page', project_name=temp_proj_id)
     
-    return None  # Indicate no new version was created
+    except Exception as e:
+        logging.error(f"Error during project edit setup: {str(e)}")
+        logging.error(traceback.format_exc())
+        
+        # Clean up the failed placeholder if it was inserted
+        try:
+            project_samples.delete_version(collection_handle, {'_id': ObjectId(temp_proj_id)})
+            # The placeholder was indexed on insert; the document is gone
+            # now, so this re-read finds nothing and drops its rows.
+            project_content_changed(ObjectId(temp_proj_id))
+        except:
+            pass
+
+        # Restore the old project since project_update/project_delete already ran
+        restore_superseded_version(project_name, alias=project.get('alias_name'))
+        
+        alert_message = f"An error occurred during project update: {str(e)}"
+        _metadata_context = get_metadata_remap_edit_context(project)
+        return render(request, 'pages/edit_project.html',
+                      {'project': project,
+                       'project_linkid': str(project['_id']),
+                       'run': form,
+                       'alert_message': alert_message,
+                       'all_alias': json.dumps(get_all_alias()),
+                       **_metadata_context})
 
 
 # What a chain-head lookup needs to read: the pointers, the status flags, and
@@ -5285,14 +5279,15 @@ def edit_project_page(request, project_name):
                 samples_to_remove, remap_sample_names, file_fps, temp_proj_id, project_data_path,
                 reaggregate_project=reaggregate_project, keep_members=keep_members
             )
-            
-            if result is not None:
-                return result
-        
-        # If no new version was created, handle simple updates (metadata, title, description, membership, versions)
+            # A redirect to the new version, or the edit page with the reason
+            # none was made.
+            return result
+
+        # Nothing about the data changes: title, description, membership,
+        # version strings, metadata.
         return edit_project_without_reversioning(
             request, project_name, project, form_dict, form, metadata_file,
-            samples_to_remove, old_privacy, new_privacy
+            old_privacy, new_privacy
         )
     else:
         # get method handling
