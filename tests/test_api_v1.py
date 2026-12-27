@@ -327,6 +327,29 @@ class TestProjectListView:
         assert resp.status_code == 200
         assert len(resp.data) == 2
 
+    def test_projects_are_sorted_by_name_then_id(self):
+        """#823: find() order, which changed between calls, was the response order."""
+        def named(name, private='public'):
+            p = _make_project(private=private, members=['testuser'])
+            p['linkid'] = str(p['_id'])
+            p['project_name'] = name
+            return p
+        public = [named('beta'), named('gamma'), named('Alpha')]
+        private = [named('aardvark', private='private')]
+
+        def fake_find(q, projection=None):
+            if q.get('private', {}).get('$in', [None])[0] in (False, 'public'):
+                return list(public)
+            return list(private)
+
+        with patch('caper.views_apis.collection_handle') as mock_col, \
+             patch('caper.views_apis.TokenAuthentication') as MockTA:
+            MockTA.return_value.authenticate.return_value = (_MockUser(), None)
+            mock_col.find.side_effect = fake_find
+            resp = self.view(self.rf.get('/api/v1/projects/', HTTP_AUTHORIZATION='Token good'))
+
+        assert [p['project_name'] for p in resp.data] == ['aardvark', 'Alpha', 'beta', 'gamma']
+
     def test_response_shape(self):
         pub = self._public_doc()
         with patch('caper.views_apis.collection_handle') as mock_col:
@@ -1119,3 +1142,18 @@ class TestProjectMetadataCoverage:
         from caper.views_apis import _project_to_dict
         out = _project_to_dict(_make_project(private='public'))
         assert 'metadata_coverage' in out
+
+
+def test_history_entries_list_their_keys_in_one_order():
+    """#823: the keys came from a frozenset, so their order followed the
+    process's hash seed and differed between gunicorn workers."""
+    from caper.views_apis import _history_row, _previous_versions_payload
+    expected = ['date', 'linkid', 'AA_version', 'AC_version', 'ASP_version',
+                'aggregator_version', 'Reconstruction_tools', 'CoRAL_version']
+    member = {key: 'x' for key in reversed(expected)}
+    member['_id'] = ObjectId()
+    assert list(_history_row(member)) == expected
+
+    entry = dict({key: 'x' for key in reversed(expected)}, not_exposed='y')
+    project = {'previous_versions': [entry]}
+    assert [list(row) for row in _previous_versions_payload(project, None)] == [expected]
