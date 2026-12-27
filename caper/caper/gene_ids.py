@@ -55,10 +55,19 @@ def _ac_gene_table():
     return by_name, genes
 
 
+@lru_cache(maxsize=1)
+def _gene_details():
+    """``{gene_id: (ensembl, type, summary)}``, for the gene popover."""
+    with gzip.open(os.path.join(GENE_MAP_DIR, 'gene_info.tsv.gz'), 'rt', encoding='utf-8') as handle:
+        return {int(row['gene_id']): (row['ensembl'], row['type'], row['summary'])
+                for row in csv.DictReader(handle, delimiter='\t')}
+
+
 def warm():
     """Load every table now rather than on first use (see apps.CaperConfig.ready)."""
     _manifest()
     _ac_gene_table()
+    _gene_details()
     _name_table()
     _names_without_id()
     _ac_names_by_gene()
@@ -107,6 +116,23 @@ def gene_record(gene_id):
     """
     record = _ac_gene_table()[1].get(gene_id)
     return record[:2] if record else None
+
+
+def gene_popover(reference_build, name):
+    """What the popover on a gene name shows, for ``name`` in results on ``reference_build``.
+
+    Looked up by the build's own gene file, never by the name alone: of the
+    names in the hg19 file, 20 are now the symbol of a different gene and 88
+    could mean several (measured 2026-12-26).  None when the name means no
+    single human gene there.
+    """
+    gene_id = gene_id_of(reference_build, name)
+    if gene_id is None:
+        return None
+    symbol, full_name = gene_record(gene_id)
+    ensembl, gene_type, summary = _gene_details().get(gene_id, ('', '', ''))
+    return {'gene_id': gene_id, 'symbol': symbol, 'full_name': full_name, 'summary': summary,
+            'ensembl': ensembl, 'protein_coding': gene_type == 'protein-coding'}
 
 
 def gene_status(gene_id):

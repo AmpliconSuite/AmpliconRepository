@@ -1,0 +1,140 @@
+{% comment %}
+The popover a gene name opens: what the gene does, the site's own search for it,
+and a few outside pages. Included by the pages whose tables list genes.
+
+A gene name is a span, not a button, so that copying a table still copies its
+genes. Its links exist only once it is opened, so a page gives crawlers no
+search link per gene. The nearest [data-gene-build] says which build's gene file
+the name comes from (gene_ids.gene_popover); in a mouse build only the search
+and MGI are offered, as the gene map is human.
+{% endcomment %}
+<style>
+    .gene-name { cursor: pointer; text-decoration: underline dotted #9aa9bb; text-underline-offset: 3px; }
+    .gene-name:hover, .gene-name[aria-expanded="true"] { color: #365f91; text-decoration-color: currentColor; }
+    .gene-name:focus-visible { outline: 2px solid #365f91; outline-offset: 1px; }
+    .gene-pop { position: absolute; z-index: 2100; width: 330px; max-width: calc(100vw - 16px); padding: 10px 12px;
+        background: #fff; color: #343a40; border: 1px solid #cfd8e3; border-radius: 4px; box-shadow: 0 3px 12px rgba(0,0,0,.15);
+        font-size: 13px; line-height: 1.4; text-align: left; }
+    .gene-pop:focus { outline: 0; }
+    .gene-pop-symbol { font-size: 15px; font-weight: 600; }
+    .gene-pop-full { color: #596b80; }
+    .gene-pop-summary { margin-top: 6px; }
+    .gene-pop-search { display: block; margin-top: 8px; font-weight: 600; }
+    .gene-pop-links { margin-top: 4px; }
+    .gene-pop-links a + a::before { content: '\00B7'; display: inline-block; margin: 0 6px; color: #8b9096; }
+</style>
+<script>
+const GenePopover = (function () {
+    const infoUrl = "{% url 'gene_info' %}", searchUrl = "{% url 'search_results' %}";
+    const answers = {};
+    let pop = null, opener = null;
+
+    // A gene name in a table; ``html`` is the name, already escaped.
+    function html(name, oncogene) {
+        return '<span class="gene-name' + (oncogene ? ' is-onco' : '') + '" role="button" tabindex="0">' + name + '</span>';
+    }
+
+    function add(parent, tag, className, text) {
+        const el = document.createElement(tag);
+        if (className) { el.className = className; }
+        el.textContent = text;
+        parent.appendChild(el);
+        return el;
+    }
+    function link(parent, text, href, className) {
+        const a = add(parent, 'a', className, text);
+        a.href = href;
+        a.target = '_blank';
+        a.rel = 'noopener';
+    }
+
+    function outside(name, build, gene, oncogene) {
+        const q = encodeURIComponent;
+        if (/^mm\d/.test(build)) { return [['MGI', 'https://www.informatics.jax.org/marker/summary?nomen=' + q(name)]]; }
+        if (!gene) { return []; }
+        const links = [];
+        if (oncogene) { links.push(['OncoKB', 'https://www.oncokb.org/gene/' + q(gene.symbol)]); }
+        if (gene.ensembl) { links.push(['Open Targets', 'https://platform.opentargets.org/target/' + q(gene.ensembl)]); }
+        if (gene.protein_coding) { links.push(['DepMap', 'https://depmap.org/portal/gene/' + q(gene.symbol) + '?tab=overview']); }
+        links.push(['NCBI Gene', 'https://www.ncbi.nlm.nih.gov/gene/' + q(gene.gene_id)]);
+        return links;
+    }
+
+    function fill(name, build, gene, oncogene) {
+        pop.textContent = '';
+        const head = add(pop, 'div', '', '');
+        add(head, 'span', 'gene-pop-symbol', name);
+        if (gene && gene.symbol.toUpperCase() !== name.toUpperCase()) { add(head, 'span', 'gene-pop-full', ' (now ' + gene.symbol + ')'); }
+        if (gene && gene.full_name) { add(pop, 'div', 'gene-pop-full', gene.full_name); }
+        if (gene && gene.summary) { add(pop, 'div', 'gene-pop-summary', gene.summary); }
+        link(pop, 'Find in AmpliconRepository', searchUrl + '?gene=' + encodeURIComponent(gene ? gene.symbol : name), 'gene-pop-search');
+        const links = outside(name, build, gene, oncogene);
+        if (links.length) {
+            const row = add(pop, 'div', 'gene-pop-links', '');
+            links.forEach(function (l) { link(row, l[0], l[1]); });
+        }
+    }
+
+    // Under the name, or above it where there is no room below.
+    function place() {
+        const at = opener.getBoundingClientRect(), room = document.documentElement;
+        const above = at.bottom + 4 + pop.offsetHeight > room.clientHeight && at.top - 4 - pop.offsetHeight > 0;
+        pop.style.left = window.scrollX + Math.max(8, Math.min(at.left, room.clientWidth - pop.offsetWidth - 8)) + 'px';
+        pop.style.top = window.scrollY + (above ? at.top - 4 - pop.offsetHeight : at.bottom + 4) + 'px';
+    }
+
+    function close() {
+        if (!pop) { return; }
+        pop.remove();
+        opener.removeAttribute('aria-expanded');
+        pop = opener = null;
+    }
+
+    function open(el) {
+        close();
+        opener = el;
+        el.setAttribute('aria-expanded', 'true');
+        const name = el.textContent.trim(), oncogene = el.classList.contains('is-onco');
+        const build = (el.closest('[data-gene-build]') || {dataset: {}}).dataset.geneBuild || '';
+        pop = document.createElement('div');
+        pop.className = 'gene-pop';
+        pop.tabIndex = -1;
+        pop.setAttribute('role', 'dialog');
+        pop.setAttribute('aria-label', 'About ' + name);
+        document.body.appendChild(pop);
+        const mine = pop, key = build + ' ' + name;
+        function show(gene) {
+            if (pop !== mine) { return; }   // closed, or another gene opened, while this one loaded
+            fill(name, build, gene, oncogene);
+            place();
+        }
+        if (key in answers) {
+            show(answers[key]);
+        } else {
+            add(pop, 'span', 'gene-pop-symbol', name);
+            place();
+            fetch(infoUrl + '?name=' + encodeURIComponent(name) + '&build=' + encodeURIComponent(build))
+                .then(function (r) { if (!r.ok) { throw new Error(r.status); } return r.json(); })
+                .then(function (data) { answers[key] = data.gene; show(data.gene); })
+                .catch(function () { show(null); });
+        }
+        pop.focus({preventScroll: true});
+    }
+
+    // Capturing, because the tables' own buttons stop their clicks from bubbling.
+    document.addEventListener('click', function (event) {
+        const el = event.target.closest('.gene-name');
+        if (el) { event.stopPropagation(); if (el === opener) { close(); } else { open(el); } }
+        else if (pop && !pop.contains(event.target)) { close(); }
+    }, true);
+    document.addEventListener('keydown', function (event) {
+        const el = event.target.closest && event.target.closest('.gene-name');
+        if (el && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); open(el); }
+        else if (pop && event.key === 'Escape') { const back = opener; close(); back.focus(); }
+    });
+    // A list that scrolls on its own would leave the popover behind.
+    document.addEventListener('scroll', function (event) { if (pop && event.target !== document) { close(); } }, true);
+
+    return {html: html};
+})();
+</script>

@@ -4,6 +4,7 @@
 {% load static %}
 
 {% block extra_js %}
+{% include 'includes/gene_popover.html' %}
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
 <style>
     .wait-cursor,
@@ -252,7 +253,8 @@
                 } },
                 { data: 'f', type: 'num' },
                 { data: 'o', render: function (value, type) {
-                    return type === 'display' ? escapeHtml(value) : value;
+                    if (type !== 'display' || !value) { return value; }
+                    return value.split(', ').map(function (g) { return GenePopover.html(escapeHtml(g), true); }).join(', ');
                 } },
                 { data: 'c', render: function (value, type) {
                     return type === 'display' ? escapeHtml(value) : value;
@@ -283,7 +285,7 @@
                 cell.find('.also-genes').remove();
                 var extra = geneMatches(row).filter(function (g) { return !row._oncogenes[g]; });
                 if (!extra.length) { return; }
-                var shown = extra.slice(0, 6).map(escapeHtml).join(', ');
+                var shown = extra.slice(0, 6).map(function (g) { return GenePopover.html(escapeHtml(g)); }).join(', ');
                 if (extra.length > 6) { shown += ' and ' + (extra.length - 6) + ' more'; }
                 var label = extra.length === 1 ? 'And non-oncogene: ' : 'And non-oncogenes: ';
                 cell.append('<span class="also-genes">' + label + shown + '</span>');
@@ -1919,7 +1921,7 @@ paged.
 <div id="samples-table-wrap">
 <div class="samples-table-placeholder" aria-hidden="true"><span class="loading-spinner"></span>Loading samples&hellip;</div>
 <div class="table-responsive">
-    <table id='myTable1' class="table table-hover table-sm stripe no-border">
+    <table id='myTable1' data-gene-build="{% if gene_filter_universe %}{{ gene_filter_universe }}{% else %}{{ reference_genome|default_if_none:'' }}{% endif %}" class="table table-hover table-sm stripe no-border">
         <thead>
             <tr>
                 <th>Sample Name</th>

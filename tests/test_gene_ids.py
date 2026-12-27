@@ -359,3 +359,41 @@ def test_a_gene_request_in_words():
         'MYC and EGFR on one amplicon'
     assert words(gene_ids.gene_search_request(genes=['MYC', 'EGFR'], match='all', scope='sample')) == \
         'MYC and EGFR in one sample'
+
+
+# ---------------------------------------------------------------------------
+# The popover on a gene name
+# ---------------------------------------------------------------------------
+
+def test_the_popover_reads_a_name_in_its_own_build():
+    from caper.gene_ids import gene_popover
+    old, new = gene_popover('GRCh37', 'C17orf37'), gene_popover('hg38', 'MIEN1')
+    assert old == new and old['gene_id'] == 84299 and old['symbol'] == 'MIEN1'
+    assert gene_popover('hg38', 'C17orf37') is None
+    # By name alone Mdm2 is the human gene; in a mouse project it is not.
+    assert gene_popover('mm10', 'Mdm2') is None
+    assert gene_popover('Multiple', 'MYC') is None
+
+
+def test_the_popover_says_what_a_gene_does_and_what_to_link():
+    from caper.gene_ids import gene_popover
+    mdm2 = gene_popover('hg38', 'MDM2')
+    assert mdm2['summary'].startswith('This gene encodes a nuclear-localized E3 ubiquitin ligase.')
+    assert mdm2['ensembl'] == 'ENSG00000135679' and mdm2['protein_coding']
+    assert not gene_popover('hg38', 'PVT1')['protein_coding']
+
+
+def test_gene_summaries_are_short_and_carry_no_credit_line():
+    from caper.gene_ids import _gene_details
+    summaries = [summary for _, _, summary in _gene_details().values() if summary]
+    assert len(summaries) > 19000                      # 20,017 on 2026-12-26
+    assert max(map(len, summaries)) <= 301
+    assert not [s for s in summaries if '[provided by' in s or '[supplied by' in s]
+
+
+def test_gene_info_answers_with_a_gene_or_null(request_factory):
+    from caper import views
+    ask = lambda **q: json.loads(views.gene_info(request_factory.get('/api/gene-info/', q)).content)
+    assert ask(name='myc', build='hg19')['gene']['symbol'] == 'MYC'
+    assert ask(name='Mdm2', build='mm10') == {'gene': None}
+    assert ask() == {'gene': None}

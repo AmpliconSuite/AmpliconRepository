@@ -86,13 +86,19 @@ def feature_genes(feature):
     genes += [g for g in oncogenes if g.upper() not in seen]
     ordered = ([g for g in genes if g.upper() in onco] + [g for g in genes if g.upper() not in onco])
 
+    # As GenePopover.html (includes/gene_popover.html) writes them.
+    def name(g):
+        if g.upper() in onco:
+            return format_html('<span class="gene-name is-onco" role="button" tabindex="0"><b>{}</b></span>', g)
+        return format_html('<span class="gene-name" role="button" tabindex="0">{}</span>', g)
+
     def names(gs):
-        return format_html_join(', ', '{}', ((format_html('<b>{}</b>', g) if g.upper() in onco else g,) for g in gs))
+        return format_html_join(', ', '{}', ((name(g),) for g in gs))
 
     if len(ordered) <= GENES_SHOWN:
         return names(ordered)
     shown = [g for g in ordered if g.upper() in onco]
-    items = format_html_join('', '<li>{}</li>', ((format_html('<b>{}</b>', g) if g.upper() in onco else g,) for g in ordered))
+    items = format_html_join('', '<li>{}</li>', ((name(g),) for g in ordered))
     return format_html(
         '{}<button type="button" class="uf-more" aria-expanded="false">All {} genes</button>'
         '<ul class="uf-genes" hidden><li class="uf-genes-head">All {} genes, oncogenes in bold</li>{}</ul>',

@@ -193,6 +193,7 @@ urlpatterns += [
     path('api/metadata-sheet-check/', views.metadata_sheet_check, name='metadata_sheet_check'),
     path('metadata-sheet-template.tsv', views.metadata_sheet_template, name='metadata_sheet_template'),
     path('api/gene-resolve/', views.gene_resolve, name='gene_resolve'),
+    path('api/gene-info/', views.gene_info, name='gene_info'),
 
 ]
 
