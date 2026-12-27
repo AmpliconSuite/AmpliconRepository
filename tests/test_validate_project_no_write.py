@@ -222,7 +222,7 @@ def test_in_place_edit_stores_added_samples_with_underscored_keys(
     monkeypatch.setattr(views.lineage, 'sync_chain_visibility', lambda *a, **k: None)
 
     views.edit_project_without_reversioning(
-        request, legacy_project, project, form_dict, Form, None, None, 'private', 'private')
+        request, legacy_project, project, form_dict, Form, None, 'private', 'private')
 
     stored = _stored_runs(mongo_collection, legacy_project)
     added_rows = stored['sample_3']
