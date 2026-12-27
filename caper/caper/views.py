@@ -4780,12 +4780,22 @@ def restore_superseded_version(project_id, alias=None):
             {'$set': restored,
              '$unset': {'delete_user': '', 'delete_date': ''}}
         )
-        # project_delete already ran, which took this project out of the
-        # index.  Restoring it to LIVE without putting the rows back
-        # leaves the index short of a live project for good.
-        project_content_changed(ObjectId(project_id))
     except Exception as rb_err:
         logging.error(f"Failed to rollback old project {project_id}: {rb_err}")
+        return
+    # project_delete already ran, which took this project out of the site
+    # statistics and the index. Put it back into both: the index alone left
+    # every rolled-back edit one project short in the statistics (#821).
+    # Read from the primary, which has the write just made.
+    try:
+        document = collection_handle_primary.find_one(
+            {'_id': ObjectId(project_id)}, project_samples.WHOLE_DOCUMENT)
+        project_changed(document,
+                        normalize_visibility_field(document.get('private', 'private')))
+    except Exception as err:
+        logging.error(f"Rolled back {project_id}, but could not count it back into the "
+                      f"site statistics: {err}")
+        project_content_changed(ObjectId(project_id))
 
 
 def edit_project_into_new_version(request, project_name, project, form_dict, form, metadata_file,
