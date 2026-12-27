@@ -349,176 +349,70 @@ absent or renamed for SSO to be used.
 
 # Option B - Local deployment with Docker: <a name="dev-docker"></a>
 
-These steps guide users on how to set up their development environment using Docker and `docker compose` as an alternative to python or conda-based package management and installation. **This is the simplest way to locally deploy the server for new users.** 
+`docker compose` runs the site and a MongoDB in two containers, using your checkout as
+the code. It needs Docker, a `.env` file, and nothing else: no Python environment, no
+`config.sh` and no AWS access. Option A is what CI and most local development use. Use
+Option B when you want a running site without setting up an environment.
 
-**Important:** You first need to install [docker>=20.10](https://docs.docker.com/engine/install/) on your machine.
+What you get:
+- The site on http://localhost:8000/. It talks only to the compose `mongodb` service and
+  can't be pointed anywhere else: the compose file sets `DB_URI_SECRET`, and the container
+  refuses to start if it is anything else. `caper/config.sh` is not read, even if you have one.
+- An empty database in a Docker volume (`<project>_mongo-data`). It is separate from Option
+  A's `./data`, so you can run both at once. To add data, sign in and upload projects
+  through the site ([test datasets](#test-datasets)).
+- No S3. Project files go to the local GridFS, and static files are served from `caper/static`.
+- No Neo4j, so the co-amplification graph is unavailable.
+- Google and Globus sign-in and reCAPTCHA need real keys in `.env`. Placeholders are
+  enough to browse. To sign in without them, create a local account with
+  `docker compose -f docker-compose-dev.yml exec amplrepdev /opt/venv/bin/python manage.py createsuperuser`
+  and use its username and password at http://localhost:8000/accounts/login/.
 
-
-To test the installation of Docker please do:
-
-```bash
-# check version: e.g. Docker version 20.10.8, build 3967b7d
-docker --version
-
-# check if compose module is present
-docker compose --help
-
-# check docker engine installation
-sudo docker run hello-world
-```
-
+You need [Docker >= 20.10](https://docs.docker.com/engine/install/) with the compose plugin
+(`docker compose version`).
 
 ## Quickstart
 
-Build and run your development webserver and mongo db using docker:
-
-```bash
-cd AmpliconRepository
-# place config.sh in caper/, and place .env in current dir
-# change UID and GID in .env to match the host configuration
-# create all folders which you want to expose to the container
-mkdir -p logs tmp .aws .git
-docker compose -f docker-compose-dev.yml build --no-cache --progress=plain
-docker compose -f docker-compose-dev.yml up -d
-# then visit http://localhost:8000/ in your web browser
-# once finished, to shutdown:
-docker compose -f docker-compose-dev.yml down
-```
-
-## Complete steps
-
-### i. Start your [docker daemon](https://docs.docker.com/config/daemon/start/) and make sure is running:
-
-```bash
-# for linux
-sudo systemctl start docker
-docker --help
-docker compose --help
-
-# or alternatively start manually from interface (macos or windows)
-```
-
-### ii. Clone the repository (skip this if you have already done this):
-
 ```bash
 git clone https://github.com/AmpliconSuite/AmpliconRepository.git
-```
-
-### iii. Build a local Docker image:
-
-This command will create a Docker image `genepattern/amplicon-repo:dev-test` with your environment, all dependencies and application code you need to run the webserver.
-Additionally, this command will pull a `mongo:4` image for the test database. 
-
-**First, obtain the secret files `.env` and `config.sh` from another developer**. Do not share these files with others outside the project. Do not upload them anywhere. Keep them private.
-
-Next, Place `.env` under `AmpliconRepository/` and `config.sh` under `AmpliconRepository/caper/`.
-
-You should see these required files:
-- `docker-compose-dev.yml`
-- `Dockerfile`
-- `.env` 
-- `requirements.txt`
-- `caper/config.sh`
-
-```bash
 cd AmpliconRepository
-docker compose -f docker-compose-dev.yml build --progress=plain --no-cache
-```
-
-### iv. Run webserver and mongo db instances: 
-
-This command will:
-- create two containers, one for the webserver (`amplicon-dev`) and one for the mongo database (`ampliconrepository_mongodb_1`)
-- will use `.env` to configure all environment variables used by the webserver and mongodb 
-- will start the webserver on `localhost:8000`
-- will start a mongodb instance listening on port `27017`
-- will mount a volume with your source code `-v ${PWD}:/srv/:rw`
-
-The container reaches S3 by mounting your host `~/.aws` directory (config, credentials,
-and the SSO token cache). If your AWS access uses SSO (temporary credentials), log in on
-the **host** first so a valid token is present in `~/.aws/sso/cache`:
-
-```bash
-# one-time SSO profile setup is done with `aws configure sso` (see your org's IAM
-# Identity Center guide); thereafter just refresh the ~8-hour token when it expires:
-aws sso login --profile amprepo
-```
-
-The token is read-only inside the container; when it expires, re-run the command on the
-host — no container restart is needed. (If you instead use a permanent access key, place it
-in `~/.aws/credentials` under the `amprepo` profile and this step is not required.)
-
-```bash
-# create all folders exposed to container
-mkdir -p logs tmp .git
-# start container using the host UID and GID (change in .env)
+cp compose-dev.env.example .env    # then set UID and GID in .env to `id -u` and `id -g`
+docker compose -f docker-compose-dev.yml build
 docker compose -f docker-compose-dev.yml up -d
-#[+] Running 2/2
-# ⠿ Container ampliconrepository-mongodb-1  Started                                                                                                                           0.3s
-# ⠿ Container amplicon-dev                  Started                                                                                                                           1.1s
+# once logs/gunicorn.log says "Listening at", visit http://localhost:8000/
+docker compose -f docker-compose-dev.yml down                  # stop; keeps the database
 ```
 
-To check if your containers are running do:
+`down -v` also deletes the database volume.
 
-```bash
-docker ps
-```
-and you should see something like below:
-```
-# CONTAINER ID   IMAGE                                COMMAND                   CREATED         STATUS              PORTS                      NAMES
-# 311a560ec20a   genepattern/amplicon-repo:dev   "/bin/sh -c 'echo \"H…"   3 minutes ago   Up About a minute   0.0.0.0:8000->8000/tcp     amplicon-dev
-# deaa521621f1   mongo:4                              "docker-entrypoint.s…"    4 days ago      Up About a minute   0.0.0.0:27017->27017/tcp   ampliconrepository_mongodb_1
-```
+## Details
 
-To view the site locally, visit http://localhost:8000/ in your web browser.
-
-### v. Stop webserver and mongodb
-
-To stop the webserver and mongodb service:
-
-```bash
-docker compose -f docker-compose-dev.yml down
-#[+] Running 3/2
-# ⠿ Container amplicon-dev                  Removed                                                                                                                          10.3s
-# ⠿ Container ampliconrepository-mongodb-1  Removed                                                                                                                           0.3s
-# ⠿ Network ampliconrepository_default      Removed                                                                                                                           0.0s
-```
-
-### vi. Check environment configuration of your docker-compose
-
-Before you build your image you can check if the `config.sh` is set correctly by doing:
-
-```bash
-docker compose -f docker-compose-dev.yml config
-```
-
-This command will show you the `docker-compose-dev.yml` customized with your environment variables.
-
-### vii. Check environment variables for running container
-
-You can check the environment variables which your running container uses:
-
-```bash
-docker inspect -f \
-   '{{range $index, $value := .Config.Env}} {{$value}}{{println}}{{end}}' \
-   container_id
-```
-
-### viii. Debug
-
-- Run `docker ps` and check if the port mapping is correct, i.e. you should see `0.0.0.0:8000->8000`=`host_localip:host_port->docker_port`
-- Port mapping annotation for `docker run -p 8000:8000 ...`=`HOST:DOCKER`
-- For local development you need to use host port `8000` to be able to use the Google Authentication in the App
-- Set `AMPLICON_ENV_PORT` if you want to use another port on the host machine, then rebuild the docker image.
-- If you get the error `permission denied/read only database` please set the read-write permissions on your local machine to `777` for the following
-`sudo chmod 777 logs/ tmp/ .aws/ caper/caper.sqlite3 -R`
-- If you have an older version of docker `docker compose` may not be available and you will need to install `docker-compose` and use that, replacing `docker compose` with `docker-compose`.
-- Error: `unix /var/run/docker.sock: connect: permission denied` -> [see](https://stackoverflow.com/questions/48568172/docker-sock-permission-denied)
-- If you need to run as a non-root user (rare), please set `UID` and `GID` in your `.env` file to match the host `UID` `GID`, or run as so:
-  `env UID=${UID} GID=${GID} docker compose -f docker-compose-dev.yml up`
-- Make sure all folders which are mounted as volumes at runtime are created upfront (below for development):
-  `cd AmpliconRepository; mkdir -p logs tmp .aws .git`
-- My local `mongodb` instance is not running or you get `ampliconrepository-mongodb-1 exited with code 14`? Try do `cd AmpliconRepository; rm -rf data` and restart using `docker-compose`
+- **Start-up.** Each start runs `manage.py migrate --run-syncdb` before gunicorn, which
+  creates `caper/caper.sqlite3` (gitignored) in your checkout. The servers run `makemigrations`,
+  `migrate` and `collectstatic` while building the image, against the database in
+  their `config.sh`. A compose build can't, because the `mongodb` service doesn't exist
+  yet, so compose builds with `MANAGE_PY_AT_BUILD=false` and runs `migrate` at start
+  (`scripts/dev/compose-dev-start.sh`). The other two aren't needed locally.
+- **Code changes.** The checkout is mounted at `/srv`. Restart to pick up changes:
+  `docker compose -f docker-compose-dev.yml restart amplrepdev`. Rebuild only when
+  `requirements.txt` or the `Dockerfile` changes.
+- **Logs.** Django's start-up output is in `docker compose -f docker-compose-dev.yml logs
+  amplrepdev`. gunicorn's log, with request tracebacks, is `logs/gunicorn.log` in your
+  checkout, and requests are in `logs/gunicorn_access.log`.
+- **Files you create.** The container runs as `UID:GID` from `.env`, so files it writes into
+  the checkout belong to you. If you change them, rebuild.
+- **Ports.** The site is on `AMPLICON_ENV_PORT` (default 8000). Google sign-in only works on
+  8000. MongoDB is on `127.0.0.1:27018` (`COMPOSE_MONGO_PORT`), for Compass or `mongosh`. It
+  isn't on 27017, so it doesn't collide with Option A's mongo.
+- **Image name.** Compose tags its image `amplicon-repo:compose-dev`, so it never replaces a
+  server image (`genepattern/amplicon-repo:<env>`).
+- **S3 (optional).** To test S3 downloads, uncomment the `~/.aws` mount in
+  `docker-compose-dev.yml`. Then set `S3_FILE_DOWNLOADS=TRUE` and `AWS_PROFILE_NAME=amprepo`
+  in `.env`, and run `aws sso login --profile amprepo` on the host (step 5a). Leave
+  `S3_STATIC_FILES=FALSE`: when it is `TRUE`, the site syncs `caper/static` to the shared
+  bucket at start.
+- **Check the configuration** with `docker compose -f docker-compose-dev.yml config`. It
+  prints the values from `.env`, so don't paste the output anywhere if your `.env` holds real keys.
 
 
 # Testing datasets <a name="test-datasets"></a> 

@@ -1,4 +1,7 @@
-version: "3.9"
+# Local development with Docker (README, "Option B"). Not used by the servers.
+#
+# Settings come from .env (copy compose-dev.env.example). caper/config.sh is
+# not read: the database is always the mongodb service below.
 
 services:
 
@@ -11,68 +14,44 @@ services:
         AA_GROUP: ${AA_GROUP}
         UID: ${UID}
         GID: ${GID}
-#        ACCOUNT_AUTHENTICATED_LOGIN_REDIRECTS: ${ACCOUNT_AUTHENTICATED_LOGIN_REDIRECTS}
-#        GOOGLE_SECRET_KEY: ${GOOGLE_SECRET_KEY}
-#        GLOBUS_SECRET_KEY: ${GLOBUS_SECRET_KEY}
-#        ACCOUNT_DEFAULT_HTTP_PROTOCOL: ${ACCOUNT_DEFAULT_HTTP_PROTOCOL}
-#        SECURE_SSL_REDIRECT: ${SECURE_SSL_REDIRECT}
-#        DB_URI_SECRET: ${DB_URI_SECRET}
-#        S3_FILE_DOWNLOADS: ${S3_FILE_DOWNLOADS}
-#        AWS_PROFILE_NAME: ${AWS_PROFILE_NAME}
-#        S3_DOWNLOADS_BUCKET_PATH: ${S3_DOWNLOADS_BUCKET_PATH}
-    image: genepattern/amplicon-repo:${AMPLICON_ENV}
-    container_name: ${CONTAINER_NAME}
-    restart: always
-    privileged: true
-    # .env is not need to be specified, all the variales will be set as environment parameters in the container
-    # however if you specify .env then you can see all the variables if you do docker-compose -f docker-compose-dev.yml config
+        # The mongodb service does not exist during the build; the manage.py
+        # steps run at container start instead.
+        MANAGE_PY_AT_BUILD: "false"
+    # Not the servers' image name, so a compose build never replaces one.
+    image: amplicon-repo:compose-dev
+    container_name: ${CONTAINER_NAME:-amplicon-compose-dev}
+    restart: unless-stopped
     env_file: .env
+    # These override .env.
     environment:
-      - AA_USER=${AA_USER}
-      - AA_GROUP=${AA_GROUP}
-      - UID=${UID}
-      - GID=${GID}
-      - AMPLICON_ENV=${AMPLICON_ENV}
-      - AMPLICON_ENV_PORT=${AMPLICON_ENV_PORT}
-      - ACCOUNT_AUTHENTICATED_LOGIN_REDIRECTS=${ACCOUNT_AUTHENTICATED_LOGIN_REDIRECTS}
-      - GOOGLE_SECRET_KEY=${GOOGLE_SECRET_KEY}
-      - GLOBUS_SECRET_KEY=${GLOBUS_SECRET_KEY}
-      - ACCOUNT_DEFAULT_HTTP_PROTOCOL=${ACCOUNT_DEFAULT_HTTP_PROTOCOL}
-      - SECURE_SSL_REDIRECT=${SECURE_SSL_REDIRECT}
-      - DB_URI_SECRET=${DB_URI_SECRET}
-      - S3_FILE_DOWNLOADS=${S3_FILE_DOWNLOADS}
-      - AWS_PROFILE_NAME=${AWS_PROFILE_NAME}
-      - S3_DOWNLOADS_BUCKET_PATH=${S3_DOWNLOADS_BUCKET_PATH}
-      - CONTAINER_NAME=${CONTAINER_NAME}
-      # boto3 locates ~/.aws (config, credentials, and the SSO token cache) via HOME.
-      # Must match the mounted path below and the container user's home (AA_USER).
+      - DB_URI_SECRET=mongodb://mongodb:27017/
+      - DB_NAME=${DB_NAME:-caper}
       - HOME=/home/${AA_USER}
+      - GUNICORN_WORKERS=${GUNICORN_WORKERS:-2}
+    command: ["/srv/scripts/dev/compose-dev-start.sh"]
     ports:
-      - '${AMPLICON_ENV_PORT}:8000'
+      - '127.0.0.1:${AMPLICON_ENV_PORT:-8000}:8000'
     volumes:
-      # Mount the host's AWS dir (config + credentials + sso/cache) into the
-      # container user's home so it reuses the SSO token from `aws sso login`
-      # run on the host. Read-only: login/refresh happens on the host, not here.
-      - ${HOME}/.aws:/home/${AA_USER}/.aws:ro
-      - ${PWD}/logs:/logs
-      # might want to mount the temp files on the local machine
-      - ${PWD}/tmp:/tmp
-      - ${PWD}/.git:/srv/.git
-      # mount your code
-      - ${PWD}:/srv/:rw
+      # Your checkout, so code edits show up after a restart.
+      - .:/srv:rw
+      # To use S3 (S3_FILE_DOWNLOADS=TRUE), uncomment this and log in on the
+      # host with `aws sso login --profile amprepo`. Leave S3_STATIC_FILES
+      # FALSE: when TRUE the site syncs caper/static to the shared bucket at start.
+      # - ${HOME}/.aws:/home/${AA_USER}/.aws:ro
     user: "${UID}:${GID}"
     depends_on:
-      - mongodb
-    links:
       - mongodb
 
   mongodb:
     image: mongo:4
     volumes:
-      - ${PWD}/data:/data/db
+      # A named volume, not ./data: ./data belongs to the Option A mongo, and
+      # two mongods must never share a data directory.
+      - mongo-data:/data/db
     ports:
-      - '27017:27017'
+      # Host port 27018 so it can run beside Option A's mongo on 27017. Only
+      # needed for Compass or a shell; the site reaches it as mongodb:27017.
+      - '127.0.0.1:${COMPOSE_MONGO_PORT:-27018}:27017'
 
-networks:
-  default:
-
+volumes:
+  mongo-data:

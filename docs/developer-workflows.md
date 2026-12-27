@@ -49,13 +49,13 @@ A static `[amprepo]` block in `~/.aws/credentials` overrides the SSO profile —
 it to use SSO. On the dev/prod EC2 servers the target is an IAM instance role (no keys, auto
 refresh); permanent access keys are being retired.
 
-## Docker dev (simplest for new setup)
+## Docker dev (README "Option B")
+
+Site plus its own mongo in compose; no `config.sh`, no AWS. Details in the README.
 
 ```bash
-mkdir -p logs tmp .git
-# host ~/.aws is mounted into the container; if using SSO, `aws sso login --profile amprepo`
-# on the host first so a valid token is present.
-docker compose -f docker-compose-dev.yml build --no-cache
+cp compose-dev.env.example .env    # set UID and GID to `id -u` and `id -g`
+docker compose -f docker-compose-dev.yml build
 docker compose -f docker-compose-dev.yml up -d
 # visit http://localhost:8000
 docker compose -f docker-compose-dev.yml down

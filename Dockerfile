@@ -109,23 +109,34 @@ COPY ./caper/ /srv/caper/
 # RUN rm -r /srv/caper/static
 # RUN ln -s /config/static /srv/caper/static
 
-RUN /bin/bash -c "source /opt/venv/bin/activate && \
+# These three manage.py steps start Django, and starting Django connects to
+# MongoDB, so they need the database named in caper/config.sh to be reachable
+# from the build. The servers' builds can reach theirs. docker-compose-dev.yml
+# cannot -- its mongodb service does not exist while the image builds -- so it
+# sets this to false and runs the steps at container start instead
+# (scripts/dev/compose-dev-start.sh). Leave the default for server builds.
+ARG MANAGE_PY_AT_BUILD=true
+RUN /bin/bash -c "if [ '${MANAGE_PY_AT_BUILD}' != 'true' ]; then exit 0; fi; \
+	source /opt/venv/bin/activate && \
 	source /srv/caper/config.sh && \
 	/srv/caper/manage.py makemigrations"
-RUN /bin/bash -c "source /opt/venv/bin/activate && \
+RUN /bin/bash -c "if [ '${MANAGE_PY_AT_BUILD}' != 'true' ]; then exit 0; fi; \
+	source /opt/venv/bin/activate && \
 	source /srv/caper/config.sh && \
 	/srv/caper/manage.py migrate --run-syncdb"
-RUN /bin/bash -c "source /opt/venv/bin/activate && \
+RUN /bin/bash -c "if [ '${MANAGE_PY_AT_BUILD}' != 'true' ]; then exit 0; fi; \
+	source /opt/venv/bin/activate && \
 	source /srv/caper/config.sh && \
 	/srv/caper/manage.py collectstatic --noinput"
 
 
 # COPY ./start-server.sh /srv/caper/start-server.sh
-# install aws cli
+# install aws cli, for the architecture the image is built on: aarch64 on the
+# servers (as before), x86_64 on most laptops
 RUN cd /srv  && \
     apt update && \
     apt install -y unzip curl && \
-    curl "https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip" -o "awscliv2.zip" && \
+    curl "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip" -o "awscliv2.zip" && \
     unzip awscliv2.zip && \
     ./aws/install
 #############################################
@@ -142,7 +153,7 @@ RUN /bin/bash -c "if [[ -z '${UID}' || -z '${AA_USER}' || -z '${GID}' ]] ; \
         export AA_USER=root; \
     else echo 'Running as ${UID} ${AA_USER}';  \
         addgroup --gid ${GID} ${AA_GROUP}; \
-        useradd -ms /bin/bash -u ${UID} ${AA_USER}; \
+        useradd -ms /bin/bash -u ${UID} -g ${GID} ${AA_USER}; \
         chown ${AA_USER}:${GID} -R /srv; \
         su - ${AA_USER}; \
     fi"
