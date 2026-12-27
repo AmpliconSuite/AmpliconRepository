@@ -147,12 +147,13 @@ def test_other_peoples_projects_are_untouched(projects, caretaker):
     assert _doc(projects, 6)['project_members'] == ['colleague']
 
 
-def test_superseded_versions_are_not_disposed_of(projects, caretaker):
-    """Provenance again: an old version of a project is a record, not a project."""
+def test_the_plan_names_projects_not_their_old_versions(projects, caretaker):
+    """The plan acts once per project, on its head. A solo private project's
+    older versions go with it, but that is the real deleter's walk of the
+    history (test_admin_delete_project), not a second entry here."""
     report, deleter = _dispose(projects)
 
     assert deleter.deleted.count('solo-private') == 1
-    assert _doc(projects, 7)['project_members'] == [USERNAME]
 
 
 # ---------------------------------------------------------------------------
