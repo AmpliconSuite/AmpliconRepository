@@ -59,6 +59,7 @@ project names would be asking for consent to something unread.
                     {% for project in projects_to_delete %}
                     <li><b>{{ project.project_name }}</b>
                         {% if project.sample_count %}<span class="text-muted">&mdash; {{ project.sample_count }} sample(s)</span>{% endif %}
+                        {% if project.earlier_versions %}<span style="color:#a94442">&mdash; and its {{ project.earlier_versions }} earlier version{{ project.earlier_versions|pluralize }}, also deleted</span>{% endif %}
                     </li>
                     {% endfor %}
                 </ul>

@@ -68,6 +68,7 @@ from pathlib import Path
 from .views_admin import (
     admin_featured_projects, admin_all_projects, admin_version_details, admin_sendemail, admin_stats,
     admin_permanent_delete_project, admin_delete_user, admin_delete_project,
+    earlier_versions_deleted_with,
     tag_publication_version,
     user_stats_download, site_stats_regenerate, project_stats_download, sizeof_fmt,
     fix_schema, data_qc, admin_prepare_shutdown, admin_project_files_report, make_project_current,
@@ -605,6 +606,9 @@ def delete_account(request):
     user = request.user
     plan = plan_account_deletion(user.username, user.email)
     to_delete = [p for p, action, _ in plan if action == DELETE]
+    # Each one goes with its earlier versions, so the page says how many.
+    for project in to_delete:
+        project['earlier_versions'] = earlier_versions_deleted_with(project)
     to_reassign = [p for p, action, _ in plan if action == REASSIGN]
     to_release = [p for p, action, _ in plan if action == RELEASE]
 
