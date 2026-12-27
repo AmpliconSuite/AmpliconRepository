@@ -19,6 +19,11 @@ neo4j/
 .git/
 test_data/
 
+# The Option A mongo's data directory (README). Never copied. It is gigabytes
+# of files owned by the container's mongod user: on one developer checkout on
+# 2026-12-26, 3.6 GB with 604 entries unreadable to the user running the build.
+data/
+
 # Runtime state that only exists on a deployed checkout.
 tmp/
 logs/
