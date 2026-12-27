@@ -37,7 +37,7 @@ from bson.objectid import ObjectId
 from .email_contact import contact_context, reply_to
 from . import storage_stats
 from . import deleted_projects as deleted_urls  # not "deleted_projects": admin_delete_project() has a local of that name
-from .account_deletion import RELEASE, plan_account_deletion, summarize
+from .account_deletion import DELETE, RELEASE, plan_account_deletion, summarize
 from .forms import FeaturedProjectForm, DeletedProjectForm, SendEmailForm
 from .utils import (
     collection_handle, collection_handle_primary, current_flags, fs_handle,
@@ -1226,6 +1226,8 @@ def _preview_projects(user, username):
         project['visibility_display'] = format_visibility_for_display(
             project.get('private', True))
         project['deletion_action'] = action
+        if action == DELETE:
+            project['earlier_versions'] = earlier_versions_deleted_with(project)
         (shared if action == RELEASE else solo).append(project)
     return solo, shared
 
@@ -1390,6 +1392,23 @@ def permanent_delete_size(project, lengths=None):
         'publication_versions': sum(1 for _target_id, document in targets
                                     if publication_versions.is_protected(document)),
     }
+
+
+def earlier_versions_deleted_with(project):
+    """How many earlier versions holding data a permanent delete of *project*
+    takes with it, or None if the history cannot be read.
+
+    Counted from the same walk as the delete, so the number a person reads
+    before closing their account is the number that goes. Tombstones are left
+    out: they are versions already deleted, holding no data, and a person
+    counting their versions would not count them.
+    """
+    try:
+        targets, _unresolved = _permanent_delete_targets(project)
+    except Exception:
+        logging.exception(f"Could not read the history of project {project.get('_id')}")
+        return None
+    return sum(1 for _target_id, document in targets[:-1] if not is_tombstone(document))
 
 
 def permanently_delete_with_history(project_id, project, project_name,

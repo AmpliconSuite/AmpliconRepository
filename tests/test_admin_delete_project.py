@@ -638,6 +638,24 @@ def test_an_account_deletion_reports_a_failed_delete_as_an_error(projects, paylo
     assert report['errors'] == [projects.collection.find_one({'_id': project_id})['project_name']]
 
 
+def test_an_account_deletion_takes_a_solo_private_projects_older_versions(projects, deletions):
+    """#813: it deleted the head alone, leaving the older versions private,
+    naming the departed account as their only member, and reachable by nobody."""
+    from caper.account_deletion import dispose_of_projects
+
+    username = f'{projects.marker}-user'
+    older = projects('-v1', project_members=[username], private='private',
+                     current=False, delete=True)
+    head = projects('-v2', project_members=[username], private='private', delete=False,
+                    previous_versions=[{'date': '2026-12-01', 'linkid': str(older)}])
+
+    report = dispose_of_projects(username, None, projects_collection=projects.collection)
+
+    assert report['deleted'] == [f'{projects.marker}-v2'] and report['errors'] == []
+    assert str(older) in deletions, 'the older version was left behind'
+    assert deletions[-1] == str(head)
+
+
 # ---------------------------------------------------------------------------
 # Deleted projects with no current version (#824)
 # ---------------------------------------------------------------------------
