@@ -391,6 +391,18 @@ def test_gene_summaries_are_short_and_carry_no_credit_line():
     assert not [s for s in summaries if '[provided by' in s or '[supplied by' in s]
 
 
+def test_the_popover_search_and_the_index_agree_on_every_gene():
+    """One matching for all three: a name's popover shows the gene its index row is
+    filed under, and the popover's search link finds that same gene."""
+    from caper.gene_ids import _ac_gene_table, gene_popover, gene_status, resolve_gene_term
+    for universe, name in _ac_gene_table()[0]:
+        gene = gene_popover(universe, name)
+        assert ([gene['gene_id']] if gene else []) == gene_ids_of(universe, [name])
+        if gene and gene_status(gene['gene_id']) == 'current':
+            found = resolve_gene_term(gene['symbol'])
+            assert found['outcome'] == 'gene' and found['gene']['gene_id'] == gene['gene_id'], name
+
+
 def test_gene_info_answers_with_a_gene_or_null(request_factory):
     from caper import views
     ask = lambda **q: json.loads(views.gene_info(request_factory.get('/api/gene-info/', q)).content)

@@ -121,6 +121,7 @@ def gene_record(gene_id):
 def gene_popover(reference_build, name):
     """What the popover on a gene name shows, for ``name`` in results on ``reference_build``.
 
+    The gene is ``gene_id_of``'s, the one the search index files the name under.
     Looked up by the build's own gene file, never by the name alone: of the
     names in the hg19 file, 20 are now the symbol of a different gene and 88
     could mean several (measured 2026-12-26).  None when the name means no

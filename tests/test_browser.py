@@ -1446,9 +1446,15 @@ def test_a_gene_name_opens_what_it_is_and_where_to_read_more(page):
         pytest.skip('No amplified MYC in the database')
     # No search link per gene until one is opened, for crawlers to follow.
     assert page.locator('a[href*="/search_results/?gene="]').count() == 0
+    # Resting the mouse on a name loads it; the click then asks for nothing.
+    asked = []
+    page.on('request', lambda r: asked.append(r.url) if '/api/gene-info/' in r.url else None)
+    with page.expect_response('**/api/gene-info/**'):
+        names.first.hover()
     names.first.click()
     popover = page.locator('.gene-pop')
     popover.locator('.gene-pop-search').wait_for()
+    assert len(asked) == 1
     assert popover.locator('.gene-pop-symbol').inner_text() == names.first.inner_text()
     assert '/search_results/?gene=' in popover.locator('.gene-pop-search').get_attribute('href')
     page.keyboard.press('Escape')

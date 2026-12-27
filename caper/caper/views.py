@@ -8504,9 +8504,12 @@ def gene_resolve(request):
 def gene_info(request):
     """The popover on a gene name: ``GET ?name=&build=`` -> ``{'gene': {...} or null}``.
 
-    In memory and public, like gene_suggest. See gene_ids.gene_popover.
+    In memory and public, like gene_suggest. See gene_ids.gene_popover. The
+    browser keeps an answer for a day: it changes only with the gene map.
     """
-    return JsonResponse({'gene': gene_popover(request.GET.get('build', ''), request.GET.get('name', '')[:64])})
+    response = JsonResponse({'gene': gene_popover(request.GET.get('build', ''), request.GET.get('name', '')[:64])})
+    response['Cache-Control'] = 'private, max-age=86400'
+    return response
 
 
 @login_required

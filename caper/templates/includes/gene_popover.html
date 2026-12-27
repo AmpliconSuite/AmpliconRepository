@@ -26,8 +26,9 @@ and MGI are offered, as the gene map is human.
 <script>
 const GenePopover = (function () {
     const infoUrl = "{% url 'gene_info' %}", searchUrl = "{% url 'search_results' %}";
-    const answers = {};
-    let pop = null, opener = null;
+    const HOVER_MS = 80;   // a mouse passing over a list of genes asks for none of them
+    const answers = {};    // 'build name' -> a promise of its gene, or null
+    let pop = null, opener = null, hover = null;
 
     // A gene name in a table; ``html`` is the name, already escaped.
     function html(name, oncogene) {
@@ -90,36 +91,50 @@ const GenePopover = (function () {
         pop = opener = null;
     }
 
+    function about(el) {
+        const name = el.textContent.trim();
+        return {name: name, build: (el.closest('[data-gene-build]') || {dataset: {}}).dataset.geneBuild || ''};
+    }
+
+    function lookup(name, build) {
+        const key = build + ' ' + name;
+        if (!answers[key]) {
+            answers[key] = fetch(infoUrl + '?name=' + encodeURIComponent(name) + '&build=' + encodeURIComponent(build))
+                .then(function (r) { if (!r.ok) { throw new Error(r.status); } return r.json(); })
+                .then(function (data) { return data.gene; })
+                .catch(function () { delete answers[key]; return null; });   // asked again next time
+        }
+        return answers[key];
+    }
+
     function open(el) {
         close();
         opener = el;
         el.setAttribute('aria-expanded', 'true');
-        const name = el.textContent.trim(), oncogene = el.classList.contains('is-onco');
-        const build = (el.closest('[data-gene-build]') || {dataset: {}}).dataset.geneBuild || '';
+        const {name, build} = about(el), oncogene = el.classList.contains('is-onco');
         pop = document.createElement('div');
         pop.className = 'gene-pop';
         pop.tabIndex = -1;
         pop.setAttribute('role', 'dialog');
         pop.setAttribute('aria-label', 'About ' + name);
         document.body.appendChild(pop);
-        const mine = pop, key = build + ' ' + name;
-        function show(gene) {
+        const mine = pop;
+        add(pop, 'span', 'gene-pop-symbol', name);
+        place();
+        lookup(name, build).then(function (gene) {
             if (pop !== mine) { return; }   // closed, or another gene opened, while this one loaded
             fill(name, build, gene, oncogene);
             place();
-        }
-        if (key in answers) {
-            show(answers[key]);
-        } else {
-            add(pop, 'span', 'gene-pop-symbol', name);
-            place();
-            fetch(infoUrl + '?name=' + encodeURIComponent(name) + '&build=' + encodeURIComponent(build))
-                .then(function (r) { if (!r.ok) { throw new Error(r.status); } return r.json(); })
-                .then(function (data) { answers[key] = data.gene; show(data.gene); })
-                .catch(function () { show(null); });
-        }
+        });
         pop.focus({preventScroll: true});
     }
+
+    // Resting the mouse on a name asks for its gene, so that a click finds it ready.
+    document.addEventListener('mouseover', function (event) {
+        clearTimeout(hover);
+        const el = event.target.closest('.gene-name');
+        if (el) { hover = setTimeout(function () { const at = about(el); lookup(at.name, at.build); }, HOVER_MS); }
+    });
 
     // Capturing, because the tables' own buttons stop their clicks from bubbling.
     document.addEventListener('click', function (event) {
