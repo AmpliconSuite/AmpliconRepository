@@ -758,6 +758,19 @@ def create_aggregate_df(project, samples):
     return aggregate, aggregate_save_fp
 
 
+# Read back as the text they were stored as. Inferred, a project whose sample
+# names all look like numbers lost their leading zeros ("053" became 53) on
+# every render after the first, and a name such as "NA" became a missing value
+# (#820). converters, not dtype: dtype=str still turns "NA" into NaN.
+_AGGREGATE_TEXT_COLUMNS = ('Sample_name', 'Feature_ID')
+
+
+def read_aggregate_df(path):
+    """The frame create_aggregate_df() wrote to *path*, as it built it."""
+    return pd.read_csv(path, index_col=0,
+                       converters={column: str for column in _AGGREGATE_TEXT_COLUMNS})
+
+
 def get_cached_chart(project, chart_type, generator_func, *args, **kwargs):
     """
     Get cached chart HTML or generate new one.
@@ -1367,7 +1380,7 @@ def project_page(request, project_name, message=''):
             aggregate, aggregate_df_fp = create_aggregate_df(
                 project, project_samples.rows(validate_project(project, project_name)))
         else:
-            aggregate = pd.read_csv(aggregate_df_fp)
+            aggregate = read_aggregate_df(aggregate_df_fp)
             
         # Use cached chart generation
         stacked_bar_plot = get_cached_chart(
