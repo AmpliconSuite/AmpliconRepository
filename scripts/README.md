@@ -97,6 +97,7 @@ server that `memory_probe.py` is sampling.
 
 | File | What it is | Added | Status |
 |---|---|---|---|
+| `compose-dev-start.sh` | Start command of the `docker-compose-dev.yml` web container: `migrate`, then gunicorn, without sourcing `caper/config.sh`; refuses any database but the compose `mongodb` service (#608) | 2026-12-26 `38603ff` | dev |
 | `local_upload_project.py` | Creates a project on a **local** site exactly as the upload form does | 2026-10-29 `26aa765` | dev |
 | `run_django_command.sh` | Runs `manage.py` with `caper/config.sh` sourced; AGENTS.md's entry point | 2026-03-03 `b4d2703` | dev |
 
