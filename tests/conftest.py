@@ -61,6 +61,8 @@ POLL_INTERVAL = 0.25 # aggregation of the test datasets finishes in about a seco
 # under 'runs'; these are converted as they are inserted and 'runs' is taken
 # out, so that code reaching the rows some other way finds none. What the
 # application itself saves holds both shapes, and is compared after every save.
+# `PROJECT_SAMPLES=samples_only pytest` is the same, except that what the
+# application saves holds no 'runs', and is checked against its marker.
 # ---------------------------------------------------------------------------
 
 @pytest.fixture(autouse=True, scope='session')
@@ -77,6 +79,8 @@ def _in_the_shape_under_test():
 
     store.ensure_indexes(projects)
     made = set()
+    fine = (project_sample_build.SAME, project_sample_build.NO_ROWS,
+            *((project_sample_build.SAMPLES_ONLY,) if project_samples.reads_samples() else ()))
     patch = pytest.MonkeyPatch()
 
     def compared(write, project_id_of):
@@ -87,7 +91,7 @@ def _in_the_shape_under_test():
             result = write(collection, *args, **kwargs)
             if project_id is not None:
                 verdict, differ = project_sample_build.compare(collection, project_id)
-                assert verdict in (project_sample_build.SAME, project_sample_build.NO_ROWS), differ
+                assert verdict in fine, differ
             return result
         checked.unchecked = write
         return checked
@@ -97,7 +101,7 @@ def _in_the_shape_under_test():
     patch.setattr(store, 'save', compared(
         store.save, lambda c, query, *_: (c.find_one(query, {'_id': 1}) or {}).get('_id')))
 
-    if project_samples.MODE == project_samples.SAMPLES:
+    if project_samples.reads_samples():
         insert_one, insert_many = Collection.insert_one, Collection.insert_many
 
         def converted(collection, docs):

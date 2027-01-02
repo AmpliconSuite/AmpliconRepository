@@ -187,9 +187,9 @@ HMF's metadata. HMF's current size has not been re-measured.
 ## Storage (2026-12-23)
 
 Jens, 2026-12-23: regions go on the per-sample documents that #735 created, not on the
-project document. While `runs` is still written (in every `PROJECT_SAMPLES` mode, saves
-write both layouts) the feature rows stay on the project document, so region data must
-not go on the rows either: it would put HMF back at the 16 MiB limit.
+project document. While `runs` is still written (in every `PROJECT_SAMPLES` mode but
+`samples_only`, saves write both layouts) the feature rows stay on the project document, so
+region data must not go on the rows either: it would put HMF back at the 16 MiB limit.
 
 - **Sample document:** an optional `unknown_amp_mode` list beside `features`, one record
   per region of that sample: `{amplicon_number, feature, parent_feature_ids, genes,

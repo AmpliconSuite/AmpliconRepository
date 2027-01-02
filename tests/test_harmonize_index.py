@@ -7,6 +7,7 @@ check can see it go wrong: the two prongs ``feature_index`` relies on.
 import pytest
 from bson.objectid import ObjectId
 
+from caper import project_samples
 from caper.feature_index import (
     feature_index_drift,
     feature_index_handle,
@@ -402,7 +403,7 @@ def test_a_decision_keeps_its_evidence_and_an_edit_after_it_shows(indexed, store
 
         # The owner edits the sheet after the decision: it still applies, marked.
         project['runs']['pytest_h_m1'][0]['Cancer_type'] = 'Breast Invasive Ductal Carcinoma'
-        collection_handle_primary.update_one({'_id': project['_id']}, {'$set': {'runs': project['runs']}})
+        project_samples.save_rows(collection_handle_primary, {'_id': project['_id']}, project['runs'])
         index_project(project)
         record = sample_harmonized_records(project['_id'], 'pytest_h_m1')['cancer_type']
         assert record['value']['code'] == 'PAAD'

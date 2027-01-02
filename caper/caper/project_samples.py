@@ -20,6 +20,16 @@ once at start:
     Saves write both.  Reads come from the sample documents, and documents are
     loaded without ``runs``.  Code that decides which files are in use asks
     both shapes and refuses to answer if they differ.
+``samples_only``
+    Reads as ``samples``.  Saves write only the sample documents, and remove
+    ``runs`` from the version they save, so no document holds rows older than
+    its samples.  A version that still has ``runs`` is checked against it as
+    in ``samples`` until it is saved or ``manage.py project_samples
+    strip-runs`` removes it.  ``samples`` reads a version without ``runs`` the
+    same way, and writes ``runs`` back when it saves it.  ``both`` and ``runs``
+    cannot read it at all, and refuse it: go back to them only after
+    ``restore-runs`` (run in ``samples``) has put every version's ``runs``
+    back.
 
 A version with no marker has not been converted, and its ``runs`` are read in
 every mode.  A save in ``runs`` mode removes the marker, so one that is present
@@ -43,6 +53,7 @@ upload placeholders) and reads as ``{}``.
 """
 
 import copy
+import logging
 import os
 
 from . import project_sample_store as store
@@ -52,13 +63,15 @@ from .project_sample_store import (  # noqa: F401  (part of this module's interf
 from .project_status import TOMBSTONE_MARKER_FIELDS, is_tombstone
 from .project_version_cleanup import iter_gridfs_file_ids
 
+logger = logging.getLogger(__name__)
+
 
 RUNS = 'runs'
 """The field the rows live in until the move.  Spelled here and nowhere else
 in application code; ``tests/test_project_samples_guard.py`` enforces that."""
 
-ONLY_RUNS, BOTH, SAMPLES = 'runs', 'both', 'samples'
-MODES = (ONLY_RUNS, BOTH, SAMPLES)
+ONLY_RUNS, BOTH, SAMPLES, SAMPLES_ONLY = 'runs', 'both', 'samples', 'samples_only'
+MODES = (ONLY_RUNS, BOTH, SAMPLES, SAMPLES_ONLY)
 
 MODE = os.getenv('PROJECT_SAMPLES') or ONLY_RUNS
 if MODE not in MODES:
@@ -66,7 +79,20 @@ if MODE not in MODES:
     # documents while the collection is taken to be complete.
     raise ValueError(f'PROJECT_SAMPLES is {MODE!r}; expected one of {", ".join(MODES)}')
 
-ROW_FIELDS = (*(() if MODE == SAMPLES else (RUNS,)), MARKER, *TOMBSTONE_MARKER_FIELDS)
+
+
+def reads_samples():
+    """Whether rows are read from the sample documents (``samples`` and
+    ``samples_only``)."""
+    return MODE in (SAMPLES, SAMPLES_ONLY)
+
+
+def writes_runs():
+    """Whether saves write ``runs`` (every mode but ``samples_only``)."""
+    return MODE != SAMPLES_ONLY
+
+
+ROW_FIELDS = (*(() if reads_samples() else (RUNS,)), MARKER, *TOMBSTONE_MARKER_FIELDS)
 """What a projection must include for ``rows()`` to answer.
 
 The rows alone are not enough: a tombstone has none, and without its markers
@@ -81,7 +107,7 @@ WITHOUT_ROWS = {RUNS: 0}
 loaded with it to ``rows()``: while rows are read from ``runs`` that raises,
 and afterwards it costs the queries the projection was meant to save."""
 
-WHOLE_DOCUMENT = WITHOUT_ROWS if MODE == SAMPLES else None
+WHOLE_DOCUMENT = WITHOUT_ROWS if reads_samples() else None
 """The projection for loading a document whose rows will be read.  Once they
 come from the sample documents, ``runs`` is up to 16 MB nobody looks at."""
 
@@ -161,7 +187,7 @@ def rows(doc):
     """
     if doc is None:
         raise MissingSampleRows('no project document')
-    if MODE == SAMPLES:
+    if reads_samples():
         return _rows_from_samples(doc)
     if RUNS in doc:
         runs = doc[RUNS]
@@ -173,13 +199,23 @@ def rows(doc):
         return runs
     if is_tombstone(doc):
         return {}
-    raise _not_loaded(doc)
+    raise _only_in_samples(doc) if MARKER in doc else _not_loaded(doc)
 
 
 def _not_loaded(doc):
     return MissingSampleRows(
         f'{store.describe(doc)} has no sample rows and is not a tombstone; it was '
         f'probably loaded with a projection that left {RUNS!r} out')
+
+
+def _only_in_samples(doc):
+    """For a version whose rows are only in its sample documents, in a mode that
+    reads ``runs``."""
+    return MissingSampleRows(
+        f'{store.describe(doc)} has no {RUNS!r}; its rows are only in its sample '
+        f'documents, which PROJECT_SAMPLES={MODE} does not read. Use {SAMPLES} or '
+        f'{SAMPLES_ONLY}, or restore {RUNS!r} first (manage.py project_samples '
+        f'restore-runs, with PROJECT_SAMPLES={SAMPLES})')
 
 
 def _rows_from_samples(doc):
@@ -206,7 +242,7 @@ def _rows_from_samples(doc):
 
 def _marker_to_trust(doc):
     """*doc*'s marker where its counts answer for the rows, else None."""
-    if MODE == SAMPLES and doc is not None and _held(doc) is None:
+    if reads_samples() and doc is not None and _held(doc) is None:
         return doc.get(MARKER)
     return None
 
@@ -399,7 +435,7 @@ def set_rows(doc, sample_rows):
     in-memory copies that stand for a document after an edit (statistics are
     counted from them).  Never followed by a write of the document's own.
     """
-    doc[RUNS] = _HeldRows(sample_rows) if MODE == SAMPLES else sample_rows
+    doc[RUNS] = _HeldRows(sample_rows) if reads_samples() else sample_rows
     return doc
 
 
@@ -419,7 +455,8 @@ def insert_version(collection, doc, regions=None):
     sample_rows = rows(doc)
     if MODE == ONLY_RUNS:
         return collection.insert_one(doc)
-    return store.insert_version(collection, doc, sample_rows, regions)
+    return store.insert_version(collection, doc, sample_rows, regions,
+                                omit=() if writes_runs() else (RUNS,))
 
 
 def row_path(run_key, index, field):
@@ -470,11 +507,17 @@ def update_version(collection, query, set_fields, unset_fields=(), read_from_doc
             # regions, which were only there, go with it (see ``regions``);
             # their files stay listed, or nothing would name them.
             unset_fields.append(MARKER)
+            if RUNS not in set_fields:
+                # Single fields of rows, written into the stored ``runs``.  On
+                # a version whose ``runs`` has been removed that would store a
+                # few fields as its rows, and take away the marker naming the
+                # real ones.
+                return _into_stored_runs(collection, query, _update(set_fields, unset_fields))
         return collection.update_one(query, _update(set_fields, unset_fields))
 
     if RUNS in set_fields:
         return store.save(collection, query, set_fields[RUNS],
-                          _update(set_fields, unset_fields),
+                          _rows_update(set_fields, unset_fields),
                           replacing=store.ANY_REVISION if read_from_doc is None
                           else read_from_doc.get(MARKER),
                           regions=regions)
@@ -487,7 +530,38 @@ def _update(set_fields, unset_fields):
     update = {'$set': set_fields}
     if unset_fields:
         update['$unset'] = {path: '' for path in unset_fields}
+        if not set_fields:
+            # MongoDB 4 and DocumentDB refuse an empty $set.  A save can come
+            # to one in samples_only, where its rows are all it set.
+            del update['$set']
     return update
+
+
+def _rows_update(set_fields, unset_fields):
+    """The project document's part of a save that writes rows whole.
+
+    In ``samples_only`` the rows are not stored in it: ``runs`` is removed
+    instead, in the same write that switches the marker, so that the document
+    never holds rows other than its samples'.
+    """
+    if writes_runs():
+        return _update(set_fields, unset_fields)
+    set_fields = {path: value for path, value in set_fields.items() if path != RUNS}
+    return _update(set_fields, [*unset_fields, RUNS])
+
+
+def _into_stored_runs(collection, query, update):
+    """``update_one`` of single row fields, refused where ``runs`` is not stored."""
+    result = collection.update_one({'$and': [query, {RUNS: {'$exists': True}}]}, update)
+    if not result.matched_count:
+        found = store.primary(collection).find_one(
+            query, {MARKER: 1, **dict.fromkeys(TOMBSTONE_MARKER_FIELDS, 1)})
+        if found is not None and not is_tombstone(found):
+            raise MissingSampleRows(
+                f'{store.describe(found)} has no {RUNS!r} to write single fields into; '
+                f'its rows are only in its sample documents (run with PROJECT_SAMPLES='
+                f'{SAMPLES}, or restore {RUNS!r} first: manage.py project_samples restore-runs)')
+    return result
 
 
 def _save_row_paths(collection, query, set_fields, unset_fields, row_paths):
@@ -501,10 +575,16 @@ def _save_row_paths(collection, query, set_fields, unset_fields, row_paths):
     if doc is None:
         return store.NOTHING_MATCHED
     # Beside *collection*, which need not be the site's own.
-    if MODE == SAMPLES and MARKER in doc:
+    if reads_samples() and MARKER in doc:
         _, sample_rows = store.read_rows(store.primary(collection), doc)
+    elif RUNS in doc:
+        sample_rows = doc[RUNS] or {}
+    elif is_tombstone(doc):
+        sample_rows = {}
     else:
-        sample_rows = doc.get(RUNS) or {}
+        # Not "no samples": fields written into none would be saved as the
+        # version's rows.
+        raise _not_loaded(doc) if MARKER not in doc else _only_in_samples(doc)
     sample_rows = copy.deepcopy(dict(sample_rows))
     for path in row_paths:
         _, *inner, last = path.split('.')
@@ -513,7 +593,7 @@ def _save_row_paths(collection, query, set_fields, unset_fields, row_paths):
             target = target[int(part) if isinstance(target, list) else part]
         target[int(last) if isinstance(target, list) else last] = set_fields.pop(path)
     set_fields[RUNS] = sample_rows
-    return store.save(collection, query, sample_rows, _update(set_fields, unset_fields),
+    return store.save(collection, query, sample_rows, _rows_update(set_fields, unset_fields),
                       replacing=doc.get(MARKER))
 
 
@@ -605,15 +685,34 @@ def start_sweep():
     Makes sure of the indexes first.  Here and not in ``AppConfig.ready()``,
     which also runs for every management command, dry runs included: creating
     an index creates the collection.
+
+    In a mode that reads ``runs``, it only counts the versions whose rows are
+    in their sample documents alone, which that mode refuses to read or save,
+    and logs an error if there are any.  The site still starts: refusing
+    would take every page down, not only theirs.
     """
-    if MODE == ONLY_RUNS:
-        return None
     from .background_tasks import _thread_executor
+    if not reads_samples():
+        return _thread_executor.submit(_warn_of_versions_without_runs,
+                                       task_label='Versions without runs')
 
     def work():
         store.ensure_indexes(_projects(primary=True))
         return store.sweep(_projects(primary=True))
     return _thread_executor.submit(work, task_label='Leftover sample documents')
+
+
+def _warn_of_versions_without_runs():
+    count = store.primary(_projects()).count_documents(
+        {MARKER: {'$exists': True}, RUNS: {'$exists': False}})
+    if count:
+        logger.error(
+            'PROJECT_SAMPLES=%s reads rows from %r, and %d version(s) have none: their '
+            'rows are only in their sample documents, so their pages and saves will '
+            'fail. Run with %s or %s, or restore %r first (manage.py project_samples '
+            'restore-runs, with PROJECT_SAMPLES=%s).',
+            MODE, RUNS, count, SAMPLES, SAMPLES_ONLY, RUNS, SAMPLES)
+    return count
 
 
 # ---------------------------------------------------------------------------
@@ -629,14 +728,31 @@ def start_sweep():
 #
 # On the server, a document without rows reads as one with none (``$map`` and
 # ``$filter`` over a missing field give nothing), which is right for a
-# tombstone and the only answer an aggregation can give; ``rows()``'s refusal
-# applies to rows a caller holds.
+# tombstone.  A version with a marker and no ``runs`` has its rows only in its
+# sample documents (``strip-runs``); in a mode that reads ``runs`` the
+# aggregations flag it, and it is refused as ``rows()`` refuses it rather than
+# read as a version with no samples.
 # ---------------------------------------------------------------------------
+
+_ONLY_IN_SAMPLES = '_rows_only_in_samples'
+# $ifNull, as in _samples_as_array, rather than $type: a stored `runs` is
+# always an object (measured 2026-12-17), so null only ever means missing.
+_ONLY_IN_SAMPLES_FLAG = {'$and': [
+    {'$eq': [{'$ifNull': ['$' + RUNS, None]}, None]},
+    {'$ne': [{'$ifNull': ['$' + MARKER, None]}, None]},
+]}
+
+
+def _refuse_only_in_samples(doc):
+    if doc.pop(_ONLY_IN_SAMPLES, False):
+        raise _only_in_samples(doc)
+    return doc
+
 
 def _marked(collection, match):
     """The first project *match* selects, if its samples are to be read from
     their own collection; None if not, and then ``runs`` answers."""
-    if MODE != SAMPLES:
+    if not reads_samples():
         return None
     doc = collection.find_one(match, {MARKER: 1})
     return doc if doc is not None and MARKER in doc else None
@@ -669,6 +785,7 @@ def sample_index_and_match(collection, match, sample_name):
         {'$match': match},
         {'$limit': 1},
         {'$project': {
+            _ONLY_IN_SAMPLES: _ONLY_IN_SAMPLES_FLAG,
             '_sample_index': {'$map': {
                 'input': _samples_as_array(),
                 'as': 'r',
@@ -684,6 +801,7 @@ def sample_index_and_match(collection, match, sample_name):
     doc = next(iter(collection.aggregate(pipeline)), None)
     if doc is None:
         return None
+    _refuse_only_in_samples(doc)
     return ([(entry.get('k'), entry.get('s')) for entry in doc.get('_sample_index') or []],
             [(entry.get('k'), entry.get('v')) for entry in doc.get('_matched') or []])
 
@@ -714,6 +832,7 @@ def _matching_samples(collection, match, wanted, cond):
         {'$match': match},
         {'$limit': 1},
         {'$project': {
+            _ONLY_IN_SAMPLES: _ONLY_IN_SAMPLES_FLAG,
             '_matched': {'$filter': {
                 'input': _samples_as_array(),
                 'as': 'r',
@@ -724,6 +843,7 @@ def _matching_samples(collection, match, wanted, cond):
     doc = next(iter(collection.aggregate(pipeline)), None)
     if doc is None:
         return None
+    _refuse_only_in_samples(doc)
     return [(entry.get('k'), entry.get('v')) for entry in doc.get('_matched') or []]
 
 
@@ -734,7 +854,7 @@ def row_fields_by_sample(collection, match, fields, project_fields=(), **aggrega
     of one ``{alias: value}`` per feature row, where *fields* maps each alias
     to the row field it reads.  Nothing else of a row leaves the database.
     """
-    if MODE == SAMPLES:
+    if reads_samples():
         return _row_fields_from_samples(collection, match, fields, project_fields,
                                         aggregate_options)
     return _row_fields_from_runs(collection, match, fields, project_fields,
@@ -757,10 +877,17 @@ def _row_fields_from_samples(collection, match, fields, project_fields, aggregat
 
 
 def _row_fields_from_runs(collection, match, fields, project_fields, aggregate_options):
+    for doc in _row_fields_aggregation(collection, match, fields, project_fields,
+                                       aggregate_options):
+        yield _refuse_only_in_samples(doc)
+
+
+def _row_fields_aggregation(collection, match, fields, project_fields, aggregate_options):
     return collection.aggregate([
         {'$match': match},
         {'$project': {
             **{field: 1 for field in project_fields},
+            _ONLY_IN_SAMPLES: _ONLY_IN_SAMPLES_FLAG,
             'samples': {'$map': {
                 'input': _samples_as_array(missing_as_empty=True),
                 'as': 'run',

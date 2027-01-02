@@ -195,6 +195,20 @@ def _group_errors(errors):
     return [(reason, pattern, group) for (reason, pattern), group in groups.items()]
 
 
+def _with_rows(doc):
+    """*doc* with its sample rows where the schema describes them, wherever
+    they are kept (#735): in the document, or only in its sample documents.
+
+    Validated without them, a version whose rows have left the document would
+    pass with none checked; repaired without them, it would get an empty set.
+    A document with neither ``runs`` nor a marker is handed on as it is: there
+    is nothing to read, and the schema reports what is missing.
+    """
+    if project_samples.RUNS not in doc and project_samples.MARKER not in doc:
+        return doc
+    return project_samples.with_rows(doc)
+
+
 def validate_collection(
         schema: Dict[str, Any],
         collection_name: str = "projects",
@@ -249,6 +263,13 @@ def validate_collection(
             doc_id_str = str(doc.get('_id', 'UNKNOWN_ID'))
             identifier = doc.get('project_name', doc.get('name', f"Document (ID: {doc_id_str})"))
             creator = doc.get('creator', 'Unknown User')
+            try:
+                doc = _with_rows(doc)
+            except (project_samples.MissingSampleRows, project_samples.RowsDiffer) as e:
+                error_count += 1
+                print(f"- '{identifier}': ERROR reading its sample rows")
+                print(f"  {type(e).__name__} - {e}")
+                continue
 
             # --- Prepare document for validation ---
             # Create a copy and remove MongoDB's _id field
@@ -662,6 +683,25 @@ def run_fix_schema(
 
         current_doc_changes_log = []
         current_doc_issues_log = []
+        try:
+            doc = _with_rows(doc)
+        except (project_samples.MissingSampleRows, project_samples.RowsDiffer) as e:
+            # Never repaired without its rows: see _with_rows.
+            documents_with_unresolved_errors += 1
+            overall_report[doc_id_str] = {
+                "project_name": _format_report_field(
+                    doc.get("project_name", doc.get("name")),
+                    fallback="Unknown project",
+                ),
+                "creator": _format_report_field(doc.get("creator")),
+                "date_created": _format_report_field(doc.get("date_created")),
+                "changes": [],
+                "issues": [{"path": "samples",
+                            "reason": f"could not read its sample rows ({type(e).__name__}: {e}); "
+                                      "not repaired"}],
+                "remaining_errors": [],
+            }
+            continue
         made_changes_to_this_doc = _normalize_legacy_visibility(
             doc,
             schema,
@@ -688,6 +728,16 @@ def run_fix_schema(
             documents_with_repairs += 1
             if apply_changes:
                 set_updates = _build_set_updates(doc, current_doc_changes_log)
+                if project_samples.RUNS in set_updates:
+                    # The rows whole, which a repair never has: it would
+                    # replace every sample of the version (#735).  Only a
+                    # top-level 'required' entry could add them, and the
+                    # schema has none for them.
+                    del set_updates[project_samples.RUNS]
+                    current_doc_issues_log.append({
+                        "path": project_samples.RUNS,
+                        "reason": "a repair would have written the rows whole; left unchanged",
+                    })
                 if set_updates:
                     # Through the accessor: the paths come from the schema's
                     # node names, and those under the rows write rows.

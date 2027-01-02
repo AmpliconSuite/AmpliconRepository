@@ -278,7 +278,7 @@ def test_a_cnv_only_sample_has_nothing_missing(versions, tmp_path, caplog):  # n
     for key in ('shared', 'shared_bytes', 'new', 'new_bytes'):
         assert report['files'][key] == stored[key], key
     assert not [r.getMessage() for r in caplog.records if 'GridFS upload failed' in r.getMessage()]
-    [cnv_only] = second['runs']['sample_2']
+    [cnv_only] = project_samples.rows(second)['sample_2']
     assert cnv_only['Reconstruction_directory'] == cnv_only['AA_directory'] == 'Not Provided'
 
 
@@ -520,7 +520,7 @@ def test_a_real_replacement_matches_its_dry_run(real_project, admin, tmp_path):
     assert prepared['reference_genome'] and prepared['sample_data']
     assert isinstance(prepared['ecDNA_context'], dict)
     assert prepared['views'] == 0, 'preparing a page is not a visit'
-    names = {feature['Sample_name'] for features in prepared['runs'].values() for feature in features}
+    names = {feature['Sample_name'] for features in project_samples.rows(prepared).values() for feature in features}
     assert _status(new_id, admin[1]).data['page_fields'] == {
         'sample_data': len(names), 'reference_genome': prepared['reference_genome'],
         'ecDNA_context': len(prepared['ecDNA_context'])}
@@ -607,7 +607,7 @@ def test_an_admin_emptying_a_project_through_the_form_stays_outside_it(
         real_project, admin, request_factory, no_subscriber_mail):
     collection = utils.collection_handle_primary
     old, made = real_project
-    samples = sorted({feature['Sample_name'] for features in old['runs'].values() for feature in features})
+    samples = sorted({feature['Sample_name'] for features in project_samples.rows(old).values() for feature in features})
 
     new_id = _form_edit(request_factory, admin[0], old, samples_to_remove=samples)
     made.append(new_id)

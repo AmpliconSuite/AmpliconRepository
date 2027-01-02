@@ -227,16 +227,17 @@ def _discard(samples, query, what):
         return 0
 
 
-def insert_version(projects, doc, sample_rows, regions=None):
+def insert_version(projects, doc, sample_rows, regions=None, omit=()):
     """Insert the new project document *doc*, whose samples are *sample_rows*,
     with *regions* (``{run key: records}``) on those that have any.
 
     The samples go first, so the document never exists without them.  Returns
     the insert result.  *doc* gets its ``_id``, as ``insert_one`` gives it one,
-    and is otherwise left alone.
+    and is otherwise left alone.  Its fields named in *omit* are not stored.
     """
     doc.setdefault('_id', ObjectId())
-    stored = {key: value for key, value in doc.items() if key not in BOOKKEEPING}
+    stored = {key: value for key, value in doc.items()
+              if key not in BOOKKEEPING and key not in omit}
     stored[MARKER] = build_marker(1, sample_rows, regions)
     stored[COUNTER] = stored[FLOOR] = 1
     samples = samples_of(projects)

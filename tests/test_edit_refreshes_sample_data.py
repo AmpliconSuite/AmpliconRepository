@@ -15,6 +15,8 @@ import pytest
 from bson.objectid import ObjectId
 from django.core.files.uploadedfile import SimpleUploadedFile
 
+from caper import project_samples
+
 from conftest import _cleanup_project
 
 pytestmark = pytest.mark.integration
@@ -93,7 +95,9 @@ def test_the_stored_feature_rows_keep_their_key_spellings(
     _edit_with_sheet(request_factory, test_user, stale_project, project['project_name'],
                      'sample_name,cancer_type\nS1,Glioblastoma\n')
     after = mongo_collection.find_one({'_id': ObjectId(stale_project)})
-    for features in after['runs'].values():
+    sample_rows = project_samples.rows(after)
+    assert sample_rows, 'the edited version has no samples'
+    for features in sample_rows.values():
         for f in features:
             assert 'Sample type' in f and 'Sample_type' not in f, sorted(f)
 

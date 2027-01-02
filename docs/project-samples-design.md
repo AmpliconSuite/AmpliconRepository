@@ -251,6 +251,7 @@ The environment variable `PROJECT_SAMPLES` selects the shape:
 | `runs` (default) | `runs` | `runs` |
 | `both` (steps 3 and 4) | both | `runs` |
 | `samples` (steps 5 and 6) | both | sample documents |
+| `samples_only` (step 7) | sample documents, and `runs` is removed from the version saved | sample documents |
 
 In `runs` a save of rows also removes the marker, so going back and forward
 again cannot read out-of-date samples. Releases older than this code do not do
@@ -287,7 +288,25 @@ edits survive.
    requires both shapes to give the same answer about what is in use; if they
    differ, it stops.
 7. **Remove `runs`** in stages, with a fresh snapshot, an export of `runs` and
-   its own approval. The code that writes `runs` goes first.
+   its own approval. The code that writes `runs` goes first:
+   `PROJECT_SAMPLES=samples_only`. Then `manage.py project_samples strip-runs
+   --limit N --apply --export FILE` removes it from stored versions whose
+   sample documents match it exactly, writing each one's `runs` to the export
+   first; `compare` reports those versions as "samples only", and `digest
+   --without-rows` is unchanged. Going back is `restore-runs` with the site in
+   `samples`, from the sample documents or `--from-export`; `undo` is refused
+   until no version lacks `runs`. `samples` reads a version without `runs`
+   from its sample documents; `both` and `runs` refuse it (`MissingSampleRows`
+   on its pages and saves, and an error logged at start), so only switch to
+   them once `restore-runs` has finished. A version saved in `samples_only` that
+   outgrows 16 MiB can no longer be restored: from its first such save, going
+   back is over.
+
+   The Data Repair page's schema fix had added a missing `runs` as `{}`, which
+   saves the version with no samples (reproduced locally 2027-01-02: marker
+   `sample_count` 3 became 0). `runs` is no longer in the schema's top-level
+   `required` list, and the validator and the fix are handed the rows through
+   the accessor, from wherever they are kept.
 
 While `runs` is stored, the 16 MiB limit still applies: HMF's full metadata
 sheet and #805's storage wait for step 7. DocumentDB 8.0 (#776) is kept

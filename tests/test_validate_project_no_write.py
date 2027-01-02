@@ -93,9 +93,9 @@ def test_validate_project_returns_normalised_rows_and_stores_nothing(mongo_colle
 
     project = validate_project(get_one_project(legacy_project), legacy_project)
 
-    _assert_normalised(project['runs'])
-    assert project['runs']['sample_2'][0]['Sample_name'] == '42'
-    assert project['runs']['sample_1'][0]['AA_PDF_file'] == 'a.pdf'
+    _assert_normalised(project_samples.rows(project))
+    assert project_samples.rows(project)['sample_2'][0]['Sample_name'] == '42'
+    assert project_samples.rows(project)['sample_1'][0]['AA_PDF_file'] == 'a.pdf'
     assert _stored_runs(mongo_collection, legacy_project) == before
 
 
@@ -189,8 +189,8 @@ def test_build_project_document_stores_underscored_keys_and_string_names():
     build_project_document(project, None, form_dict, 'someone', copy.deepcopy(_legacy_runs()),
                            None, [], 0, None)
 
-    _assert_normalised(project['runs'])
-    assert project['runs']['sample_2'][0]['Sample_name'] == '42'
+    _assert_normalised(project_samples.rows(project))
+    assert project_samples.rows(project)['sample_2'][0]['Sample_name'] == '42'
 
 
 def test_in_place_edit_stores_added_samples_with_underscored_keys(

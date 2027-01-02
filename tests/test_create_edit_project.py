@@ -17,6 +17,7 @@ from collections import Counter
 
 import pytest
 
+from caper import project_samples
 from conftest import (
     _build_create_request,
     _build_edit_request,
@@ -72,11 +73,11 @@ def test_create_ac2_project(
         assert doc is not None, 'AC 2.0 project did not finish before timeout'
         assert not doc.get('aggregation_failed'), doc.get('error_message')
         assert doc.get('sample_count') == 9
-        assert len(doc.get('runs', {})) == 9
+        assert len(project_samples.rows(doc)) == 9
 
         features = [
             feature
-            for sample_features in doc['runs'].values()
+            for sample_features in project_samples.rows(doc).values()
             for feature in sample_features
         ]
         assert len(features) == 11
@@ -152,11 +153,11 @@ def test_create_ac2_fan_project(
         assert doc is not None, 'AC 2.0 FAN project did not finish before timeout'
         assert not doc.get('aggregation_failed'), doc.get('error_message')
         assert doc.get('sample_count') == 5
-        assert len(doc.get('runs', {})) == 5
+        assert len(project_samples.rows(doc)) == 5
 
         features = [
             feature
-            for sample_features in doc['runs'].values()
+            for sample_features in project_samples.rows(doc).values()
             for feature in sample_features
         ]
         assert len(features) == 13
@@ -213,11 +214,11 @@ def test_create_ac2_hg38_project(
         assert doc is not None, 'AC 2.0 hg38 project did not finish before timeout'
         assert not doc.get('aggregation_failed'), doc.get('error_message')
         assert doc.get('sample_count') == 4
-        assert len(doc.get('runs', {})) == 4
+        assert len(project_samples.rows(doc)) == 4
 
         features = [
             feature
-            for sample_features in doc['runs'].values()
+            for sample_features in project_samples.rows(doc).values()
             for feature in sample_features
         ]
         assert len(features) == 33
@@ -284,7 +285,7 @@ def test_create_coral_ac2_project(
 
         features = [
             feature
-            for sample_features in doc['runs'].values()
+            for sample_features in project_samples.rows(doc).values()
             for feature in sample_features
         ]
         assert len(features) == 7
@@ -300,7 +301,7 @@ def test_create_coral_ac2_project(
         # The cnvkit output travels with a CoRAL run and is what these come from.
         assert all(feature.get('CNV_BED_file') != 'Not Provided' for feature in features)
 
-        first_run = next(iter(doc['runs'].values()))
+        first_run = next(iter(project_samples.rows(doc).values()))
         sample_name = first_run[0]['Sample_name']
         download_request = request_factory.get(
             f'/project/{project_id}/sample/{sample_name}/download')
@@ -447,7 +448,7 @@ def test_metadata_upload_does_not_create_new_version(request_factory, test_user,
         assert mongo_collection.count_documents({'project_name': 'Issue510_MetaVersionTest'}) == 1, \
             "a metadata upload must not create another project document (Issue #510)"
 
-        sample = updated['runs']['run1'][0]
+        sample = project_samples.rows(updated)['run1'][0]
         assert sample.get('Cancer_type') == 'GBM', \
             "Cancer_type from metadata sheet must be applied to the matching sample"
     finally:
@@ -873,7 +874,7 @@ def test_metadata_upload_preserves_unlisted_samples_via_mongodb(
         assert response.status_code == 302, response.status_code
 
         updated = mongo_collection.find_one({'_id': ObjectId(project_id)})
-        samples = updated['runs']['run1']
+        samples = project_samples.rows(updated)['run1']
         sample_a = next(s for s in samples if s['Sample_name'] == 'Sample_A')
         sample_b = next(s for s in samples if s['Sample_name'] == 'Sample_B')
 
@@ -1289,7 +1290,7 @@ def test_metadata_xlsx_applied_on_create(
 
         # Locate sample GBM39 (or its alias GBM_93 if remap happened anyway)
         sample = None
-        for run in doc.get('runs', {}).values():
+        for run in project_samples.rows(doc).values():
             for s in run:
                 if s.get('Sample_name') in ('GBM39', 'GBM_93'):
                     sample = s

@@ -18,6 +18,8 @@ import pytest
 from bson.objectid import ObjectId
 from django.contrib.auth.models import AnonymousUser
 
+from caper import project_samples
+
 from conftest import (
     _build_create_request,
     _cleanup_project,
@@ -147,8 +149,8 @@ def test_ac2_single_and_batch_sample_download_contents(
         doc = _poll_until_finished(mongo_collection, project_id)
         assert doc and not doc.get('aggregation_failed'), doc.get('error_message') if doc else None
 
-        first_run_key = next(iter(doc['runs']))
-        sample_name = doc['runs'][first_run_key][0]['Sample_name']
+        first_run_key = next(iter(project_samples.rows(doc)))
+        sample_name = project_samples.rows(doc)[first_run_key][0]['Sample_name']
         single_req = request_factory.get(
             f'/project/{project_id}/sample/{sample_name}/download')
         single_req.user = test_user
@@ -181,7 +183,7 @@ def test_sample_download(loaded_datasets, request_factory, test_user, mongo_coll
     from caper.views import sample_download
     pid = loaded_datasets['project_small']
     doc = mongo_collection.find_one({'_id': ObjectId(pid)})
-    runs = doc.get('runs', {})
+    runs = project_samples.rows(doc)
     assert runs, "project_small has no samples in 'runs' — cannot test sample_download"
 
     # Grab the first sample name from the runs dict
@@ -217,7 +219,7 @@ def test_sample_png_exists_in_gridfs(loaded_datasets, mongo_collection):
     """
     pid = loaded_datasets['project_small']
     doc = mongo_collection.find_one({'_id': ObjectId(pid)})
-    runs = doc.get('runs', {})
+    runs = project_samples.rows(doc)
     assert runs, "project_small has no samples"
 
     png_ids_found = []
@@ -247,7 +249,7 @@ def test_pdf_download(loaded_datasets, request_factory, test_user, mongo_collect
     from caper.views import pdf_download
     pid = loaded_datasets['project_small']
     doc = mongo_collection.find_one({'_id': ObjectId(pid)})
-    runs = doc.get('runs', {})
+    runs = project_samples.rows(doc)
 
     # Find a feature with a pdf_id (or similar) in any sample
     pdf_entry = None
@@ -323,7 +325,7 @@ def test_sample_metadata_download_matches_full_lookup(
 
     pid = loaded_datasets['project_small']
     doc = mongo_collection.find_one({'_id': ObjectId(pid)})
-    runs = doc.get('runs', {})
+    runs = project_samples.rows(doc)
     assert runs, "project_small has no samples in 'runs'"
 
     first_sample_key = next(iter(runs))
@@ -368,7 +370,7 @@ def test_sample_metadata_download_refuses_unverified_visitor(
 
     pid = loaded_datasets['project_small']
     doc = mongo_collection.find_one({'_id': ObjectId(pid)})
-    first_sample_key = next(iter(doc.get('runs', {})))
+    first_sample_key = next(iter(project_samples.rows(doc)))
 
     req = request_factory.get(
         f'/project/{pid}/sample/{first_sample_key}/download_metadata',
