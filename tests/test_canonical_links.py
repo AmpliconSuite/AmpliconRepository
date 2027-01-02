@@ -19,7 +19,7 @@ import pytest
 from bson.objectid import ObjectId
 from django.test import override_settings
 
-from caper import canonical
+from caper import canonical, project_samples
 
 
 SITE = 'https://example.org/'
@@ -255,7 +255,7 @@ def test_rendered_pages_of_a_real_chain_carry_the_heads_canonical(
         created.append(old_id)
         doc = _poll_until_finished(mongo_collection, old_id)
         assert doc and not doc.get('aggregation_failed'), doc and doc.get('error_message')
-        sample = next(f[0]['Sample_name'] for f in doc['runs'].values() if f)
+        sample = next(f[0]['Sample_name'] for f in project_samples.rows(doc).values() if f)
 
         request, handles = _build_edit_request(request_factory, test_user, old_id,
                                                project_name='CanonicalChain')

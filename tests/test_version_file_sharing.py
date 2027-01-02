@@ -14,7 +14,7 @@ import pytest
 from bson.objectid import ObjectId
 
 import caper.views as views
-from caper import lineage, utils, version_purge
+from caper import lineage, project_samples, utils, version_purge
 from caper.gridfs_backlinks import iter_backlinks
 from caper.project_status import LIVE, SOFT_DELETED, SUPERSEDED, TOMBSTONE, classify, status_flags
 from caper.project_version_cleanup import PENDING_PAYLOAD_KEY, iter_gridfs_file_ids
@@ -127,7 +127,11 @@ def versions(tmp_path, monkeypatch, test_user):
                                                         with_region),
                                     str(where / 'dest'),
                                     str(new_id), None, None, [])
-        made.append(projects.find_one({'_id': new_id}))
+        version = projects.find_one({'_id': new_id})
+        # Read now, while the version exists: tests ask which files a version
+        # named after deleting it.  The rows stay on the document in memory.
+        project_samples.rows(version)
+        made.append(version)
         return made[-1]
 
     yield make
@@ -144,13 +148,18 @@ def _rows(ids):
 
 def _slots(doc):
     return {(feature['Sample_name'], n, key): value
-            for features in doc['runs'].values()
+            for features in project_samples.rows(doc).values()
             for n, feature in enumerate(features)
             for key, value in feature.items() if isinstance(value, ObjectId)}
 
 
 def _ids(doc):
-    return set(iter_gridfs_file_ids(doc))
+    """Every file *doc* names, its rows' included, as the document in memory
+    holds them: not ``version_file_ids``, which asks the database again and
+    refuses for a version deleted since."""
+    sample_rows = project_samples.rows(doc)
+    return set(iter_gridfs_file_ids({key: value for key, value in doc.items()
+                                     if key != project_samples.RUNS})) | set(iter_gridfs_file_ids(sample_rows))
 
 
 def test_an_unchanged_version_names_its_predecessors_files(versions):
@@ -435,7 +444,7 @@ def _as_stored_before_the_hash(doc, form):
     the field ('Feature_BED_file') and the sample name; uploads since wrote the
     run.json spelling and the run key ('sample_1').
     """
-    run_key = {value: key for key, features in doc['runs'].items()
+    run_key = {value: key for key, features in project_samples.rows(doc).items()
                for feature in features for value in feature.values()
                if isinstance(value, ObjectId)}
     fs_files = utils.db_handle_primary['fs.files']

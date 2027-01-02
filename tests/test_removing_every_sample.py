@@ -17,6 +17,7 @@ the only route an ordinary user has to an empty project.
 """
 
 import pytest
+from caper import project_samples
 from caper.project_samples import MissingSampleRows
 from bson.objectid import ObjectId
 
@@ -84,7 +85,7 @@ def test_removing_every_sample_produces_an_empty_live_version(
         # making exactly that mistake here.
         samples = sorted({
             features[0]['Sample_name']
-            for features in (doc.get('runs') or {}).values()
+            for features in project_samples.rows(doc).values()
             if features and features[0].get('Sample_name')
         })
         assert samples, 'the fixture project has no named samples to remove'
@@ -106,7 +107,7 @@ def test_removing_every_sample_produces_an_empty_live_version(
             f'{result.get("error_message")!r}')
 
         # The new version: empty, live, and the head of the chain.
-        assert not result.get('runs'), 'the new version still has samples'
+        assert not project_samples.rows(result), 'the new version still has samples'
         assert result.get('sample_count') == 0
         assert result.get('EMPTY?') is True, \
             "EMPTY? must describe what the version actually holds"
@@ -124,7 +125,7 @@ def test_removing_every_sample_produces_an_empty_live_version(
         survivor = mongo_collection.find_one({'_id': ObjectId(original)})
         assert survivor is not None, \
             'removing every sample destroyed the version that had them'
-        assert survivor.get('runs'), \
+        assert project_samples.rows(survivor), \
             'the removal landed in place; it must land in a new version'
         assert classify(survivor) == SUPERSEDED
         assert survivor.get('is_latest') is not True, 'two heads in one chain'
@@ -178,7 +179,7 @@ def test_the_emptied_project_still_serves_its_pages(
 
         samples = sorted({
             features[0]['Sample_name']
-            for features in (doc.get('runs') or {}).values()
+            for features in project_samples.rows(doc).values()
             if features and features[0].get('Sample_name')
         })
         edit_response = edit_project_page(

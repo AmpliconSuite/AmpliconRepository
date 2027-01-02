@@ -5,6 +5,7 @@ No database: every function here takes a document the caller already holds.
 
 import pytest
 from bson.objectid import ObjectId
+from pymongo.results import UpdateResult
 
 from caper import project_samples
 from caper.gridfs_backlinks import iter_backlinks
@@ -305,10 +306,15 @@ def test_update_version_passes_row_paths_and_fields_through():
     path = project_samples.row_path('sample_1', 0, 'Cancer_type')
     assert path == 'runs.sample_1.0.Cancer_type'
 
+    collection.update_one = lambda query, update: (
+        collection.calls.append(('update_one', query, update))
+        or UpdateResult({'n': 1, 'nModified': 1}, True))
+
     project_samples.update_version(collection, {'_id': 1},
                                    {path: None, 'sample_data.0.x': None})
 
-    assert collection.calls == [('update_one', {'_id': 1}, {
+    # Only into a stored `runs`: see the next test.
+    assert collection.calls == [('update_one', {'$and': [{'_id': 1}, {'runs': {'$exists': True}}]}, {
         '$set': {path: None, 'sample_data.0.x': None}, '$unset': {'samples': ''}})]
 
 

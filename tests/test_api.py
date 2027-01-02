@@ -17,6 +17,7 @@ import time
 import os
 import pytest
 
+from caper import project_samples
 from caper.project_status import LIVE, NOT_DELETED_QUERY, STATUS_QUERIES, combine
 
 from conftest import (
@@ -202,7 +203,7 @@ def test_upload_api_builds_a_working_project(mongo_collection, api_project_name)
     assert not doc.get('aggregation_failed'), doc.get('error_message')
     assert doc['FINISHED?'] is True
     assert doc['status'] == LIVE
-    assert doc['runs'], 'the project has no samples'
+    assert project_samples.rows(doc), 'the project has no samples'
     assert doc['project_members'] == ['pytest_test_user']
     assert doc.get('tarfile'), 'no archive stored for the project'
 

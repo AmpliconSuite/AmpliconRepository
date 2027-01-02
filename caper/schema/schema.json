@@ -603,11 +603,17 @@
         "private",
         "project_members",
         "project_name",
-        "runs",
         "sample_count",
         "status"
     ],
     "allOf": [
+        {
+            "description": "The rows are in 'runs', in the sample documents the 'samples' marker names (#735), or both. Not in the top-level 'required' list, so the Data Repair page never adds an empty 'runs': that would save the version as one with no samples. The validator is handed the rows from wherever they are kept, under 'runs'.",
+            "anyOf": [
+                {"required": ["runs"]},
+                {"required": ["samples"]}
+            ]
+        },
         {
             "description": "Any project but an upload placeholder.",
             "if": {

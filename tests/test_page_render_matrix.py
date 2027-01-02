@@ -35,6 +35,7 @@ from conftest import (
     DATASET_SMALL_XLSX,
 )
 
+from caper import project_samples
 from caper.project_status import (
     DETACHED, LIVE, SOFT_DELETED, SUPERSEDED, TOMBSTONE, status_flags,
 )
@@ -125,7 +126,7 @@ def test_no_page_raises_for_any_project_status(
         assert doc and not doc.get('aggregation_failed'), \
             f"create failed: {doc.get('error_message') if doc else 'timed out'}"
 
-        runs = doc.get('runs') or {}
+        runs = project_samples.rows(doc)
         sample_name = next(
             (features[0]['Sample_name'] for features in runs.values()
              if features and features[0].get('Sample_name')), 'no_such_sample')

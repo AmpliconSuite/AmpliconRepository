@@ -202,7 +202,7 @@ Projects live in the `projects` collection. Notable fields:
 - `current: True` — only the latest version of a renamed/updated project
 - `previous_versions` — list of prior-version entries, normally dicts with `linkid`, `date`, `AA_version`, `AC_version`, `ASP_version`, and `aggregator_version`
 - `delete: False` — soft-delete flag
-- `runs` — dict of run-name → list of sample dicts
+- `runs` — dict of run-name → list of sample dicts. Moving to the `project_samples` collection, one document per sample (#735): read and write rows only through `caper/caper/project_samples.py` (`rows()`, `save_rows()`, ...), never `doc['runs']`, which a version may no longer have. `PROJECT_SAMPLES` picks the layout; see "Rollout" in `docs/project-samples-design.md`.
 - `project_members` — list of usernames/emails controlling access; form input starts as a string but MongoDB stores a list from `utils.create_user_list()`
 - `AA_version`, `AC_version`, `ASP_version`, `aggregator_version` — tool version metadata that must be preserved in version history/API output
 - `ecDNA_context` — lazily populated from `ecDNA_context_calls.tsv` files inside the project tarball

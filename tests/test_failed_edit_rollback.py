@@ -22,6 +22,8 @@ import tarfile
 import pytest
 from bson.objectid import ObjectId
 
+from caper import project_samples
+
 from conftest import (
     _build_create_request,
     _cleanup_project,
@@ -121,7 +123,7 @@ def test_a_failed_edit_records_the_status_it_ends_up_in(
             'a failed edit must give the old version back, live'
         assert restored.get('status') == classify(restored), \
             'the restore writes a status too, and it must not lie either'
-        assert restored.get('runs'), 'the restored version lost its samples'
+        assert project_samples.rows(restored), 'the restored version lost its samples'
 
     finally:
         for project_id in created:

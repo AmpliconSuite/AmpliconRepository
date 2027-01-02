@@ -3832,7 +3832,7 @@ def delete_project_version(request, project_name, version_id):
     # half-done.
     project_samples.rows_for_files(victim)
     project_samples.rows_for_files(latest_project)
-    if project_samples.MODE == project_samples.SAMPLES:
+    if project_samples.reads_samples():
         # The same for the rest of the chain, whose rows are read there too.
         _files_others_need(victim)
     delete_event = provenance.record(
